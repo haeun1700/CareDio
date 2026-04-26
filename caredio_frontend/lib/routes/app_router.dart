@@ -1,5 +1,5 @@
 import 'package:go_router/go_router.dart';
-import '../features/auth/screens/splash_screen.dart';
+import '../features/auth/screens/login_mobile.dart';
 
 final GoRouter appRouter = GoRouter(
   initialLocation: '/',
