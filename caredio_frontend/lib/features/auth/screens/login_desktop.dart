@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class LoginDesktop extends StatelessWidget {
   const LoginDesktop({super.key});
@@ -15,10 +16,9 @@ class LoginDesktop extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               'caredio',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineLarge
-                  ?.copyWith(color: const Color(0xFFDC5D5D)),
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                color: const Color(0xFFDC5D5D),
+              ),
             ),
             const SizedBox(height: 32),
 
@@ -29,6 +29,7 @@ class LoginDesktop extends StatelessWidget {
               child: ElevatedButton(
                 onPressed: () {
                   // TODO: 로그인 로직 (Keycloak 연결)
+                  context.go('/patients');
                 },
                 style: ElevatedButton.styleFrom(
                   shape: RoundedRectangleBorder(
@@ -37,10 +38,7 @@ class LoginDesktop extends StatelessWidget {
                 ),
                 child: const Text(
                   '로그인',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                 ),
               ),
             ),
