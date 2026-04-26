@@ -1,6 +1,7 @@
-import 'package:caredio_frontend/features/desktop/layout/desktop_layout.dart';
+import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:flutter/material.dart';
 import '../widgets/patient_card.dart';
+import 'package:go_router/go_router.dart';
 
 class PatientListScreen extends StatefulWidget {
   const PatientListScreen({super.key});
@@ -18,16 +19,23 @@ class _PatientListScreenState extends State<PatientListScreen> {
     const double spacing = 16;
     final maxWidth = (cardWidth * 4) + (spacing * 3);
 
-    final criticalPatients = List.generate(4, (i) => '중요 환자 ${i + 1}');
-    final normalPatients = List.generate(20, (i) => '환자 ${i + 1}');
+    final criticalPatients = List.generate(
+      4,
+      (i) => {'id': 'c$i', 'name': '중요환자${i + 1}'},
+    );
+
+    final normalPatients = List.generate(
+      20,
+      (i) => {'id': 'n$i', 'name': '환자${i + 1}'},
+    );
 
     // ⭐ 검색 필터
     final filteredCritical = criticalPatients
-        .where((p) => p.contains(query))
+        .where((p) => (p['name'] as String).contains(query))
         .toList();
 
     final filteredNormal = normalPatients
-        .where((p) => p.contains(query))
+        .where((p) => (p['name'] as String).contains(query))
         .toList();
 
     final hasCritical = filteredCritical.isNotEmpty;
@@ -93,7 +101,7 @@ class _PatientListScreenState extends State<PatientListScreen> {
 }
 
 class _PatientGrid extends StatelessWidget {
-  final List<String> patients;
+  final List<Map<String, String>> patients;
   final bool isCritical;
 
   const _PatientGrid({required this.patients, this.isCritical = false});
@@ -113,14 +121,18 @@ class _PatientGrid extends StatelessWidget {
           spacing: spacing,
           runSpacing: spacing,
           children: patients.map((p) {
+            final name = p['name']!;
+            final id = p['id']!;
+
             return SizedBox(
               width: cardWidth,
               child: PatientCard(
-                name: p,
+                name: name, // ✅ String
                 isCritical: isCritical,
                 onTap: () {
-                  // TODO: 상세 페이지 이동
-                  print('$p 클릭됨');
+                  final path = '/patients/$id';
+                  print('이동 경로: $path');
+                  context.goNamed('detail', pathParameters: {'id': id});
                 },
               ),
             );
