@@ -1,16 +1,13 @@
-import 'dart:io';
+
 import 'package:flutter/material.dart';
 
-import 'login_desktop.dart';
 
-class SplashScreen extends StatelessWidget {
-  const SplashScreen({super.key});
+
+class LoginMobile extends StatelessWidget {
+  const LoginMobile({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isWindows) {
-      return const SplashDesktop();
-    } else {
       return Scaffold(
         backgroundColor: Colors.white,
         body: Center(
@@ -29,4 +26,4 @@ class SplashScreen extends StatelessWidget {
       );
     }
   }
-}
+
