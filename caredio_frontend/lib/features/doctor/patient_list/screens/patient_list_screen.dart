@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/features/desktop/layout/desktop_layout.dart';
 import 'package:flutter/material.dart';
 import '../widgets/patient_card.dart';
 
@@ -33,10 +34,8 @@ class _PatientListScreenState extends State<PatientListScreen> {
     final hasNormal = filteredNormal.isNotEmpty;
     final hasAny = hasCritical || hasNormal;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('환자 목록')),
-
-      body: Column(
+    return DesktopLayout(
+      child: Column(
         children: [
           // ✅ 리스트 영역
           Expanded(
