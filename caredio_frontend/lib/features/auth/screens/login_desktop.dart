@@ -22,9 +22,8 @@ class LoginDesktop extends StatelessWidget {
             ),
             const SizedBox(height: 32),
 
-            // ✅ 로그인 버튼
             SizedBox(
-              width: 200, // 데스크탑이라 버튼 넓이 고정 추천
+              width: 200,
               height: 48,
               child: ElevatedButton(
                 onPressed: () {
