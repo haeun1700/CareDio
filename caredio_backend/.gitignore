@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# 가상환경
+venv/
+.venv/
+env/
+.env/
+
+# Anaconda
+.conda/
+
+# 환경변수
+.env
+.env.*
+!.env.example
+
+# 패키지 빌드
+*.egg-info/
+dist/
+build/
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# 로그
+*.log
+logs/
+
+# 스토리지
+storage/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Alembic
+alembic/versions/*.pyc

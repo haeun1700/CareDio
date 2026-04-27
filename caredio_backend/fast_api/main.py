@@ -1,0 +1,101 @@
+
+# api/main.py
+import os
+import structlog
+import time
+import uuid
+from fastapi import FastAPI, Request
+
+
+from packages.core.config import settings
+from packages.core.logging_config import configure_logging
+
+
+# DB 임포트 명시
+import packages.db.base
+
+
+# 실체 api 처리 router 연결
+from .api.v1.routers import router_v1
+
+
+
+configure_logging()
+log = structlog.get_logger("app")
+
+
+
+# 시작 로그
+log.info(
+    "fast-api_start",
+    service="fastapi-server",
+    version=getattr(settings, "PROJECT_VERSION", "unknown"),
+    env=getattr(settings, "ENV", "prod")
+)
+
+
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    description=f"{settings.PROJECT_NAME} FastAPI 서버",
+    version=settings.PROJECT_VERSION,
+)
+
+
+
+@app.middleware("http")
+async def access_logger(request: Request, call_next):
+    start = time.perf_counter()
+    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+
+    # 공통 컨텍스트 바인딩 (요청-수명)
+    structlog.contextvars.bind_contextvars(
+        request_id=request_id,
+        service="fastapi-server",
+        env=getattr(settings, "ENV", "prod"),
+        version="1.1.0",
+    )
+
+    try:
+        response = await call_next(request)
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+
+        structlog.get_logger("http").info(
+            "http_access",
+            method=request.method,
+            path=request.url.path,
+            status=response.status_code,
+            client_ip=request.client.host if request.client else None,
+            latency_ms=elapsed_ms,
+            # user_agent=request.headers.get("user-agent", "-"),    # 굳이?
+        )
+        return response
+
+    except Exception as ex:
+        structlog.get_logger("http").exception(
+            "http_access",
+            error=str(ex),
+            path=request.url.path,
+            method=request.method
+        )
+
+        # 임시로 아래와 같이 일반 print나 기본 logging으로 바꿉니다.
+        import logging
+        logging.error(f"REAL ERROR: {ex}", exc_info=True)
+        raise ex
+
+    finally:
+        # 요청 종료시 컨텍스트 제거
+        structlog.contextvars.clear_contextvars()
+
+
+app.include_router(router_v1, prefix="/api/v1")     # preictal
+
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    structlog.get_logger("health").info("root")
+    return {"message": "Fastapi server is running"}
+
+
