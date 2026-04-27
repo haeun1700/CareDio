@@ -1,6 +1,6 @@
-import 'dart:ui'; // ⭐ BackdropFilter를 쓰기 위해 꼭 필요합니다.
+import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart'; // 뒤로가기를 위해
+import 'package:go_router/go_router.dart';
 
 class DesktopLayout extends StatelessWidget {
   final Widget child;
@@ -11,10 +11,9 @@ class DesktopLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        // ⭐ 왼쪽: 유저 정보
         leadingWidth: 200,
         backgroundColor: Colors.white,
-        elevation: 0, // 앱바 밑 그림자 제거 (깔끔하게)
+        elevation: 0,
         leading: const Padding(
           padding: EdgeInsets.only(left: 4),
           child: Center(
@@ -25,13 +24,11 @@ class DesktopLayout extends StatelessWidget {
           ),
         ),
 
-        // ⭐ 오른쪽: 로그아웃
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: TextButton(
               onPressed: () {
-                // 👈 로그아웃 알림창 호출
                 _showLogoutDialog(context);
               },
               child: const Text(
@@ -47,17 +44,12 @@ class DesktopLayout extends StatelessWidget {
     );
   }
 
-  // ============================================
-  // 👈 블러 효과가 포함된 로그아웃 알림창 함수
-  // ============================================
   void _showLogoutDialog(BuildContext context) {
     showDialog(
       context: context,
-      barrierDismissible: true, // 배경 클릭 시 닫기 허용
-      // ⭐ 핵심: 배경을 커스텀하게 그립니다.
+      barrierDismissible: true,
       builder: (BuildContext context) {
         return BackdropFilter(
-          // ⭐ 블러 효과 적용 (숫자가 높을수록 더 흐려짐)
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: AlertDialog(
             // 데스크톱에서는 너비를 약간 제한하는 것이 보기 좋습니다.

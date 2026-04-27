@@ -14,18 +14,15 @@ class PatientDetailScreen extends StatelessWidget {
         length: 2,
         child: Column(
           children: [
-            // ✅ 커스텀 상단 바 (뒤로가기 + 이름 + 탭)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  // 1. 뒤로가기 버튼
                   IconButton(
                     icon: const Icon(Icons.arrow_back),
-                    onPressed: () => context.pop(), // go_router 뒤로가기
+                    onPressed: () => context.pop(),
                   ),
 
-                  // 2. 환자 이름 (나머지 공간 차지)
                   Text(
                     '환자 이름 ($patientId)',
                     style: const TextStyle(
@@ -34,15 +31,14 @@ class PatientDetailScreen extends StatelessWidget {
                     ),
                   ),
 
-                  const Spacer(), // 왼쪽과 오른쪽 사이 공간 밀어내기
-                  // 3. 우측 탭 바
+                  const Spacer(),
                   SizedBox(
-                    width: 250, // 탭 바가 차지할 적당한 너비 설정
+                    width: 250,
                     child: const TabBar(
                       labelColor: Colors.blue,
                       unselectedLabelColor: Colors.grey,
                       indicatorSize: TabBarIndicatorSize.label,
-                      dividerColor: Colors.transparent, // 하단 구분선 제거
+                      dividerColor: Colors.transparent,
                       tabs: [
                         Tab(text: '현재 상태'),
                         Tab(text: '과거 이력'),
@@ -53,8 +49,7 @@ class PatientDetailScreen extends StatelessWidget {
               ),
             ),
 
-            const Divider(height: 1), // 헤더와 내용 구분선
-            // ✅ 탭 내용 영역
+            const Divider(height: 1),
             Expanded(
               child: TabBarView(children: [_CurrentView(), _HistoryView()]),
             ),
@@ -88,10 +83,7 @@ class _HistoryView extends StatelessWidget {
 
     return Column(
       children: [
-        // ✅ 필터 바
         const FilterBar(),
-
-        // ✅ 그래프 or empty
         Expanded(
           child: hasData
               ? const Center(child: Text('과거 그래프 영역'))
@@ -111,7 +103,6 @@ class FilterBar extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          // 날짜 선택
           ElevatedButton(
             onPressed: () {
               // TODO: DatePicker
@@ -120,8 +111,6 @@ class FilterBar extends StatelessWidget {
           ),
 
           const SizedBox(width: 16),
-
-          // 시간 선택
           ElevatedButton(
             onPressed: () {
               // TODO: TimePicker

@@ -28,8 +28,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
       20,
       (i) => {'id': 'n$i', 'name': '환자${i + 1}'},
     );
-
-    // ⭐ 검색 필터
     final filteredCritical = criticalPatients
         .where((p) => (p['name'] as String).contains(query))
         .toList();
@@ -45,7 +43,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
     return DesktopLayout(
       child: Column(
         children: [
-          // ✅ 리스트 영역
           Expanded(
             child: hasAny
                 ? SingleChildScrollView(
@@ -55,7 +52,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // ✅ 검색바 (같은 컨테이너 안으로 이동)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               child: TextField(
@@ -110,13 +106,11 @@ class _PatientGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     const double cardWidth = 220;
     const double spacing = 16;
-
-    // ⭐ 4개 기준 최대 width 계산
     final maxWidth = (cardWidth * 4) + (spacing * 3);
 
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth), // ⭐ 핵심
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: Wrap(
           spacing: spacing,
           runSpacing: spacing,
@@ -127,7 +121,7 @@ class _PatientGrid extends StatelessWidget {
             return SizedBox(
               width: cardWidth,
               child: PatientCard(
-                name: name, // ✅ String
+                name: name,
                 isCritical: isCritical,
                 onTap: () {
                   final path = '/patients/$id';

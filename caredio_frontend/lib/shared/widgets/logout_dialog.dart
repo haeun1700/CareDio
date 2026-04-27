@@ -6,12 +6,10 @@ class LogoutDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 💡 화면 너비를 체크하여 데스크톱/모바일 구분
     final double screenWidth = MediaQuery.of(context).size.width;
     final bool isDesktop = screenWidth > 600;
 
     return AlertDialog(
-      // 데스크톱일 때는 너비를 제한함
       insetPadding: EdgeInsets.symmetric(
         horizontal: isDesktop ? (screenWidth - 400) / 2 : 40,
       ),
