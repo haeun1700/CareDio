@@ -30,7 +30,7 @@ log.info(
     "fast-api_start",
     service="fastapi-server",
     version=getattr(settings, "PROJECT_VERSION", "unknown"),
-    env=getattr(settings, "ENV", "prod")
+    env=settings.APP_ENV
 )
 
 
@@ -52,7 +52,7 @@ async def access_logger(request: Request, call_next):
     structlog.contextvars.bind_contextvars(
         request_id=request_id,
         service="fastapi-server",
-        env=getattr(settings, "ENV", "prod"),
+        env=settings.APP_ENV,
         version="1.1.0",
     )
 
