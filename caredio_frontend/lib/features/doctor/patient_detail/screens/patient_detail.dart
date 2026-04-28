@@ -1,6 +1,34 @@
+import 'dart:io';
+
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
+import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
+import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
+Future<({List<HrvData> data, List<String> headers})>
+pickAndParseHrvCsv() async {
+  final result = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['csv', 'txt'],
+  );
+  if (result == null) return (data: <HrvData>[], headers: <String>[]);
+
+  final file = File(result.files.single.path!);
+  final lines = await file.readAsLines();
+
+  final headers = lines.first.split(',').sublist(4).cast<String>();
+
+  final data = lines
+      .skip(1)
+      .where((line) => line.trim().isNotEmpty)
+      .map((line) => HrvData.fromRow(line.split(',')))
+      .toList()
+      .cast<HrvData>();
+
+  return (data: data, headers: headers);
+}
 
 class PatientDetailScreen extends StatelessWidget {
   final String patientId;
@@ -75,19 +103,44 @@ class _CurrentView extends StatelessWidget {
   }
 }
 
-class _HistoryView extends StatelessWidget {
+class _HistoryView extends StatefulWidget {
+  @override
+  State<_HistoryView> createState() => _HistoryViewState();
+}
+
+class _HistoryViewState extends State<_HistoryView> {
+  List<HrvData> _data = [];
+  List<String> _headers = [];
+
+  Future<void> _loadCsv() async {
+    final result = await pickAndParseHrvCsv();
+    setState(() {
+      _data = result.data;
+      _headers = result.headers;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // TODO: 실제 데이터 연결
-    final bool hasData = false;
-
     return Column(
       children: [
-        const FilterBar(),
+        FilterBar(onLoadCsv: _loadCsv),
         Expanded(
-          child: hasData
-              ? const Center(child: Text('과거 그래프 영역'))
-              : const EmptyState(message: '분석 이력이 없습니다'),
+          child: _data.isEmpty
+              ? const EmptyState(message: '분석 이력이 없습니다')
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    for (int i = 0; i < _headers.length; i++) ...[
+                      Graph(
+                        data: _data,
+                        label: _headers[i],
+                        valueSelector: (d) => [d.values[i]],
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ],
+                ),
         ),
       ],
     );
@@ -95,7 +148,9 @@ class _HistoryView extends StatelessWidget {
 }
 
 class FilterBar extends StatelessWidget {
-  const FilterBar({super.key});
+  final VoidCallback onLoadCsv;
+
+  const FilterBar({super.key, required this.onLoadCsv});
 
   @override
   Widget build(BuildContext context) {
@@ -116,6 +171,10 @@ class FilterBar extends StatelessWidget {
               // TODO: TimePicker
             },
             child: const Text('시간 선택'),
+          ),
+          ElevatedButton(
+            onPressed: onLoadCsv,
+            child: const Text('CSV 파일 불러오기'),
           ),
         ],
       ),
