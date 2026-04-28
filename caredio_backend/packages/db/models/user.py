@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Date
+from sqlalchemy import Column, Integer, String, Date, ForeignKey
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
@@ -28,7 +28,7 @@ class Patient(Base):
     __tablename__ = "patient"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    doctor_id = Column(Integer, nullable=True)   # FK: doctor.id (선택)
+    doctor_id = Column(Integer, ForeignKey("doctor.id"), nullable=True)
     name = Column(String(50), nullable=False)
     birthday = Column(Date, nullable=True)
     gender = Column(SAEnum(GenderEnum, name="gender_enum"), nullable=True)

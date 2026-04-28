@@ -39,6 +39,7 @@ router = APIRouter()
 def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
 
+    session = None
     try:
         # 1. 세션 생성
         session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type=body.upload_type)
@@ -47,7 +48,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
         session_dir = Path(settings.STORAGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
 
-        # 3. 첫 번째 batch + preprocessing 생성
+        # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
         batch = create_batch(db, session_id=session.id, batch_duration=body.batch_duration)
         create_preprocessing(db, batch_id=batch.id)
 
@@ -59,7 +60,12 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
             message="Recording started.",
         )
 
+    except HTTPException:
+        raise
     except Exception as ex:
+        # batch/preprocessing 생성 실패 시 orphan session 정리
+        if session:
+            update_session(db, session.id, status=SessionStatusEnum.FAILED)
         log.exception("start_record_failed", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:

@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Index
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
@@ -57,7 +57,7 @@ class Batch(Base):
     __tablename__ = "batch"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    session_id = Column(Integer, ForeignKey("session.id"), nullable=False)
+    session_id = Column(Integer, ForeignKey("session.id"), nullable=False, index=True)
     batch_duration = Column(Integer, nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
@@ -81,6 +81,9 @@ class Preprocessing(Base):
 
 class Signal(Base):
     __tablename__ = "signal"
+    __table_args__ = (
+        Index("ix_signal_preprocessing_seq", "preprocessing_id", "seq_no"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     preprocessing_id = Column(Integer, ForeignKey("preprocessing.id"), nullable=False)

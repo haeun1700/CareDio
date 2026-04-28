@@ -6,6 +6,18 @@ from sqlalchemy.orm import Session
 from ..models.recording import RecordSession, Batch, Preprocessing, Signal, SessionStatusEnum
 
 
+def _commit(db: Session, obj):
+    """add → commit → refresh 공통 처리. 실패 시 rollback."""
+    try:
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+    except Exception:
+        db.rollback()
+        raise
+
+
 def create_session(
     db: Session,
     patient_id: int,
@@ -20,10 +32,7 @@ def create_session(
         status=SessionStatusEnum.RECORDING,
         file_path="",
     )
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return _commit(db, obj)
 
 
 def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
@@ -36,8 +45,12 @@ def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSes
         return None
     for key, value in kwargs.items():
         setattr(obj, key, value)
-    db.commit()
-    db.refresh(obj)
+    try:
+        db.commit()
+        db.refresh(obj)
+    except Exception:
+        db.rollback()
+        raise
     return obj
 
 
@@ -47,19 +60,13 @@ def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
         batch_duration=batch_duration,
         created_at=datetime.now(timezone.utc),
     )
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return _commit(db, obj)
 
 
 def create_preprocessing(db: Session, batch_id: int) -> Preprocessing:
     # preprocessing.id = batch.id (shared PK, 1:1)
     obj = Preprocessing(id=batch_id)
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return _commit(db, obj)
 
 
 def get_preprocessing_by_session(db: Session, session_id: int) -> Optional[Preprocessing]:
@@ -114,7 +121,4 @@ def create_signal(
         hash=hash_value,
         send_at=send_at,
     )
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return _commit(db, obj)
