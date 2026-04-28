@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class LoginMobile extends StatelessWidget {
   const LoginMobile({super.key});
@@ -27,6 +28,7 @@ class LoginMobile extends StatelessWidget {
               child: ElevatedButton(
                 onPressed: () {
                   // TODO: 로그인 로직 (Keycloak 연결)
+                  context.go('/history');
                 },
                 style: ElevatedButton.styleFrom(
                   shape: RoundedRectangleBorder(
