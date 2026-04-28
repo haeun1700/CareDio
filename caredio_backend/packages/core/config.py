@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     .env 파일 또는 환경 변수로부터 값을 읽어옵니다.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # 1. 프로젝트 기본 설정
     PROJECT_NAME: str = "OceansBio Preictal Prediction"

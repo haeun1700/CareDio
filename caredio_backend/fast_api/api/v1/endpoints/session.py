@@ -1,0 +1,208 @@
+import hashlib
+import json
+import structlog
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from starlette import status
+
+from packages.core.config import settings
+from packages.db.session import get_db
+from packages.db.models.recording import SessionStatusEnum
+from packages.db.crud.caredio import (
+    create_session,
+    get_session,
+    update_session,
+    create_batch,
+    create_preprocessing,
+    get_preprocessing_by_session,
+    get_last_signal,
+    create_signal,
+)
+from packages.schemas.session import (
+    StartRecordRequest, StartRecordResponse,
+    SendRecordRequest, SendRecordResponse,
+    FinishRecordRequest, FinishRecordResponse,
+)
+
+log = structlog.get_logger("session")
+router = APIRouter()
+
+
+# ──────────────────────────────────────────────────────────────
+# POST /api/v1/session/start
+# ──────────────────────────────────────────────────────────────
+
+@router.post("/start", response_model=StartRecordResponse)
+def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
+    structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
+
+    try:
+        # 1. 세션 생성
+        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type=body.upload_type)
+
+        # 2. 세션 디렉토리 경로 기록
+        session_dir = Path(settings.STORAGE_DIR) / str(session.id)
+        update_session(db, session.id, file_path=str(session_dir))
+
+        # 3. 첫 번째 batch + preprocessing 생성
+        batch = create_batch(db, session_id=session.id, batch_duration=body.batch_duration)
+        create_preprocessing(db, batch_id=batch.id)
+
+        log.info("session_started", session_id=session.id, patient_id=body.patient_id)
+
+        return StartRecordResponse(
+            session_id=session.id,
+            status=SessionStatusEnum.RECORDING,
+            message="Recording started.",
+        )
+
+    except Exception as ex:
+        log.exception("start_record_failed", error=str(ex))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
+    finally:
+        structlog.contextvars.clear_contextvars()
+
+
+# ──────────────────────────────────────────────────────────────
+# POST /api/v1/session/send
+# ──────────────────────────────────────────────────────────────
+
+@router.post("/send", response_model=SendRecordResponse)
+def send_record(body: SendRecordRequest, db: Session = Depends(get_db)):
+    structlog.contextvars.bind_contextvars(session_id=body.session_id, seq_no=body.seq_no)
+
+    signal_file: Path | None = None
+    try:
+        # 1. 세션 유효성 검사
+        session = get_session(db, body.session_id)
+        if not session:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+        if session.status != SessionStatusEnum.RECORDING:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
+
+        # 2. seq_no 연속성 검증
+        last_signal = get_last_signal(db, body.session_id)
+        if last_signal is not None:
+            expected = last_signal.seq_no + 1
+            if body.seq_no != expected:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"seq_no mismatch: expected {expected}, got {body.seq_no}",
+                )
+        elif body.seq_no != 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="First seq_no must be 0.",
+            )
+
+        # 3. 신호 파일 저장
+        segment_dir = Path(settings.SEGMENT_DIR) / str(body.session_id)
+        segment_dir.mkdir(parents=True, exist_ok=True)
+        signal_file = segment_dir / f"{body.seq_no}.json"
+
+        payload = body.data
+        raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        signal_file.write_bytes(raw_bytes)
+
+        # 4. 해시 계산 (클라이언트가 안 보내면 서버에서 생성)
+        computed_hash = hashlib.sha256(raw_bytes).hexdigest()
+        if body.hash and body.hash != computed_hash:
+            signal_file.unlink(missing_ok=True)
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
+
+        # 5. preprocessing 조회 후 signal DB 기록
+        preprocessing = get_preprocessing_by_session(db, body.session_id)
+        if not preprocessing:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Preprocessing record not found.")
+
+        end_at = datetime.fromtimestamp(
+            body.start_at.timestamp() + body.duration, tz=timezone.utc
+        )
+        signal = create_signal(
+            db,
+            preprocessing_id=preprocessing.id,
+            seq_no=body.seq_no,
+            duration=body.duration,
+            start_at=body.start_at,
+            end_at=end_at,
+            file_path=str(signal_file),
+            hash_value=computed_hash,
+            send_at=datetime.now(timezone.utc),
+        )
+
+        log.info("signal_received", session_id=body.session_id, seq_no=body.seq_no, signal_id=signal.id)
+
+        return SendRecordResponse(
+            session_id=body.session_id,
+            seq_no=body.seq_no,
+            signal_id=signal.id,
+            status="RECEIVED",
+            message="Signal received.",
+        )
+
+    except HTTPException:
+        raise
+    except Exception as ex:
+        if signal_file and signal_file.exists():
+            signal_file.unlink(missing_ok=True)
+        log.exception("send_record_failed", error=str(ex))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to receive signal.")
+    finally:
+        structlog.contextvars.clear_contextvars()
+
+
+# ──────────────────────────────────────────────────────────────
+# POST /api/v1/session/finish
+# ──────────────────────────────────────────────────────────────
+
+@router.post("/finish", response_model=FinishRecordResponse)
+def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
+    structlog.contextvars.bind_contextvars(session_id=body.session_id)
+
+    try:
+        # 1. 세션 유효성 검사
+        session = get_session(db, body.session_id)
+        if not session:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+        if session.status != SessionStatusEnum.RECORDING:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
+
+        # 2. 마지막 seq_no 검증
+        last_signal = get_last_signal(db, body.session_id)
+        if last_signal and last_signal.seq_no != body.final_seq_no:
+            log.warning(
+                "final_seq_no_mismatch",
+                expected=last_signal.seq_no,
+                received=body.final_seq_no,
+            )
+
+        # 3. 세션 완료 처리
+        update_session(
+            db,
+            body.session_id,
+            status=SessionStatusEnum.COMPLETING,
+            end_at=datetime.now(timezone.utc),
+            final_seq_no=body.final_seq_no,
+        )
+
+        # TODO: Celery finalize_analysis 태스크 트리거
+
+        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
+
+        return FinishRecordResponse(
+            session_id=body.session_id,
+            final_seq_no=body.final_seq_no,
+            status=SessionStatusEnum.COMPLETING,
+            message="Recording finishing.",
+        )
+
+    except HTTPException:
+        raise
+    except Exception as ex:
+        log.exception("finish_record_failed", error=str(ex))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
+    finally:
+        structlog.contextvars.clear_contextvars()

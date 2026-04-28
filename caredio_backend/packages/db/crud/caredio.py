@@ -1,0 +1,120 @@
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from ..models.recording import RecordSession, Batch, Preprocessing, Signal, SessionStatusEnum
+
+
+def create_session(
+    db: Session,
+    patient_id: int,
+    fs: int,
+    upload_type: str = "stream",
+) -> RecordSession:
+    obj = RecordSession(
+        patient_id=patient_id,
+        fs=fs,
+        upload_type=upload_type,
+        start_at=datetime.now(timezone.utc),
+        status=SessionStatusEnum.RECORDING,
+        file_path="",
+    )
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
+    return db.query(RecordSession).filter(RecordSession.id == session_id).first()
+
+
+def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSession]:
+    obj = get_session(db, session_id)
+    if not obj:
+        return None
+    for key, value in kwargs.items():
+        setattr(obj, key, value)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
+    obj = Batch(
+        session_id=session_id,
+        batch_duration=batch_duration,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+def create_preprocessing(db: Session, batch_id: int) -> Preprocessing:
+    # preprocessing.id = batch.id (shared PK, 1:1)
+    obj = Preprocessing(id=batch_id)
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+def get_preprocessing_by_session(db: Session, session_id: int) -> Optional[Preprocessing]:
+    """세션의 현재 활성 batch 의 preprocessing 을 반환."""
+    batch = (
+        db.query(Batch)
+        .filter(Batch.session_id == session_id)
+        .order_by(Batch.id.desc())
+        .first()
+    )
+    if not batch:
+        return None
+    return db.query(Preprocessing).filter(Preprocessing.id == batch.id).first()
+
+
+def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
+    """seq_no 연속성 검증용: 해당 세션의 마지막 signal 반환."""
+    batch = (
+        db.query(Batch)
+        .filter(Batch.session_id == session_id)
+        .order_by(Batch.id.desc())
+        .first()
+    )
+    if not batch:
+        return None
+    return (
+        db.query(Signal)
+        .filter(Signal.preprocessing_id == batch.id)
+        .order_by(Signal.seq_no.desc())
+        .first()
+    )
+
+
+def create_signal(
+    db: Session,
+    preprocessing_id: int,
+    seq_no: int,
+    duration: int,
+    start_at: Optional[datetime] = None,
+    end_at: Optional[datetime] = None,
+    file_path: Optional[str] = None,
+    hash_value: Optional[str] = None,
+    send_at: Optional[datetime] = None,
+) -> Signal:
+    obj = Signal(
+        preprocessing_id=preprocessing_id,
+        seq_no=seq_no,
+        duration=duration,
+        start_at=start_at,
+        end_at=end_at,
+        file_path=file_path,
+        hash=hash_value,
+        send_at=send_at,
+    )
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
