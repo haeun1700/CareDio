@@ -3,7 +3,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from ..models.recording import RecordSession, Batch, Preprocessing, Signal, SessionStatusEnum
+from ..models.recording import RecordSession, Batch, Preprocessing, Signal
 
 
 def _commit(db: Session, obj):
@@ -29,7 +29,7 @@ def create_session(
         fs=fs,
         upload_type=upload_type,
         start_at=datetime.now(timezone.utc),
-        status=SessionStatusEnum.RECORDING,
+        status="RECORDING",
         file_path="",
     )
     return _commit(db, obj)

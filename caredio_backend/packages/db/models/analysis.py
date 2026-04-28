@@ -1,22 +1,21 @@
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Float, ForeignKey
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 
 from ..session import Base
 
 
-class FeatureStatusEnum(str, enum.Enum):
-    QUEUED = "QUEUED"
-    DONE = "DONE"
-    DROPPED = "DROPPED"
+# class FeatureStatusEnum(str, enum.Enum):
+#     QUEUED = "QUEUED"
+#     DONE = "DONE"
+#     DROPPED = "DROPPED"
 
 
-class PredictResultStatusEnum(str, enum.Enum):
-    WAITING = "WAITING"
-    DONE = "DONE"
-    FAILED = "FAILED"
+# class PredictResultStatusEnum(str, enum.Enum):
+#     WAITING = "WAITING"
+#     DONE = "DONE"
+#     FAILED = "FAILED"
 
 
 class AIModel(Base):
@@ -39,11 +38,7 @@ class Feature(Base):
 
     id = Column(Integer, ForeignKey("batch.id"), primary_key=True)
     features = Column(JSONB, nullable=False)
-    status = Column(
-        SAEnum(FeatureStatusEnum, name="feature_status"),
-        nullable=False,
-        default=FeatureStatusEnum.QUEUED,
-    )
+    status = Column(String(50), nullable=False, default="QUEUED")
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
@@ -55,7 +50,7 @@ class PredictResult(Base):
     model_id = Column(Integer, ForeignKey("model.id"), nullable=False)
     score = Column(Float, nullable=True)
     processing_duration = Column(Float, nullable=True)
-    status = Column(SAEnum(PredictResultStatusEnum, name="predict_result_status"), nullable=True)
+    status = Column(String(50), nullable=True)
     measured_at = Column(TIMESTAMP(timezone=True), nullable=True)
     created_at = Column(TIMESTAMP(timezone=True), nullable=True)
 

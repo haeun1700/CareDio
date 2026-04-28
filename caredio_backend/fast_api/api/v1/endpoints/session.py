@@ -10,7 +10,6 @@ from starlette import status
 
 from packages.core.config import settings
 from packages.db.session import get_db
-from packages.db.models.recording import SessionStatusEnum
 from packages.db.crud.caredio import (
     create_session,
     get_session,
@@ -56,7 +55,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 
         return StartRecordResponse(
             session_id=session.id,
-            status=SessionStatusEnum.RECORDING,
+            status="RECORDING",
             message="Recording started.",
         )
 
@@ -65,7 +64,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     except Exception as ex:
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
-            update_session(db, session.id, status=SessionStatusEnum.FAILED)
+            update_session(db, session.id, status="FAILED")
         log.exception("start_record_failed", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
@@ -86,7 +85,7 @@ def send_record(body: SendRecordRequest, db: Session = Depends(get_db)):
         session = get_session(db, body.session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
-        if session.status != SessionStatusEnum.RECORDING:
+        if session.status != "RECORDING":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
 
         # 2. seq_no 연속성 검증
@@ -173,7 +172,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         session = get_session(db, body.session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
-        if session.status != SessionStatusEnum.RECORDING:
+        if session.status != "RECORDING":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
 
         # 2. 마지막 seq_no 검증
@@ -189,7 +188,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         update_session(
             db,
             body.session_id,
-            status=SessionStatusEnum.COMPLETING,
+            status="COMPLETING",
             end_at=datetime.now(timezone.utc),
             final_seq_no=body.final_seq_no,
         )
@@ -201,7 +200,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         return FinishRecordResponse(
             session_id=body.session_id,
             final_seq_no=body.final_seq_no,
-            status=SessionStatusEnum.COMPLETING,
+            status="COMPLETING",
             message="Recording finishing.",
         )
 
