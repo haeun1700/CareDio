@@ -11,12 +11,12 @@ class Settings(BaseSettings):
     .env 파일 또는 환경 변수로부터 값을 읽어옵니다.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # 1. 프로젝트 기본 설정
     PROJECT_NAME: str = "OceansBio Preictal Prediction"
     PROJECT_VERSION: str = "1.0"
-    ENV: Literal["dev", "prod"]
+    APP_ENV: Literal["dev", "prod"]
     LOG_FORMAT: str
 
     # 2. DB 설정 (.env 필수)
@@ -24,18 +24,18 @@ class Settings(BaseSettings):
     DB_PORT: int
     DB_USER: str
     DB_PASSWORD: str
-    DB_NAME: str
-    AUDIT_NAME: str
+    APP_DB_NAME: str
+    AUDIT_DB_NAME: str
     CA_CERT_PATH: str = ""   # 빈 문자열이면 sslmode=disable
 
     # 3. REDIS 설정
     REDIS_HOST: str
     REDIS_PORT: int
-    REDIS_CACHE_EXPIRATION: int = 3600    # 1시간으로 설정
+    REDIS_CACHE_EXPIRATION_SECONDS: int = 3600    # 1시간으로 설정
 
     # 4. Celery 메시지 큐 설정
-    STORAGE_DIR: str
-    SEGMENT_DIR: str
+    ECG_SEGMENT_DIR: str
+    ECG_MERGE_DIR: str
 
 
     # DB_HOST와 DB_PORT를 조합하여 DATABASE_URL을 동적으로 생성
@@ -48,12 +48,12 @@ class Settings(BaseSettings):
 
     @property
     def DATABASE_URL(self) -> str:
-        return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}?{self._ssl_params}"
+        return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.APP_DB_NAME}?{self._ssl_params}"
 
     # audit_log 접속
     @property
     def AUDIT_URL(self) -> str:
-        return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.AUDIT_NAME}?{self._ssl_params}"
+        return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.AUDIT_DB_NAME}?{self._ssl_params}"
 
 
     @property
