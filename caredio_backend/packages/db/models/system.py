@@ -1,8 +1,24 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, Text, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Boolean, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 
 from ..session import Base
+
+
+class EnumCodeGroup(Base):
+    __tablename__ = "enum_code_group"
+
+    group_code = Column(String(50),  primary_key=True)
+    group_name = Column(String(100), nullable=False)
+    is_use     = Column(Boolean,     nullable=False, default=True)
+
+
+class EnumCodeDetail(Base):
+    __tablename__ = "enum_code_detail"
+
+    group_code        = Column(String(50),  ForeignKey("enum_code_group.group_code"), primary_key=True)
+    group_code_detail = Column(String(50),  primary_key=True)
+    code_name         = Column(String(100), nullable=False)
 
 
 class Config(Base):

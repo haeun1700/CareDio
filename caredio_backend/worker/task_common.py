@@ -2,12 +2,15 @@
 
 import redis
 from packages.core.config import settings
+from packages.db.session import SessionLocal
+from packages.db.crud.system import get_latest_config
+from packages.db.models.system import Config
 
-# Redis DB 할당
+# ── Redis 연결 ──────────────────────────────────────────────────
 # DB 0: Celery Broker
 # DB 1: Celery Backend
-# DB 2: Buffers  (10초 chunk 임시 저장)
-# DB 3: Signals  (2분 윈도우 대상 signal)
+# DB 2: Buffers  (10초 segment 임시 저장)
+# DB 3: Signals  (2분 window 대상 signal)
 # DB 4: Features (HRV feature)
 
 def _conn(db: int) -> redis.Redis:
@@ -26,3 +29,20 @@ redis_feature = _conn(4)
 BUFFER_KEY_PREFIX  = "buffers:"
 SIGNAL_KEY_PREFIX  = "signals:"
 FEATURE_KEY_PREFIX = "features:"
+
+# ECG 수신 주기 고정값
+SEGMENT_SECONDS = 10
+
+# ── DB Config 로딩 (worker 시작 시 1회 캐싱) ────────────────────
+
+_config_cache: Config | None = None
+
+def get_config() -> Config:
+    global _config_cache
+    if _config_cache is None:
+        db = SessionLocal()
+        try:
+            _config_cache = get_latest_config(db)
+        finally:
+            db.close()
+    return _config_cache

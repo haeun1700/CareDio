@@ -1,29 +1,28 @@
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Text, Boolean, ForeignKey
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from ..session import Base
 
 
-class SeizureCategoryEnum(str, enum.Enum):
-    CONVULSIVE = "CONVULSIVE"
-    NON_CONVULSIVE = "NON_CONVULSIVE"
-    UNKNOWN = "UNKNOWN"
+# class SeizureCategoryEnum(str, enum.Enum):
+#     CONVULSIVE = "CONVULSIVE"
+#     NON_CONVULSIVE = "NON_CONVULSIVE"
+#     UNKNOWN = "UNKNOWN"
 
 
-class SeizureIntensityEnum(str, enum.Enum):
-    MILD = "MILD"
-    MODERATE = "MODERATE"
-    SEVERE = "SEVERE"
-    UNCERTAIN = "UNCERTAIN"
+# class SeizureIntensityEnum(str, enum.Enum):
+#     MILD = "MILD"
+#     MODERATE = "MODERATE"
+#     SEVERE = "SEVERE"
+#     UNCERTAIN = "UNCERTAIN"
 
 
-class MedicationUnitEnum(str, enum.Enum):
-    mg = "mg"
-    ml = "ml"
-    g = "g"
+# class MedicationUnitEnum(str, enum.Enum):
+#     mg = "mg"
+#     ml = "ml"
+#     g = "g"
 
 
 class SeizureDiary(Base):
@@ -34,9 +33,9 @@ class SeizureDiary(Base):
     content = Column(String(1000), nullable=True)
     start_at = Column(TIMESTAMP(timezone=True), nullable=False)
     duration_sec = Column(Integer, nullable=False)
-    category = Column(SAEnum(SeizureCategoryEnum, name="seizure_category"), nullable=False)
-    seizure_type = Column("type", String(50), nullable=False)   # 'type'은 SQLAlchemy 예약어라 속성명 분리
-    intensity = Column(SAEnum(SeizureIntensityEnum, name="seizure_intensity"), nullable=False)
+    category = Column(String(50), nullable=False)
+    seizure_type = Column("type", String(50), nullable=False)
+    intensity = Column(String(50), nullable=False)
     trigger = Column(String(150), nullable=True)
     note = Column(String(1000), nullable=True)
     location = Column(String(200), nullable=True)
@@ -52,7 +51,7 @@ class MedicationDiary(Base):
     medicine_name = Column(String(100), nullable=False)
     dosage = Column(Integer, nullable=True)
     taken_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    unit = Column(SAEnum(MedicationUnitEnum, name="medication_unit"), nullable=True)
+    unit = Column(String(10), nullable=True)
     note = Column(Text, nullable=True)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(TIMESTAMP(timezone=True), nullable=True)
