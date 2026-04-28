@@ -1,7 +1,6 @@
 import 'package:caredio_frontend/features/auth/screens/login_screen.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/screens/patient_detail.dart';
 import 'package:caredio_frontend/features/doctor/patient_list/screens/patient_list_screen.dart';
-import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -22,10 +21,6 @@ final GoRouter appRouter = GoRouter(
           },
         ),
       ],
-    ),
-    GoRoute(
-      path: '/history',
-      builder: (context, state) => const EcgHistoryScreen(),
     ),
   ],
   errorBuilder: (context, state) {
