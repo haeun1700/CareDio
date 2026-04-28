@@ -45,7 +45,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
         session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type=body.upload_type)
 
         # 2. 세션 디렉토리 경로 기록
-        session_dir = Path(settings.STORAGE_DIR) / str(session.id)
+        session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
 
         # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
@@ -105,7 +105,7 @@ def send_record(body: SendRecordRequest, db: Session = Depends(get_db)):
             )
 
         # 3. 신호 파일 저장
-        segment_dir = Path(settings.SEGMENT_DIR) / str(body.session_id)
+        segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(body.session_id)
         segment_dir.mkdir(parents=True, exist_ok=True)
         signal_file = segment_dir / f"{body.seq_no}.json"
 
