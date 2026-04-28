@@ -1,0 +1,8 @@
+- Keycloak 컨테이너 실행 확인
+- keycloak schema 생성 이슈 해결
+- oceansbio Realm 생성
+- backend/windows client 설정
+- doctor/patient role 생성
+- doctor_test/patient_test 생성
+- access token 발급 명령어
+- JWT payload에서 doctor role 확인
