@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     ECG_SEGMENT_DIR: str
     ECG_MERGE_DIR: str
 
+    # 5. Keycloak 설정
+    KEYCLOAK_ISSUER_URL: str
+    KEYCLOAK_JWKS_URL: str
+
 
     # DB_HOST와 DB_PORT를 조합하여 DATABASE_URL을 동적으로 생성
     # 개발/테스트 단계라면: sslmode=verify-ca 또는 sslmode=require를 먼저 시도 (정식 인증서 도입 전까지는요!)
