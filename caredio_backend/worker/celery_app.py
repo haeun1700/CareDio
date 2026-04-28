@@ -7,6 +7,19 @@ celery_app = Celery(
     "worker",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_BACKEND_URL,
+    include=[
+        "worker.tasks.check_new_signals",
+        "worker.tasks.analyze_segment",
+        "worker.tasks.finalize_analysis",
+    ],
 )
+
+celery_app.conf.beat_schedule = {
+    "check-new-signals": {
+        "task": "worker.tasks.check_new_signals",
+        "schedule": 0.2,
+    },
+}
+celery_app.conf.timezone = "UTC"
 
 celery = celery_app   # celery CLI 자동 탐지용

@@ -1,0 +1,24 @@
+# worker/pipeline/buffer.py
+
+from worker.task_common import redis_buffer, BUFFER_KEY_PREFIX
+
+
+def buffer_key(session_id: str) -> str:
+    return f"{BUFFER_KEY_PREFIX}{session_id}"
+
+
+def push_segment(session_id: str, segment: bytes) -> int:
+    """10초 ECG segment를 buffer에 추가. returns buffer length."""
+    return redis_buffer.rpush(buffer_key(session_id), segment)
+
+def pop_segment(session_id: str) -> bytes | None:
+    """buffer에서 segment 하나 꺼내기."""
+    return redis_buffer.lpop(buffer_key(session_id))
+
+def buffer_length(session_id: str) -> int:
+    return redis_buffer.llen(buffer_key(session_id))
+
+def get_active_sessions() -> list[str]:
+    """buffer에 데이터가 있는 session_id 목록."""
+    keys = redis_buffer.keys(f"{BUFFER_KEY_PREFIX}*")
+    return [k.decode().removeprefix(BUFFER_KEY_PREFIX) for k in keys]
