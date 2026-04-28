@@ -1,3 +1,6 @@
+
+postgres_data/
+redis_data/
 CLAUDE.md
 
 # Python
