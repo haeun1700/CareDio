@@ -52,7 +52,6 @@ class DesktopLayout extends StatelessWidget {
         return BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: AlertDialog(
-            // 데스크톱에서는 너비를 약간 제한하는 것이 보기 좋습니다.
             contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             title: const Row(
               children: [
@@ -70,8 +69,8 @@ class DesktopLayout extends StatelessWidget {
               ElevatedButton(
                 onPressed: () {
                   // TODO: 토큰 삭제 등 로그아웃 로직
-                  Navigator.of(context).pop(); // 다이얼로그 닫기
-                  context.go('/'); // 로그인 페이지로 이동
+                  Navigator.of(context).pop();
+                  context.go('/');
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.redAccent,
