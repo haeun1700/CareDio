@@ -478,3 +478,120 @@ Client settings에서 Direct access grants = On
 - Swagger Authorize에서 Bearer token 적용
 - `doctor` / `patient` Role 기반 접근 제어 테스트
 - 보호 API 예시 endpoint 추가 검토
+
+---
+
+## 14. FastAPI JWT 검증 구현
+
+발급된 access token을 FastAPI에서 검증하고, Role 기반 접근 제어를 적용한다.
+
+### 14.1 추가 패키지 설치
+
+```powershell
+pip install httpx python-jose[cryptography]
+```
+
+### 14.2 환경변수 추가 (`.env`)
+
+```env
+KEYCLOAK_ISSUER_URL=http://127.0.0.1:8080/realms/oceansbio
+KEYCLOAK_JWKS_URL=http://127.0.0.1:8080/realms/oceansbio/protocol/openid-connect/certs
+```
+
+`packages/core/config.py`에 동일 필드를 추가한다.
+
+```python
+KEYCLOAK_ISSUER_URL: str
+KEYCLOAK_JWKS_URL: str
+```
+
+### 14.3 구현 파일
+
+| 파일 | 역할 |
+|---|---|
+| `packages/core/security.py` | Keycloak JWKS fetch + 캐싱, RS256 서명/issuer/exp 검증 |
+| `packages/core/dependencies.py` | `get_current_user`, `require_doctor`, `require_patient` 의존성 |
+| `fast_api/api/v1/auth.py` | `/auth/me`, `/auth/doctor-only`, `/auth/patient-only` 검증 endpoint |
+| `fast_api/api/v1/routers.py` | `auth.router`를 `router_v1`에 등록 |
+
+### 14.4 검증 방식
+
+- 매 요청마다 Keycloak introspection 호출 대신, JWKS 공개키를 서버 메모리에 캐싱하여 로컬 RS256 서명 검증
+- 검증 항목: 서명, issuer, exp
+- `realm_access.roles`에서 `doctor` / `patient` Role 추출하여 권한 분기
+
+---
+
+## 15. 보호 Endpoint 검증 결과
+
+FastAPI 서버를 실행한다.
+
+```powershell
+python -m dotenv run -- python -m uvicorn fast_api.main:app --reload
+```
+
+Swagger에서 `/api/v1/auth/me`, `/api/v1/auth/doctor-only`, `/api/v1/auth/patient-only` endpoint 확인.
+
+### 15.1 doctor_test 토큰으로 검증
+
+| Endpoint | 기대 결과 | 실제 결과 |
+|---|---|---|
+| `GET /api/v1/auth/me` | 200 OK + 사용자 정보 | ✅ 200 OK |
+| `GET /api/v1/auth/doctor-only` | 200 OK | ✅ 200 OK |
+| `GET /api/v1/auth/patient-only` | 403 Forbidden | ✅ 403 (`Patient role required`) |
+
+응답 예시:
+
+```text
+sub_id   : bb59ccc7-5a5e-4ec0-af16-4a51bfd388df
+username : doctor_test
+email    : doctor_test@example.com
+roles    : {doctor, offline_access, default-roles-oceansbio, uma_authorization}
+```
+
+### 15.2 patient_test 토큰으로 검증
+
+| Endpoint | 기대 결과 | 실제 결과 |
+|---|---|---|
+| `GET /api/v1/auth/me` | 200 OK + 사용자 정보 | ✅ 200 OK |
+| `GET /api/v1/auth/patient-only` | 200 OK | ✅ 200 OK |
+| `GET /api/v1/auth/doctor-only` | 403 Forbidden | ✅ 403 (`Doctor role required`) |
+
+PowerShell 예시 (상태 코드 확인):
+
+```powershell
+try {
+    Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/auth/doctor-only" `
+      -Headers @{ Authorization = "Bearer $patientToken" }
+} catch {
+    $_.Exception.Response.StatusCode.value__
+}
+```
+
+결과: `403`
+
+---
+
+## 16. 검증 완료 항목
+
+- FastAPI JWT 검증 dependency 구현
+- Keycloak JWKS 기반 RS256 서명 검증
+- issuer / exp 검증
+- `realm_access.roles` 추출
+- `/auth/me` 사용자 정보 반환 확인
+- `/auth/doctor-only` doctor Role 검증 (200 / 403)
+- `/auth/patient-only` patient Role 검증 (200 / 403)
+- doctor_test 토큰으로 patient-only 호출 시 403 반환 확인
+- patient_test 토큰으로 doctor-only 호출 시 403 반환 확인
+
+> 본 검증으로 SRS 요구사항 SEC-005 (Role 기반 접근 제어) 및 TC-API-002, TC-SEC-008의 1차 검증 근거를 확보했다.
+
+---
+
+## 17. 다음 작업
+
+- DB 마이그레이션 (Alembic) 세팅
+- `recording`, `ecg_signal`, `ecg_feature`, `ecg_predict`, `audit` 테이블 생성
+- `POST /recording/start`, `POST /ecg/signal`, `POST /recording/finish` endpoint 구현
+- ECG payload Hash 검증 로직
+- Redis 신호 버퍼 저장 로직
