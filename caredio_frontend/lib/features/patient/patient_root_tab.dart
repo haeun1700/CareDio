@@ -1,0 +1,62 @@
+import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
+import 'package:caredio_frontend/features/patient/layout/mobile_layout.dart';
+import 'package:flutter/material.dart';
+
+class PatientRootTab extends StatefulWidget {
+  const PatientRootTab({super.key});
+
+  @override
+  State<PatientRootTab> createState() => _PatientRootTabState();
+}
+
+class _PatientRootTabState extends State<PatientRootTab>
+    with SingleTickerProviderStateMixin {
+  late TabController controller;
+
+  @override
+  void initState() {
+    super.initState();
+
+    controller = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MobileLayout(
+      child: TabBarView(
+        physics: NeverScrollableScrollPhysics(),
+        controller: controller,
+        children: const [
+          EcgHistoryScreen(),
+          Center(child: Text("전송")),
+          Center(child: Text("설정")),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        backgroundColor: Colors.white,
+        selectedItemColor: Colors.blue,
+        unselectedItemColor: Colors.grey,
+        selectedFontSize: 10,
+        unselectedFontSize: 10,
+        type: BottomNavigationBarType.fixed,
+        onTap: (int index) {
+          setState(() {
+            controller.animateTo(index);
+          });
+        },
+        currentIndex: controller.index,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
+          BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
+          BottomNavigationBarItem(icon: Icon(Icons.settings), label: '설정'),
+        ],
+      ),
+    );
+  }
+}
