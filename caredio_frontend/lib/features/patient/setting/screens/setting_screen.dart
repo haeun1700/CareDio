@@ -1,0 +1,90 @@
+import 'package:flutter/material.dart';
+import 'dart:ui';
+import 'package:go_router/go_router.dart';
+
+class SettingScreen extends StatelessWidget {
+  const SettingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('앱 정보', style: TextStyle(fontSize: 24)),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(15),
+                    decoration: BoxDecoration(
+                      border: Border.all(width: 1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text('버전 1.0.0 / 최신 버전입니다.'),
+                  ),
+                ],
+              ),
+            ),
+            Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  /* TODO: 로그아웃 로직 */
+                  _showLogoutDialog(context);
+                },
+                child: const Text('로그아웃'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showLogoutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (BuildContext context) {
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+          child: AlertDialog(
+            contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            title: const Row(
+              children: [
+                Icon(Icons.logout, color: Colors.redAccent),
+                SizedBox(width: 10),
+                Text('로그아웃'),
+              ],
+            ),
+            content: const Text('현재 세션을 종료하고\n로그인 화면으로 이동하시겠습니까?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(), // 창 닫기
+                child: const Text('취소', style: TextStyle(color: Colors.grey)),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  // TODO: 토큰 삭제 등 로그아웃 로직
+                  Navigator.of(context).pop();
+                  context.go('/');
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('확인'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
