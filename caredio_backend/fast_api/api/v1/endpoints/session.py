@@ -149,7 +149,7 @@ async def send_record(
         )
         signal = create_signal(
             db,
-            preprocessing_id=preprocessing.id,
+            batch_id=preprocessing.id,
             seq_no=seq_no,
             duration=duration,
             start_at=start_at,

@@ -98,7 +98,7 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         return None
     return (
         db.query(Signal)
-        .filter(Signal.preprocessing_id == batch.id)
+        .filter(Signal.batch_id == batch.id)
         .order_by(Signal.seq_no.desc())
         .first()
     )
@@ -106,7 +106,7 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
 
 def create_signal(
     db: Session,
-    preprocessing_id: int,
+    batch_id: int,
     seq_no: int,
     duration: int,
     start_at: Optional[datetime] = None,
@@ -116,7 +116,7 @@ def create_signal(
     send_at: Optional[datetime] = None,
 ) -> Signal:
     obj = Signal(
-        preprocessing_id=preprocessing_id,
+        batch_id=batch_id,
         seq_no=seq_no,
         duration=duration,
         start_at=start_at,

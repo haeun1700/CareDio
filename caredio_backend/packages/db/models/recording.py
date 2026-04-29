@@ -73,11 +73,11 @@ class Preprocessing(Base):
 class Signal(Base):
     __tablename__ = "signal"
     __table_args__ = (
-        Index("ix_signal_preprocessing_seq", "preprocessing_id", "seq_no"),
+        Index("ix_signal_batch_seq", "batch_id", "seq_no"),
     )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    preprocessing_id = Column(Integer, ForeignKey("preprocessing.id"), nullable=False)
+    batch_id = Column(Integer, ForeignKey("batch.id"), nullable=False)
     seq_no = Column(Integer, nullable=False)
     start_at = Column(TIMESTAMP(timezone=True), nullable=True)
     end_at = Column(TIMESTAMP(timezone=True), nullable=True)
