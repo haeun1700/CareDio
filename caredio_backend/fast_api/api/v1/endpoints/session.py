@@ -1,10 +1,10 @@
 import hashlib
-import json
 import structlog
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -22,7 +22,7 @@ from packages.db.crud.caredio import (
 )
 from packages.schemas.session import (
     StartRecordRequest, StartRecordResponse,
-    SendRecordRequest, SendRecordResponse,
+    SendRecordResponse,
     FinishRecordRequest, FinishRecordResponse,
 )
 
@@ -76,73 +76,90 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
-def send_record(body: SendRecordRequest, db: Session = Depends(get_db)):
-    structlog.contextvars.bind_contextvars(session_id=body.session_id, seq_no=body.seq_no)
+async def send_record(
+    session_id: int = Form(...),
+    seq_no: int = Form(...),
+    start_at: datetime = Form(...),
+    duration: int = Form(...),
+    file: UploadFile = File(..., description="CSV 신호 파일"),
+    hash: Optional[str] = Form(default=None, description="SHA-256 무결성 해시"),
+    db: Session = Depends(get_db),
+):
+    structlog.contextvars.bind_contextvars(session_id=session_id, seq_no=seq_no)
 
     signal_file: Path | None = None
     try:
         # 1. 세션 유효성 검사
-        session = get_session(db, body.session_id)
+        session = get_session(db, session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         if session.status != "RECORDING":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
 
         # 2. seq_no 연속성 검증
-        last_signal = get_last_signal(db, body.session_id)
+        last_signal = get_last_signal(db, session_id)
         if last_signal is not None:
             expected = last_signal.seq_no + 1
-            if body.seq_no != expected:
+            if seq_no != expected:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"seq_no mismatch: expected {expected}, got {body.seq_no}",
+                    detail=f"seq_no mismatch: expected {expected}, got {seq_no}",
                 )
-        elif body.seq_no != 0:
+        elif seq_no != 0:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="First seq_no must be 0.",
             )
 
-        # 3. 신호 파일 저장
-        segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(body.session_id)
+        # 3. CSV 파일 읽기 및 저장
+        # TODO: NFS 마운트 경로로 교체 (현재는 로컬 폴더에 임시 저장)
+        raw_bytes = await file.read()
+        segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(session_id)
         segment_dir.mkdir(parents=True, exist_ok=True)
-        signal_file = segment_dir / f"{body.seq_no}.json"
 
-        payload = body.data
-        raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        # 파일 시스템 레벨 seq_no 순서 검증: 이전 파일이 반드시 존재해야 함
+        if seq_no > 0:
+            prev_file = segment_dir / f"{seq_no - 1}.csv"
+            if not prev_file.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Previous segment file (seq_no={seq_no - 1}) not found. Files must arrive in order.",
+                )
+
+        signal_file = segment_dir / f"{seq_no}.csv"
         signal_file.write_bytes(raw_bytes)
 
         # 4. 해시 계산 (클라이언트가 안 보내면 서버에서 생성)
         computed_hash = hashlib.sha256(raw_bytes).hexdigest()
-        if body.hash and body.hash != computed_hash:
+        if hash and hash != computed_hash:
             signal_file.unlink(missing_ok=True)
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
 
         # 5. preprocessing 조회 후 signal DB 기록
-        preprocessing = get_preprocessing_by_session(db, body.session_id)
+        preprocessing = get_preprocessing_by_session(db, session_id)
         if not preprocessing:
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Preprocessing record not found.")
 
         end_at = datetime.fromtimestamp(
-            body.start_at.timestamp() + body.duration, tz=timezone.utc
+            start_at.timestamp() + duration, tz=timezone.utc
         )
         signal = create_signal(
             db,
             preprocessing_id=preprocessing.id,
-            seq_no=body.seq_no,
-            duration=body.duration,
-            start_at=body.start_at,
+            seq_no=seq_no,
+            duration=duration,
+            start_at=start_at,
             end_at=end_at,
             file_path=str(signal_file),
             hash_value=computed_hash,
             send_at=datetime.now(timezone.utc),
         )
 
-        log.info("signal_received", session_id=body.session_id, seq_no=body.seq_no, signal_id=signal.id)
+        log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
 
         return SendRecordResponse(
-            session_id=body.session_id,
-            seq_no=body.seq_no,
+            session_id=session_id,
+            seq_no=seq_no,
             signal_id=signal.id,
             status="RECEIVED",
             message="Signal received.",
