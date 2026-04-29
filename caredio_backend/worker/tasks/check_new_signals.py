@@ -2,11 +2,10 @@
 #
 # FastAPI에서 Redis buffer에 push하는 segment payload 형식 (pickle):
 # {
-#     "signal_id"  : int,   # DB Signal.id (FastAPI가 생성)
-#     "seq_no"     : int,
-#     "data"       : bytes, # numpy array (250Hz * 10s = 2500 samples)
-#     "start_at"   : str,   # ISO 8601
-#     "end_at"     : str,   # ISO 8601
+#     "signal_id" : int,   # DB Signal.id (FastAPI가 생성)
+#     "seq_no"    : int,
+#     "data"      : bytes, # numpy array (250Hz * 10s = 2500 samples)
+#     "start_at"  : str,   # ISO 8601
 # }
 
 import time
@@ -15,7 +14,7 @@ import structlog
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_buffer
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
-from worker.pipeline.signal import push_to_window, clear_window
+from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
@@ -47,28 +46,39 @@ def _set_last_seq(session_id: str, seq_no: int) -> None:
 
 def _handle_lost(session_id: str, missing_seq_no: int) -> None:
     """순서 유실: Redis signals/features 비우고 DB 상태 DROPPED."""
+    window_signal_ids = [
+        pickle.loads(raw)["signal_id"]
+        for raw in get_window(session_id)
+    ]
+
     clear_window(session_id)
     clear_features(session_id)
     redis_buffer.delete(_gap_wait_key(session_id))
 
     # TODO: DB Signal(missing_seq_no).status → "LOST"
-    # TODO: DB window에 있던 Signal들.status → "DROPPED"
+    # TODO: DB Signal(id in window_signal_ids).status → "DROPPED"
     # TODO: DB Feature들.status → "DROPPED"
 
-    log.warning("signal_lost", session_id=session_id, missing_seq_no=missing_seq_no)
+    log.warning(
+        "signal_lost",
+        session_id=session_id,
+        missing_seq_no=missing_seq_no,
+        dropped_signal_ids=window_signal_ids,
+    )
 
 
 # ── window push ───────────────────────────────────────────────────
 
-def _push_to_signals(session_id: str, seq_no: int, segment_raw: bytes, config) -> None:
+def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: bytes, config) -> None:
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
 
-    # TODO: DB Signal(seq_no).status → "QUEUED"
+    # TODO: DB Signal(id=signal_id).status → "QUEUED"
 
     log.info(
         "segment_to_window",
         session_id=session_id,
+        signal_id=signal_id,
         seq_no=seq_no,
         window_len=current_len,
         window_max=config.redis_signals_max_count,
@@ -95,7 +105,7 @@ def _process_session(session_id: str, config) -> None:
             if segment["seq_no"] == expected_seq:
                 # 기다리던 segment 도착
                 redis_buffer.delete(_gap_wait_key(session_id))
-                _push_to_signals(session_id, expected_seq, segment_raw, config)
+                _push_to_signals(session_id, segment["signal_id"], expected_seq, segment_raw, config)
 
                 # 보관해둔 out-of-order segment를 buffer 앞에 되돌려 다음 틱에서 처리
                 pending_raw = gap_info.get("pending_raw")
@@ -122,8 +132,9 @@ def _process_session(session_id: str, config) -> None:
     if segment_raw is None:
         return
 
-    segment = pickle.loads(segment_raw)
-    seq_no  = segment["seq_no"]
+    segment   = pickle.loads(segment_raw)
+    seq_no    = segment["seq_no"]
+    signal_id = segment["signal_id"]
 
     # seq_no 순차 검증
     last_seq = _get_last_seq(session_id)
@@ -131,7 +142,7 @@ def _process_session(session_id: str, config) -> None:
         gap_info = pickle.dumps({
             "expected_seq": last_seq + 1,
             "wait_since":   time.time(),
-            "pending_raw":  segment_raw,  # out-of-order segment 보관
+            "pending_raw":  segment_raw,
         })
         redis_buffer.set(_gap_wait_key(session_id), gap_info)
         log.warning(
@@ -142,7 +153,7 @@ def _process_session(session_id: str, config) -> None:
         )
         return
 
-    _push_to_signals(session_id, seq_no, segment_raw, config)
+    _push_to_signals(session_id, signal_id, seq_no, segment_raw, config)
 
 
 # ── Celery 태스크 ─────────────────────────────────────────────────
