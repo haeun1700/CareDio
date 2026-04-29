@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +22,6 @@ class SendRecordRequest(BaseModel):
     seq_no: int = Field(..., description="0부터 시작하는 순서 번호")
     start_at: datetime = Field(..., description="신호 시작 시각 (UTC)")
     duration: int = Field(..., description="신호 길이(초). 통상 10")
-    data: Dict[str, Any] = Field(..., description="실제 신호 데이터 (채널명 → 배열)")
     hash: Optional[str] = Field(default=None, description="SHA-256 무결성 해시")
 
 
