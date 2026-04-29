@@ -4,14 +4,18 @@
 
 
 ### 작업 영역
-- [ ] Backend  - [ ] Frontend  - [ ] Infra  - [ ] AI  - [ ] Docs
+- [ ] Backend
+- [ ] Frontend
+- [ ] Infra
+- [ ] AI/Data
+- [ ] Docs
 
 ---
 
 ## 📐 SDS / 문서 영향
 
 - [ ] SDS 수정 포함 (파일: `docs/SDS_vX.X.docx`)
-- [ ] SDS 수정 별도 MR 예정 (이슈: S14P31S304-XXX)
+- [ ] SDS 수정 별도 MR 예정
 - [ ] SDS 수정 불필요
 
 > 다음 중 하나라도 변경했다면 SDS 수정 필요:
@@ -33,3 +37,6 @@
 - [ ] `.env` 또는 민감정보 커밋 안 함
 - [ ] 신규 API에 JWT 인증 적용 (Public 제외)
 - [ ] 에러/예외 처리 + audit 기록 (해당 시)
+
+## 체크리스트
+- [ ] 의존성 추가 후 requirements 파일에도 적용했다
