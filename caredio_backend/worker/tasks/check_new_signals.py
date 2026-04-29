@@ -16,6 +16,10 @@ from worker.task_common import get_config, redis_buffer
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
 from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
+from packages.db.session import SessionLocal
+from packages.db.crud.caredio import update_signal_status, bulk_update_signal_status
+from packages.db.session import SessionLocal
+from packages.db.crud.caredio import update_signal_status, bulk_update_signal_status
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
@@ -55,9 +59,12 @@ def _handle_lost(session_id: str, missing_seq_no: int) -> None:
     clear_features(session_id)
     redis_buffer.delete(_gap_wait_key(session_id))
 
-    # TODO: DB Signal(missing_seq_no).status → "LOST"
-    # TODO: DB Signal(id in window_signal_ids).status → "DROPPED"
-    # TODO: DB Feature들.status → "DROPPED"
+    db = SessionLocal()
+    try:
+        update_signal_status(db, missing_seq_no, "LOST")
+        bulk_update_signal_status(db, window_signal_ids, "DROPPED")
+    finally:
+        db.close()
 
     log.warning(
         "signal_lost",
@@ -73,7 +80,11 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
 
-    # TODO: DB Signal(id=signal_id).status → "QUEUED"
+    db = SessionLocal()
+    try:
+        update_signal_status(db, signal_id, "QUEUED")
+    finally:
+        db.close()
 
     log.info(
         "segment_to_window",

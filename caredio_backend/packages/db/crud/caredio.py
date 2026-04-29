@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from ..models.recording import RecordSession, Batch, Preprocessing, Signal
+from ..models.analysis import Feature
 
 
 def _commit(db: Session, obj):
@@ -98,6 +99,18 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         .order_by(Signal.seq_no.desc())
         .first()
     )
+
+
+def update_signal_status(db: Session, signal_id: int, status: str) -> None:
+    db.query(Signal).filter(Signal.id == signal_id).update({"status": status})
+    db.commit()
+
+
+def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -> None:
+    if not signal_ids:
+        return
+    db.query(Signal).filter(Signal.id.in_(signal_ids)).update({"status": status}, synchronize_session=False)
+    db.commit()
 
 
 def create_signal(
