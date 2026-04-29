@@ -80,12 +80,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
 
-    db = SessionLocal()
-    try:
-        update_signal_status(db, signal_id, "QUEUED")
-    finally:
-        db.close()
-
     log.info(
         "segment_to_window",
         session_id=session_id,
@@ -96,6 +90,17 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     )
 
     if current_len >= config.redis_signals_max_count:
+        # window 완성 시점에 전체 signal QUEUED bulk update (처리 큐 등록)
+        window_signal_ids = [
+            pickle.loads(raw)["signal_id"]
+            for raw in get_window(session_id)
+        ]
+        db = SessionLocal()
+        try:
+            bulk_update_signal_status(db, window_signal_ids, "QUEUED")
+        finally:
+            db.close()
+
         celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
         log.info("analyze_triggered", session_id=session_id)
 
