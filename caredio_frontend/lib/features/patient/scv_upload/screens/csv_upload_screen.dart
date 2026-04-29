@@ -1,6 +1,7 @@
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:flutter/material.dart';
+import 'dart:ui';
 
 class CsvUploadScreen extends StatefulWidget {
   const CsvUploadScreen({super.key});
@@ -73,9 +74,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                 ),
                 OutlinedButton(
                   onPressed: () {
-                    setState(() {
-                      isStarted = false;
-                    });
+                    _showUploadStopDialog(context);
                   },
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
@@ -105,6 +104,49 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  void _showUploadStopDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (BuildContext context) {
+        return BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+          child: AlertDialog(
+            contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            title: const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
+                SizedBox(width: 10),
+                Text('전송 중단'),
+              ],
+            ),
+            content: const Text('데이터 전송을 중단하시겠습니까?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(), // 창 닫기
+                child: const Text('취소', style: TextStyle(color: Colors.grey)),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  // TODO: 데이터 분석 중단 로직
+                  Navigator.of(context).pop();
+                  setState(() {
+                    isStarted = false;
+                  });
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('확인'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
