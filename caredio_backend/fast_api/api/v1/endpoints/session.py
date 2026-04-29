@@ -82,7 +82,7 @@ async def send_record(
     start_at: datetime = Form(...),
     duration: int = Form(...),
     file: UploadFile = File(..., description="CSV 신호 파일"),
-    hash: Optional[str] = Form(default=None, description="SHA-256 무결성 해시"),
+    hash: str = Form(..., description="SHA-256 무결성 해시"),
     db: Session = Depends(get_db),
 ):
     structlog.contextvars.bind_contextvars(session_id=session_id, seq_no=seq_no)
