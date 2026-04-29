@@ -4,7 +4,6 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from ..models.recording import RecordSession, Batch, Preprocessing, Signal
-from ..models.analysis import Feature
 
 
 def _commit(db: Session, obj):
@@ -99,6 +98,18 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         .order_by(Signal.seq_no.desc())
         .first()
     )
+
+
+def create_lost_signal(db: Session, preprocessing_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+    """누락 seq_no에 대한 LOST placeholder Signal 생성."""
+    obj = Signal(
+        preprocessing_id=preprocessing_id,
+        seq_no=seq_no,
+        duration=segment_seconds,
+        status="LOST",
+    )
+    return _commit(db, obj)
+
 
 
 def update_signal_status(db: Session, signal_id: int, status: str) -> None:
