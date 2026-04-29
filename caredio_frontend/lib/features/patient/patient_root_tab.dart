@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:caredio_frontend/features/patient/layout/mobile_layout.dart';
+import 'package:caredio_frontend/features/patient/scv_upload/screens/csv_upload_screen.dart';
 import 'package:flutter/material.dart';
 
 class PatientRootTab extends StatefulWidget {
@@ -12,6 +13,8 @@ class PatientRootTab extends StatefulWidget {
 class _PatientRootTabState extends State<PatientRootTab>
     with SingleTickerProviderStateMixin {
   late TabController controller;
+
+  int currentIndex = 0;
 
   @override
   void initState() {
@@ -29,12 +32,22 @@ class _PatientRootTabState extends State<PatientRootTab>
   @override
   Widget build(BuildContext context) {
     return MobileLayout(
+      appBar: AppBar(
+        title: Text(
+          currentIndex == 0
+              ? "ECG History"
+              : currentIndex == 1
+              ? "전송"
+              : "설정",
+        ),
+        backgroundColor: Colors.white,
+      ),
       child: TabBarView(
         physics: NeverScrollableScrollPhysics(),
         controller: controller,
         children: const [
           EcgHistoryScreen(),
-          Center(child: Text("전송")),
+          CsvUploadScreen(),
           Center(child: Text("설정")),
         ],
       ),
@@ -47,10 +60,11 @@ class _PatientRootTabState extends State<PatientRootTab>
         type: BottomNavigationBarType.fixed,
         onTap: (int index) {
           setState(() {
+            currentIndex = index;
             controller.animateTo(index);
           });
         },
-        currentIndex: controller.index,
+        currentIndex: currentIndex,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
           BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
