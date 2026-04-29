@@ -1,14 +1,18 @@
 import hashlib
+import io
+import pickle
 import structlog
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
 from packages.core.config import settings
+from packages.core.redis_client import get_redis
 from packages.db.session import get_db
 from packages.db.crud.caredio import (
     create_session,
@@ -154,6 +158,18 @@ async def send_record(
             hash_value=computed_hash,
             send_at=datetime.now(timezone.utc),
         )
+
+        # 6. CSV → numpy array → Redis buffer push
+        # shape 고정: (2500, n_channels) — 250Hz × 10초
+        # 워커에서 np.frombuffer(data, dtype=np.float64).reshape(2500, -1) 로 복원
+        arr = np.genfromtxt(io.BytesIO(raw_bytes), delimiter=",")
+        entry = pickle.dumps({
+            "signal_id": signal.id,
+            "seq_no": seq_no,
+            "data": arr.tobytes(),
+            "start_at": start_at.isoformat(),
+        })
+        get_redis().rpush(f"ecg:buffer:{session_id}", entry)
 
         log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
 
