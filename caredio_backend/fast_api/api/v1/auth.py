@@ -124,7 +124,7 @@ async def login(body: LoginRequest, db: Session = Depends(get_db)):
         )
     except HTTPException as exc:
         raise _map_keycloak_error(exc, flow="login")
-
+    # 디버그 삭제
     try:
         claims = await verify_token(token_response["access_token"])
     except HTTPException:
