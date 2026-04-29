@@ -15,6 +15,10 @@ def pop_segment(session_id: str) -> bytes | None:
     """buffer에서 segment 하나 꺼내기."""
     return redis_buffer.lpop(buffer_key(session_id))
 
+def push_segment_front(session_id: str, segment: bytes) -> int:
+    """gap 발생 시 꺼낸 segment를 buffer 앞에 되돌리기."""
+    return redis_buffer.lpush(buffer_key(session_id), segment)
+
 def buffer_length(session_id: str) -> int:
     return redis_buffer.llen(buffer_key(session_id))
 

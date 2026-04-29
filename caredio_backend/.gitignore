@@ -1,6 +1,11 @@
 CLAUDE.md
 dev_log/
 
+celerybeat-schedule*
+*.bak
+*.dat
+*.dir
+
 # Python
 __pycache__/
 *.py[cod]
