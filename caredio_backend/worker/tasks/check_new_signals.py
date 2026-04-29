@@ -1,16 +1,151 @@
 # worker/tasks/check_new_signals.py
+#
+# FastAPI에서 Redis buffer에 push하는 segment payload 형식 (pickle):
+# {
+#     "signal_id"  : int,   # DB Signal.id (FastAPI가 생성)
+#     "seq_no"     : int,
+#     "data"       : bytes, # numpy array (250Hz * 10s = 2500 samples)
+#     "start_at"   : str,   # ISO 8601
+#     "end_at"     : str,   # ISO 8601
+# }
 
+import time
+import pickle
 import structlog
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_buffer
-from worker.pipeline.buffer import get_active_sessions, pop_segment
-from worker.pipeline.signal import push_to_window
+from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
+from worker.pipeline.signal import push_to_window, clear_window
+from worker.pipeline.feature import clear_features
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
-LOCK_KEY = "processing_lock"
-LOCK_TTL = 5  # 최대 태스크 수행 시간 (초) — 이 시간 안에 끝나지 않으면 락 자동 해제
+LOCK_KEY        = "processing_lock"
+LOCK_TTL        = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
+LAST_SEQ_PREFIX = "last_seq:"
+GAP_WAIT_PREFIX = "gap_wait:"
+GAP_TIMEOUT_SEC = 2.0   # gap 발생 후 대기 시간(초)
 
+
+# ── Redis 헬퍼 ────────────────────────────────────────────────────
+
+def _last_seq_key(session_id: str) -> str:
+    return f"{LAST_SEQ_PREFIX}{session_id}"
+
+def _gap_wait_key(session_id: str) -> str:
+    return f"{GAP_WAIT_PREFIX}{session_id}"
+
+def _get_last_seq(session_id: str) -> int | None:
+    val = redis_buffer.get(_last_seq_key(session_id))
+    return int(val) if val is not None else None
+
+def _set_last_seq(session_id: str, seq_no: int) -> None:
+    redis_buffer.set(_last_seq_key(session_id), seq_no)
+
+
+# ── 유실 처리 ─────────────────────────────────────────────────────
+
+def _handle_lost(session_id: str, missing_seq_no: int) -> None:
+    """순서 유실: Redis signals/features 비우고 DB 상태 DROPPED."""
+    clear_window(session_id)
+    clear_features(session_id)
+    redis_buffer.delete(_gap_wait_key(session_id))
+
+    # TODO: DB Signal(missing_seq_no).status → "LOST"
+    # TODO: DB window에 있던 Signal들.status → "DROPPED"
+    # TODO: DB Feature들.status → "DROPPED"
+
+    log.warning("signal_lost", session_id=session_id, missing_seq_no=missing_seq_no)
+
+
+# ── window push ───────────────────────────────────────────────────
+
+def _push_to_signals(session_id: str, seq_no: int, segment_raw: bytes, config) -> None:
+    current_len = push_to_window(session_id, segment_raw)
+    _set_last_seq(session_id, seq_no)
+
+    # TODO: DB Signal(seq_no).status → "QUEUED"
+
+    log.info(
+        "segment_to_window",
+        session_id=session_id,
+        seq_no=seq_no,
+        window_len=current_len,
+        window_max=config.redis_signals_max_count,
+    )
+
+    if current_len >= config.redis_signals_max_count:
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
+        log.info("analyze_triggered", session_id=session_id)
+
+
+# ── 세션별 처리 ───────────────────────────────────────────────────
+
+def _process_session(session_id: str, config) -> None:
+    # gap 대기 중인지 확인
+    gap_raw = redis_buffer.get(_gap_wait_key(session_id))
+    if gap_raw:
+        gap_info     = pickle.loads(gap_raw)
+        expected_seq = gap_info["expected_seq"]
+        wait_since   = gap_info["wait_since"]
+
+        segment_raw = pop_segment(session_id)
+        if segment_raw is not None:
+            segment = pickle.loads(segment_raw)
+            if segment["seq_no"] == expected_seq:
+                # 기다리던 segment 도착
+                redis_buffer.delete(_gap_wait_key(session_id))
+                _push_to_signals(session_id, expected_seq, segment_raw, config)
+
+                # 보관해둔 out-of-order segment를 buffer 앞에 되돌려 다음 틱에서 처리
+                pending_raw = gap_info.get("pending_raw")
+                if pending_raw:
+                    push_segment_front(session_id, pending_raw)
+                return
+            else:
+                # 여전히 기대하는 seq_no가 아님 — 되돌리기
+                push_segment_front(session_id, segment_raw)
+
+        if time.time() - wait_since > GAP_TIMEOUT_SEC:
+            _handle_lost(session_id, expected_seq)
+        else:
+            log.info(
+                "gap_waiting",
+                session_id=session_id,
+                expected_seq=expected_seq,
+                elapsed_sec=round(time.time() - wait_since, 2),
+            )
+        return
+
+    # 일반 처리
+    segment_raw = pop_segment(session_id)
+    if segment_raw is None:
+        return
+
+    segment = pickle.loads(segment_raw)
+    seq_no  = segment["seq_no"]
+
+    # seq_no 순차 검증
+    last_seq = _get_last_seq(session_id)
+    if last_seq is not None and seq_no != last_seq + 1:
+        gap_info = pickle.dumps({
+            "expected_seq": last_seq + 1,
+            "wait_since":   time.time(),
+            "pending_raw":  segment_raw,  # out-of-order segment 보관
+        })
+        redis_buffer.set(_gap_wait_key(session_id), gap_info)
+        log.warning(
+            "seq_gap_detected",
+            session_id=session_id,
+            expected=last_seq + 1,
+            got=seq_no,
+        )
+        return
+
+    _push_to_signals(session_id, seq_no, segment_raw, config)
+
+
+# ── Celery 태스크 ─────────────────────────────────────────────────
 
 @celery_app.task(name="worker.tasks.check_new_signals", bind=True)
 def check_new_signals(self):
@@ -24,27 +159,8 @@ def check_new_signals(self):
             return
 
         config = get_config()
-
         for session_id in sessions:
-            segment = pop_segment(session_id)
-            if segment is None:
-                continue
-
-            current_len = push_to_window(session_id, segment)
-
-            log.info(
-                "segment_moved_to_window",
-                session_id=session_id,
-                window_len=current_len,
-                window_max=config.redis_signals_max_count,
-            )
-
-            if current_len >= config.redis_signals_max_count:
-                celery_app.send_task(
-                    "worker.tasks.analyze_segment",
-                    args=[session_id],
-                )
-                log.info("analyze_triggered", session_id=session_id)
+            _process_session(session_id, config)
 
     except Exception as ex:
         log.error("check_new_signals_error", error=str(ex))
