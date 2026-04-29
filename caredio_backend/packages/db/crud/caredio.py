@@ -3,7 +3,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from ..models.recording import RecordSession, Batch, Preprocessing, Signal, SessionStatusEnum
+from ..models.recording import RecordSession, Batch, Preprocessing, Signal
 
 
 def _commit(db: Session, obj):
@@ -29,7 +29,7 @@ def create_session(
         fs=fs,
         upload_type=upload_type,
         start_at=datetime.now(timezone.utc),
-        status=SessionStatusEnum.RECORDING,
+        status="RECORDING",
         file_path="",
     )
     return _commit(db, obj)
@@ -52,6 +52,10 @@ def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSes
         db.rollback()
         raise
     return obj
+
+
+def get_batch(db: Session, batch_id: int) -> Optional[Batch]:
+    return db.query(Batch).filter(Batch.id == batch_id).first()
 
 
 def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
@@ -94,7 +98,7 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         return None
     return (
         db.query(Signal)
-        .filter(Signal.preprocessing_id == batch.id)
+        .filter(Signal.batch_id == batch.id)
         .order_by(Signal.seq_no.desc())
         .first()
     )
@@ -102,7 +106,7 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
 
 def create_signal(
     db: Session,
-    preprocessing_id: int,
+    batch_id: int,
     seq_no: int,
     duration: int,
     start_at: Optional[datetime] = None,
@@ -112,7 +116,7 @@ def create_signal(
     send_at: Optional[datetime] = None,
 ) -> Signal:
     obj = Signal(
-        preprocessing_id=preprocessing_id,
+        batch_id=batch_id,
         seq_no=seq_no,
         duration=duration,
         start_at=start_at,
