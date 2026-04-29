@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:caredio_frontend/features/patient/layout/mobile_layout.dart';
+import 'package:caredio_frontend/features/patient/scv_upload/screens/csv_upload_screen.dart';
 import 'package:flutter/material.dart';
 
 class PatientRootTab extends StatefulWidget {
@@ -46,7 +47,7 @@ class _PatientRootTabState extends State<PatientRootTab>
         controller: controller,
         children: const [
           EcgHistoryScreen(),
-          Center(child: Text("전송")),
+          CsvUploadScreen(),
           Center(child: Text("설정")),
         ],
       ),
