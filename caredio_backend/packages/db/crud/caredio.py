@@ -54,6 +54,10 @@ def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSes
     return obj
 
 
+def get_batch(db: Session, batch_id: int) -> Optional[Batch]:
+    return db.query(Batch).filter(Batch.id == batch_id).first()
+
+
 def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
     obj = Batch(
         session_id=session_id,
