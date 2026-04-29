@@ -19,10 +19,10 @@ from ..session import Base
 #     UNCERTAIN = "UNCERTAIN"
 
 
-# class MedicationUnitEnum(str, enum.Enum):
-#     mg = "mg"
-#     ml = "ml"
-#     g = "g"
+class MedicationUnitEnum(str, enum.Enum):
+    mg = "mg"
+    ml = "ml"
+    g = "g"
 
 
 class SeizureDiary(Base):
