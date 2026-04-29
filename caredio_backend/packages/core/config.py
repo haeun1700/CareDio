@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # 5. Keycloak 설정
     KEYCLOAK_ISSUER_URL: str
     KEYCLOAK_JWKS_URL: str
+    KEYCLOAK_WINDOWS_CLIENT_ID: str = ""
+    KEYCLOAK_ANDROID_CLIENT_ID: str = ""
+    KEYCLOAK_BACKEND_CLIENT_ID: str = ""
 
 
     # DB_HOST와 DB_PORT를 조합하여 DATABASE_URL을 동적으로 생성

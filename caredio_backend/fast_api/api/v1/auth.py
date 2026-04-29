@@ -1,46 +1,58 @@
 from fastapi import APIRouter, Depends
-from packages.core.dependencies import (
-    get_current_user,
-    require_doctor,
-    require_patient
-)
+
+from fast_api.api.dependencies import get_current_user, require_role
+from packages.core.auth_user import AuthUser
+
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.get("/me")
-async def get_me(user: dict = Depends(get_current_user)):
+async def get_me(
+    current_user: AuthUser = Depends(get_current_user),
+):
     """
-    토큰 유효성 확인용 — doctor/patient 모두 접근 가능
-    JWT에서 파싱한 사용자 정보 반환
+    현재 Bearer token을 검증하고 JWT에서 파싱한 사용자 정보를 반환한다.
+    doctor/patient 모두 접근 가능하다.
     """
     return {
-        "sub_id": user["sub_id"],
-        "username": user["username"],
-        "email": user["email"],
-        "roles": user["roles"]
+        "sub": current_user.sub,
+        "username": current_user.username,
+        "email": current_user.email,
+        "roles": current_user.roles,
+        "client_id": current_user.client_id,
     }
 
 
 @router.get("/doctor-only")
-async def doctor_only(user: dict = Depends(require_doctor)):
+async def doctor_only(
+    current_user: AuthUser = Depends(require_role("doctor")),
+):
     """
-    doctor role만 접근 가능
-    patient 토큰으로 호출하면 403 반환 확인용
+    doctor role 접근 제어 확인용 endpoint.
+    doctor token은 200, patient token은 403을 기대한다.
     """
     return {
-        "message": f"Hello Doctor {user['username']}",
-        "sub_id": user["sub_id"]
+        "message": "doctor role access granted",
+        "sub": current_user.sub,
+        "username": current_user.username,
+        "roles": current_user.roles,
+        "client_id": current_user.client_id,
     }
 
 
 @router.get("/patient-only")
-async def patient_only(user: dict = Depends(require_patient)):
+async def patient_only(
+    current_user: AuthUser = Depends(require_role("patient")),
+):
     """
-    patient role만 접근 가능
-    doctor 토큰으로 호출하면 403 반환 확인용
+    patient role 접근 제어 확인용 endpoint.
+    patient token은 200, doctor token은 403을 기대한다.
     """
     return {
-        "message": f"Hello Patient {user['username']}",
-        "sub_id": user["sub_id"]
+        "message": "patient role access granted",
+        "sub": current_user.sub,
+        "username": current_user.username,
+        "roles": current_user.roles,
+        "client_id": current_user.client_id,
     }
