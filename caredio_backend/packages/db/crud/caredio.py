@@ -104,6 +104,30 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
     )
 
 
+def create_lost_signal(db: Session, preprocessing_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+    """누락 seq_no에 대한 LOST placeholder Signal 생성."""
+    obj = Signal(
+        preprocessing_id=preprocessing_id,
+        seq_no=seq_no,
+        duration=segment_seconds,
+        status="LOST",
+    )
+    return _commit(db, obj)
+
+
+
+def update_signal_status(db: Session, signal_id: int, status: str) -> None:
+    db.query(Signal).filter(Signal.id == signal_id).update({"status": status})
+    db.commit()
+
+
+def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -> None:
+    if not signal_ids:
+        return
+    db.query(Signal).filter(Signal.id.in_(signal_ids)).update({"status": status}, synchronize_session=False)
+    db.commit()
+
+
 def create_signal(
     db: Session,
     batch_id: int,
