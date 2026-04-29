@@ -13,6 +13,8 @@ class _PatientRootTabState extends State<PatientRootTab>
     with SingleTickerProviderStateMixin {
   late TabController controller;
 
+  int currentIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -29,6 +31,16 @@ class _PatientRootTabState extends State<PatientRootTab>
   @override
   Widget build(BuildContext context) {
     return MobileLayout(
+      appBar: AppBar(
+        title: Text(
+          currentIndex == 0
+              ? "ECG History"
+              : currentIndex == 1
+              ? "전송"
+              : "설정",
+        ),
+        backgroundColor: Colors.white,
+      ),
       child: TabBarView(
         physics: NeverScrollableScrollPhysics(),
         controller: controller,
@@ -47,10 +59,11 @@ class _PatientRootTabState extends State<PatientRootTab>
         type: BottomNavigationBarType.fixed,
         onTap: (int index) {
           setState(() {
+            currentIndex = index;
             controller.animateTo(index);
           });
         },
-        currentIndex: controller.index,
+        currentIndex: currentIndex,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
           BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
