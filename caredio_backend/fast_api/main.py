@@ -15,7 +15,7 @@ from packages.core.logging_config import configure_logging
 import packages.db.base
 
 
-# 실체 api 처리 router 연결
+# 실체 API 처리 router 연결
 from .api.v1.routers import router_v1
 
 

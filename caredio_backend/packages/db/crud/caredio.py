@@ -54,6 +54,10 @@ def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSes
     return obj
 
 
+def get_batch(db: Session, batch_id: int) -> Optional[Batch]:
+    return db.query(Batch).filter(Batch.id == batch_id).first()
+
+
 def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
     obj = Batch(
         session_id=session_id,
@@ -94,7 +98,7 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         return None
     return (
         db.query(Signal)
-        .filter(Signal.preprocessing_id == batch.id)
+        .filter(Signal.batch_id == batch.id)
         .order_by(Signal.seq_no.desc())
         .first()
     )
@@ -126,7 +130,7 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
 
 def create_signal(
     db: Session,
-    preprocessing_id: int,
+    batch_id: int,
     seq_no: int,
     duration: int,
     start_at: Optional[datetime] = None,
@@ -136,7 +140,7 @@ def create_signal(
     send_at: Optional[datetime] = None,
 ) -> Signal:
     obj = Signal(
-        preprocessing_id=preprocessing_id,
+        batch_id=batch_id,
         seq_no=seq_no,
         duration=duration,
         start_at=start_at,
