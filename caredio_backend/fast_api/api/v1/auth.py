@@ -130,6 +130,7 @@ async def login(body: LoginRequest, db: Session = Depends(get_db)):
     except HTTPException:
         raise _auth_api_error(status.HTTP_401_UNAUTHORIZED, "발급된 토큰을 검증할 수 없습니다.")
 
+
     login_data = _build_login_data(token_response, claims, db)
     return LoginResponse(status="success", message="로그인 성공", data=login_data)
 
