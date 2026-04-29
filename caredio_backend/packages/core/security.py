@@ -78,6 +78,7 @@ async def verify_token(token: str) -> dict[str, Any]:
         raise _auth_exception("TOKEN_VERIFICATION_FAILED", "Token signing key verification failed")
     except InvalidTokenError:
         raise _auth_exception("INVALID_TOKEN", "Token is invalid")
+
     except HTTPException:
         raise
     except Exception:

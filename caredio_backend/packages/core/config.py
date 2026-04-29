@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     ECG_MERGE_DIR: str
 
     # 5. Keycloak 설정
+    KEYCLOAK_BASE_URL: str = ""
+    KEYCLOAK_REALM: str = ""
     KEYCLOAK_ISSUER_URL: str
     KEYCLOAK_JWKS_URL: str
     KEYCLOAK_WINDOWS_CLIENT_ID: str = ""

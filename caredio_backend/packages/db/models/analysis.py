@@ -60,6 +60,6 @@ class PredictFeature(Base):
     __tablename__ = "predict_feature"
 
     predict_result_id = Column(Integer, ForeignKey("predict_result.id"), primary_key=True)
-    feature_rd = Column(Integer, ForeignKey("feature.id"), primary_key=True)
+    feature_id = Column(Integer, ForeignKey("feature.id"), primary_key=True)
     feature_seq_no = Column(Integer, nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
