@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Any
 
 from sqlalchemy.orm import Session
 
 from ..models.recording import RecordSession, Batch, Preprocessing, Signal
+from ..models.analysis import Feature
 
 
 def _commit(db: Session, obj):
@@ -70,6 +71,56 @@ def create_batch(db: Session, session_id: int, batch_duration: int) -> Batch:
 def create_preprocessing(db: Session, batch_id: int) -> Preprocessing:
     # preprocessing.id = batch.id (shared PK, 1:1)
     obj = Preprocessing(id=batch_id)
+    return _commit(db, obj)
+
+
+def get_or_create_preprocessing(db: Session, batch_id: int) -> Preprocessing:
+    obj = db.query(Preprocessing).filter(Preprocessing.id == batch_id).first()
+    if obj:
+        return obj
+    return create_preprocessing(db, batch_id)
+
+
+def update_preprocessing(
+    db: Session,
+    batch_id: int,
+    *,
+    file_path: Optional[str] = None,
+    hash_value: Optional[str] = None,
+    processing_duration: Optional[float] = None,
+    measured_at: Optional[datetime] = None,
+    status: Optional[str] = None,
+) -> Optional[Preprocessing]:
+    obj = db.query(Preprocessing).filter(Preprocessing.id == batch_id).first()
+    if not obj:
+        return None
+    if file_path is not None:
+        obj.file_path = file_path
+    if hash_value is not None:
+        obj.hash = hash_value
+    if processing_duration is not None:
+        obj.processing_duration = processing_duration
+    if measured_at is not None:
+        obj.measured_at = measured_at
+    if status is not None:
+        obj.status = status
+    try:
+        db.commit()
+        db.refresh(obj)
+    except Exception:
+        db.rollback()
+        raise
+    return obj
+
+
+def create_feature(
+    db: Session,
+    batch_id: int,
+    features: dict[str, Any],
+    status: str = "DONE",
+) -> Feature:
+    """feature.id = batch.id (shared PK, 1:1)."""
+    obj = Feature(id=batch_id, features=features, status=status)
     return _commit(db, obj)
 
 
@@ -183,6 +234,21 @@ def drop_active_signals(db: Session, session_id: int) -> int:
         .filter(
             Signal.batch_id.in_(subq),
             Signal.status.in_(["WAITING", "QUEUED", "BUFFERED"]),
+        )
+        .update({"status": "DROPPED"}, synchronize_session=False)
+    )
+    db.commit()
+    return rowcount
+
+
+def drop_active_preprocessing(db: Session, session_id: int) -> int:
+    """UNRELIABLE/LOST cascade: 현재 세션의 WAITING/QUEUED Preprocessing → DROPPED."""
+    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
+    rowcount = (
+        db.query(Preprocessing)
+        .filter(
+            Preprocessing.id.in_(subq),
+            Preprocessing.status.in_(["WAITING", "QUEUED", "BUFFERED"]),
         )
         .update({"status": "DROPPED"}, synchronize_session=False)
     )

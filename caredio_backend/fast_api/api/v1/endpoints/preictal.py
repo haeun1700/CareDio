@@ -1,16 +1,24 @@
 # fast_api/api/v1/endpoints/preictal.py
 
-import json
+import pickle
 import uuid
 import structlog
+import numpy as np
 from datetime import datetime, timezone, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Body
+from fastapi import APIRouter, Depends, HTTPException, Path, Body, status
 from sqlalchemy.orm import Session
 
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
-from packages.core.redis_client import get_redis
+from packages.core.redis_client import (
+    get_buffer_redis,
+    get_signal_redis,
+    get_feature_redis,
+    buffer_key,
+    signal_key,
+    feature_key,
+)
 from packages.db.session import get_db
 from packages.db.models.system import Audit
 from packages.db.crud.caredio import (
@@ -20,6 +28,8 @@ from packages.db.crud.caredio import (
     create_signal,
     get_signal_by_seq,
     drop_active_signals,
+    drop_active_preprocessing,
+    update_signal_status,
 )
 from packages.schemas.preictal import SegmentCreate, SegmentResponse
 from fast_api.api.dependencies import require_patient
@@ -52,11 +62,17 @@ def _write_audit(
     db.commit()
 
 
-# -------------------------------------------------------------------------------------
-# POST /recording/{session_id}/signal
-# SDS-4.2: ECG 신호 수신
+def _ensure_active_batch(db: Session, session_id: int):
+    return get_active_batch(db, session_id) or create_batch(
+        db, session_id, settings.WINDOW_HRV * settings.STRIDE_HRV
+    )
 
-@router.post("/recording/{session_id}/signal")
+
+# -------------------------------------------------------------------------------------
+# POST /sessions/{session_id}/signals
+# SDS-4.2: ECG 신호 수신 (UC-02)
+
+@router.post("/sessions/{session_id}/signals", status_code=status.HTTP_202_ACCEPTED)
 async def receive_signal(
     session_id: int = Path(...),
     body: SegmentCreate = Body(...),
@@ -64,7 +80,7 @@ async def receive_signal(
     current_user: AuthUser = Depends(require_patient),
 ):
     # ------------------------------------------------------------------
-    # 1. 세션 존재 및 상태 검증
+    # 0. 세션 존재 및 상태 검증 (스펙엔 없으나 안전장치)
     session = get_session(db, session_id)
     if not session:
         raise HTTPException(
@@ -73,7 +89,7 @@ async def receive_signal(
         )
     if session.status != "RECORDING":
         raise HTTPException(
-            status_code=409,
+            status_code=400,
             detail={
                 "code": "SESSION_NOT_RECORDING",
                 "message": f"세션 상태가 RECORDING이 아닙니다: {session.status}",
@@ -81,94 +97,121 @@ async def receive_signal(
         )
 
     # ------------------------------------------------------------------
-    # 2. seq_no 중복 체크 (SDS-4.2, TC-API-005, ERR E003)
+    # SDS-4.2 정합성 체크 #3: seq_no 중복 (TC-API-005)
+    # 다이어그램: signal INSERT(status='LOST') + audit DUPLICATE_SEQ + 400
     if get_signal_by_seq(db, session_id, body.seq_no):
+        batch = _ensure_active_batch(db, session_id)
+        end_at = body.start_time + timedelta(seconds=body.duration)
+        lost_signal = create_signal(
+            db, batch.id, body.seq_no, body.duration,
+            start_at=body.start_time, end_at=end_at,
+            send_at=body.send_at, status="LOST",
+        )
         _write_audit(
             db, current_user.sub, session_id,
             action="DUPLICATE_SEQ",
             task_name="receive_signal",
-            content={"seq_no": body.seq_no},
+            content={"seq_no": body.seq_no, "signal_id": lost_signal.id},
         )
         log.warning("preictal", step="duplicate_seq", session_id=session_id, seq_no=body.seq_no)
         raise HTTPException(
-            status_code=409,
-            detail={"code": "E003", "message": "중복된 seq_no입니다.", "seq_no": body.seq_no},
+            status_code=400,
+            detail={"code": "DUPLICATE_SEQ", "message": "중복된 seq_no입니다.", "seq_no": body.seq_no},
         )
 
     # ------------------------------------------------------------------
-    # 3. send_at 시간차 검증 (SDS-4.2, TC-API-006, ERR E004)
+    # SDS-4.2 정합성 체크 #5: send_at 시간차 (TC-API-006)
+    # 다이어그램: UNRELIABLE INSERT → audit TIME_DIFF_EXCEEDED → flush → bulk DROPPED → audit BUFFER_FLUSHED → 400
     recv_time = datetime.now(timezone.utc)
     time_diff = abs((recv_time - body.send_at).total_seconds())
 
     if time_diff >= _TIMING_THRESHOLD:
-        # UNRELIABLE 신호는 현재 batch에 기록 (cascade 트리거)
-        batch = get_active_batch(db, session_id) or create_batch(
-            db, session_id, settings.WINDOW_HRV * settings.STRIDE_HRV
-        )
+        batch = _ensure_active_batch(db, session_id)
         end_at = body.start_time + timedelta(seconds=body.duration)
-        create_signal(
+        unreliable_signal = create_signal(
             db, batch.id, body.seq_no, body.duration,
             start_at=body.start_time, end_at=end_at,
             send_at=body.send_at, status="UNRELIABLE",
         )
 
-        # cascade: WAITING/QUEUED/BUFFERED → DROPPED
-        dropped_count = drop_active_signals(db, session_id)
-
-        # Redis flush: buf / signals / features
-        r = get_redis()
-        r.delete(
-            f"buf:{session_id}",
-            f"signals:{session_id}",
-            f"features:{session_id}",
+        _write_audit(
+            db, current_user.sub, session_id,
+            action="TIME_DIFF_EXCEEDED",
+            task_name="receive_signal",
+            content={
+                "signal_id": unreliable_signal.id,
+                "seq_no": body.seq_no,
+                "time_diff_sec": round(time_diff, 3),
+            },
         )
 
-        # 분석 윈도우 리셋: 다음 정상 신호가 깨끗한 batch에서 시작하도록 새 batch 생성
+        # Redis flush: buffers(db=2) / signals(db=3) / features(db=4)
+        get_buffer_redis().delete(buffer_key(session_id))
+        get_signal_redis().delete(signal_key(session_id))
+        get_feature_redis().delete(feature_key(session_id))
+
+        # cascade: 진행중 Signal/Preprocessing 모두 DROPPED
+        dropped_signals = drop_active_signals(db, session_id)
+        dropped_preprocessing = drop_active_preprocessing(db, session_id)
+
+        # 분석 윈도우 리셋: 다음 정상 신호가 깨끗한 batch에서 시작
         create_batch(db, session_id, settings.WINDOW_HRV * settings.STRIDE_HRV)
 
         _write_audit(
             db, current_user.sub, session_id,
-            action="TIME_DIFF",
+            action="BUFFER_FLUSHED",
             task_name="receive_signal",
             content={
-                "seq_no": body.seq_no,
-                "time_diff_sec": round(time_diff, 3),
-                "dropped_count": dropped_count,
+                "dropped_signal_count": dropped_signals,
+                "dropped_preprocessing_count": dropped_preprocessing,
             },
         )
         log.warning(
             "preictal", step="unreliable_time_diff",
             session_id=session_id, seq_no=body.seq_no,
-            time_diff=round(time_diff, 3), dropped=dropped_count,
+            time_diff=round(time_diff, 3),
+            dropped_signals=dropped_signals, dropped_preprocessing=dropped_preprocessing,
         )
         raise HTTPException(
             status_code=400,
             detail={
-                "code": "E004",
-                "status": "UNRELIABLE",
-                "message": "전송-수신 시간 차이가 허용치를 초과했습니다. 클라이언트 시간 보정이 필요합니다.",
+                "code": "TIME_DIFF_EXCEEDED",
+                "message": "전송-수신 시간 차이가 허용치를 초과했습니다.",
                 "time_diff_sec": round(time_diff, 3),
+                "time_correction_required": True,
             },
         )
 
     # ------------------------------------------------------------------
-    # 4. 정상 신호: DB 저장 (WAITING) + Redis_buffers 적재
-    batch = get_active_batch(db, session_id) or create_batch(
-        db, session_id, settings.WINDOW_HRV * settings.STRIDE_HRV
-    )
+    # 정상 흐름 (UC-02): WAITING INSERT → buffer push → BUFFERED UPDATE → audit
+    batch = _ensure_active_batch(db, session_id)
     end_at = body.start_time + timedelta(seconds=body.duration)
     signal = create_signal(
         db, batch.id, body.seq_no, body.duration,
         start_at=body.start_time, end_at=end_at,
-        send_at=body.send_at,
+        send_at=body.send_at, status="WAITING",
     )
 
-    r = get_redis()
-    buf_key = f"buf:{session_id}"
-    r.zadd(buf_key, {
-        json.dumps({"signal_id": signal.id, "seq_no": body.seq_no}).encode(): body.seq_no
+    # Redis_buffers (db=2) 적재: worker.tasks.check_new_signals 가 lpop 으로 소비
+    # payload: pickle({signal_id, seq_no, data: bytes(numpy), start_at: str ISO8601})
+    ecg_array = np.asarray(body.data.get("ecg", []), dtype=np.float64)
+    payload = pickle.dumps({
+        "signal_id": signal.id,
+        "seq_no": body.seq_no,
+        "data": ecg_array.tobytes(),
+        "start_at": body.start_time.isoformat(),
     })
+    get_buffer_redis().rpush(buffer_key(session_id), payload)
 
+    # buffer 적재 성공 → 상태 BUFFERED 로 전이
+    update_signal_status(db, signal.id, "BUFFERED")
+
+    _write_audit(
+        db, current_user.sub, session_id,
+        action="SIGNAL_RECEIVED",
+        task_name="receive_signal",
+        content={"signal_id": signal.id, "seq_no": body.seq_no},
+    )
     log.info(
         "preictal", step="signal_received",
         session_id=session_id, seq_no=body.seq_no, signal_id=signal.id,
@@ -176,6 +219,6 @@ async def receive_signal(
     return SegmentResponse(
         session_id=session_id,
         seq_no=body.seq_no,
-        status="WAITING",
+        status="BUFFERED",
         message="신호가 정상적으로 수신되었습니다.",
     )
