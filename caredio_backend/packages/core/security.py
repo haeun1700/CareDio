@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from jwt import PyJWKClient
 from jwt.exceptions import (
     ExpiredSignatureError,
+    InvalidAudienceError,
     InvalidIssuerError,
     InvalidTokenError,
     PyJWKClientError,
@@ -51,7 +52,7 @@ def _validate_authorized_party(payload: dict[str, Any]) -> None:
         return
 
     client_id = payload.get("azp")
-    if not client_id:
+    if client_id not in allowed_clients:
         raise _auth_exception(
             "INVALID_CLIENT",
             "Token authorized party is not allowed",
@@ -66,7 +67,7 @@ async def verify_token(token: str) -> dict[str, Any]:
             signing_key.key,
             algorithms=["RS256"],
             issuer=settings.KEYCLOAK_ISSUER_URL,
-            options={"verify_aud": False},
+            audience=settings.KEYCLOAK_AUDIENCE,
         )
         _validate_authorized_party(payload)
         return payload
@@ -74,6 +75,8 @@ async def verify_token(token: str) -> dict[str, Any]:
         raise _auth_exception("TOKEN_EXPIRED", "Token has expired")
     except InvalidIssuerError:
         raise _auth_exception("INVALID_ISSUER", "Token issuer is invalid")
+    except InvalidAudienceError:
+        raise _auth_exception("INVALID_AUDIENCE", "Token audience is invalid")
     except PyJWKClientError:
         raise _auth_exception("TOKEN_VERIFICATION_FAILED", "Token signing key verification failed")
     except InvalidTokenError:
