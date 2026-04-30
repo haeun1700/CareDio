@@ -6,7 +6,7 @@ from worker.celery_app import celery_app
 from worker.task_common import get_config
 from worker.pipeline.signal import get_window, trim_window
 from packages.db.session import SessionLocal
-from packages.db.crud.caredio import bulk_update_signal_status
+from packages.db.crud.caredio import get_preprocessing_by_session, update_preprocessing, bulk_update_signal_status
 
 log = structlog.get_logger("worker.tasks.analyze_segment")
 
@@ -31,8 +31,20 @@ def analyze_segment(session_id: str):
     # TODO: nfs_path = save_to_nfs(preprocessed, session_id)
     # TODO: hash_value = compute_hash(preprocessed)
 
-    # 4. DB 업데이트 (Preprocessing WAITING, hash)
-    # TODO: update_preprocessing(db, session_id, status="WAITING", hash=hash_value, file_path=nfs_path)
+    # 4. Preprocessing DB 업데이트 (status=DONE, hash/file_path는 전처리 완료 후 채워야 함)
+    db = SessionLocal()
+    try:
+        preprocessing = get_preprocessing_by_session(db, int(session_id))
+        if preprocessing:
+            update_preprocessing(
+                db,
+                preprocessing.id,
+                status="DONE",
+                hash="",        # TODO: hash_value (전처리 결과)
+                file_path="",   # TODO: nfs_path (전처리 결과)
+            )
+    finally:
+        db.close()
 
     # 5. 처리한 12개만 제거 (그 사이 새로 쌓인 segment는 유지)
     trim_window(session_id, config.redis_signals_max_count)

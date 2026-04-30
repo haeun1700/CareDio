@@ -104,6 +104,11 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
     )
 
 
+def update_preprocessing(db: Session, batch_id: int, **kwargs) -> None:
+    db.query(Preprocessing).filter(Preprocessing.id == batch_id).update(kwargs)
+    db.commit()
+
+
 def create_lost_signal(db: Session, preprocessing_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal 생성."""
     obj = Signal(
