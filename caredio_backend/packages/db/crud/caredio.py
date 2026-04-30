@@ -104,10 +104,10 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
     )
 
 
-def create_lost_signal(db: Session, preprocessing_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal 생성."""
     obj = Signal(
-        preprocessing_id=preprocessing_id,
+        batch_id=batch_id,
         seq_no=seq_no,
         duration=segment_seconds,
         status="LOST",
@@ -138,6 +138,7 @@ def create_signal(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
+    status: str = "WAITING",
 ) -> Signal:
     obj = Signal(
         batch_id=batch_id,
@@ -148,5 +149,42 @@ def create_signal(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
+        status=status,
     )
     return _commit(db, obj)
+
+
+def get_signal_by_seq(db: Session, session_id: int, seq_no: int) -> Optional[Signal]:
+    """seq_no 중복 검증용: 해당 세션에 동일 seq_no가 이미 존재하는지 확인."""
+    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
+    return db.query(Signal).filter(
+        Signal.batch_id.in_(subq),
+        Signal.seq_no == seq_no,
+    ).first()
+
+
+def get_active_batch(db: Session, session_id: int) -> Optional[Batch]:
+    """세션의 가장 최근 배치를 반환."""
+    return (
+        db.query(Batch)
+        .filter(Batch.session_id == session_id)
+        .order_by(Batch.id.desc())
+        .first()
+    )
+
+
+def drop_active_signals(db: Session, session_id: int) -> int:
+    """UNRELIABLE/LOST cascade: 현재 파이프라인에 있는 WAITING/QUEUED/BUFFERED 신호를 DROPPED 처리.
+    Returns: DROPPED 처리된 row count.
+    """
+    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
+    rowcount = (
+        db.query(Signal)
+        .filter(
+            Signal.batch_id.in_(subq),
+            Signal.status.in_(["WAITING", "QUEUED", "BUFFERED"]),
+        )
+        .update({"status": "DROPPED"}, synchronize_session=False)
+    )
+    db.commit()
+    return rowcount
