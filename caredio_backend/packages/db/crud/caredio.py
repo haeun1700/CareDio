@@ -109,10 +109,10 @@ def update_preprocessing(db: Session, batch_id: int, **kwargs) -> None:
     db.commit()
 
 
-def create_lost_signal(db: Session, preprocessing_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal 생성."""
     obj = Signal(
-        preprocessing_id=preprocessing_id,
+        batch_id=batch_id,
         seq_no=seq_no,
         duration=segment_seconds,
         status="LOST",
