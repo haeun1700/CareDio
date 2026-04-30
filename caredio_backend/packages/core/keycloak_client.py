@@ -68,6 +68,46 @@ async def refresh_token(refresh_token: str) -> dict[str, Any]:
         }
     )
 
+
+async def logout_token(refresh_token: str) -> None:
+    try:
+        async with httpx.AsyncClient(
+            timeout=KEYCLOAK_TIMEOUT_SECONDS,
+            trust_env=False,
+        ) as client:
+            response = await client.post(
+                _endpoint("logout"),
+                data={
+                    "client_id": settings.KEYCLOAK_WINDOWS_CLIENT_ID,
+                    "refresh_token": refresh_token,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+    except httpx.TimeoutException:
+        raise _keycloak_exception(
+            status.HTTP_502_BAD_GATEWAY,
+            "KEYCLOAK_UNAVAILABLE",
+            "Keycloak logout endpoint timed out",
+        )
+    except httpx.HTTPError:
+        raise _keycloak_exception(
+            status.HTTP_502_BAD_GATEWAY,
+            "KEYCLOAK_UNAVAILABLE",
+            "Keycloak logout endpoint is unavailable",
+        )
+    except (FileNotFoundError, OSError):
+        logger.exception("keycloak_logout_client_environment_error")
+        raise _keycloak_exception(
+            status.HTTP_502_BAD_GATEWAY,
+            "KEYCLOAK_UNAVAILABLE",
+            "Keycloak logout endpoint is unavailable",
+        )
+
+    if response.is_success:
+        return
+
+    _raise_keycloak_logout_error(response)
+
 # Keycloak token endpoint에 실제 HTTP POST 요청을 보내는 공통 함수
 async def _post_token(data: dict[str, str]) -> dict[str, Any]:
     try:
@@ -131,6 +171,35 @@ def _raise_keycloak_error(response: httpx.Response) -> None:
         raise _keycloak_exception(
             status.HTTP_400_BAD_REQUEST,
             "KEYCLOAK_BAD_REQUEST",
+            description,
+        )
+
+    raise _keycloak_exception(
+        status.HTTP_502_BAD_GATEWAY,
+        "KEYCLOAK_UPSTREAM_ERROR",
+        description,
+    )
+
+
+def _raise_keycloak_logout_error(response: httpx.Response) -> None:
+    try:
+        error_body = response.json()
+    except ValueError:
+        error_body = {}
+
+    keycloak_error = error_body.get("error") or "keycloak_error"
+    description = error_body.get("error_description") or "Keycloak logout request failed"
+
+    if keycloak_error in {"invalid_grant", "invalid_token"} or response.status_code in {400, 401}:
+        raise _keycloak_exception(
+            status.HTTP_401_UNAUTHORIZED,
+            "KEYCLOAK_INVALID_REFRESH_TOKEN",
+            description,
+        )
+    if 400 <= response.status_code < 500:
+        raise _keycloak_exception(
+            status.HTTP_401_UNAUTHORIZED,
+            "KEYCLOAK_INVALID_REFRESH_TOKEN",
             description,
         )
 

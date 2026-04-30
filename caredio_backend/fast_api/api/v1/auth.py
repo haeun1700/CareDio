@@ -6,6 +6,7 @@ from packages.core.auth_user import AuthUser
 from packages.core.keycloak_client import (
     build_authorization_url,
     exchange_authorization_code,
+    logout_token,
     refresh_token,
 )
 from packages.core.security import verify_token
@@ -17,6 +18,8 @@ from packages.schemas.auth import (
     LoginData,
     LoginRequest,
     LoginResponse,
+    LogoutRequest,
+    LogoutResponse,
     PatientProfile,
     RefreshTokenRequest,
     RefreshResponse,
@@ -60,6 +63,8 @@ def _map_keycloak_error(exc: HTTPException, *, flow: str) -> HTTPException:
         if flow == "refresh":
             return _auth_api_error(exc.status_code, "유효하지 않은 refresh token입니다. 다시 로그인해 주세요.")
         return _auth_api_error(exc.status_code, "유효하지 않은 인증 코드입니다. 다시 로그인해 주세요.")
+    if code == "KEYCLOAK_INVALID_REFRESH_TOKEN" and flow == "logout":
+        return _auth_api_error(status.HTTP_401_UNAUTHORIZED, "유효하지 않은 refresh token입니다.")
     if code == "KEYCLOAK_UNAVAILABLE":
         return _auth_api_error(status.HTTP_502_BAD_GATEWAY, "인증 서버에 연결할 수 없습니다.")
 
@@ -147,6 +152,16 @@ async def refresh_access_token(body: RefreshTokenRequest):
         message="토큰 갱신 성공",
         data=TokenData(**token_response),
     )
+
+
+@router.post("/logout", response_model=LogoutResponse)
+async def logout(body: LogoutRequest):
+    try:
+        await logout_token(body.refresh_token)
+    except HTTPException as exc:
+        raise _map_keycloak_error(exc, flow="logout")
+
+    return LogoutResponse(status="success", message="로그아웃 성공", data=None)
 
 
 @router.get("/me")

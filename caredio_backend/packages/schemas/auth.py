@@ -13,6 +13,10 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(..., min_length=1)
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1)
+
+
 class TokenData(BaseModel):
     access_token: str
     refresh_token: str | None = None
@@ -52,6 +56,12 @@ class RefreshResponse(BaseModel):
     status: str
     message: str
     data: TokenData | None = None
+
+
+class LogoutResponse(BaseModel):
+    status: str
+    message: str
+    data: None = None
 
 
 class AuthorizeUrlResponse(BaseModel):
