@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any
 
 import jwt
@@ -8,6 +9,7 @@ from jwt.exceptions import (
     ExpiredSignatureError,
     InvalidAudienceError,
     InvalidIssuerError,
+    InvalidSignatureError,
     InvalidTokenError,
     PyJWKClientError,
 )
@@ -18,6 +20,7 @@ from packages.core.config import settings
 logger = logging.getLogger(__name__)
 
 _jwk_client: PyJWKClient | None = None
+_jwk_client_expires_at: float = 0
 
 
 def _auth_exception(code: str, message: str) -> HTTPException:
@@ -28,10 +31,12 @@ def _auth_exception(code: str, message: str) -> HTTPException:
     )
 
 # Keycloak JWKS URL로 공개키 가져오기
-def _get_jwk_client() -> PyJWKClient:
-    global _jwk_client
-    if _jwk_client is None:
+def _get_jwk_client(force_refresh: bool = False) -> PyJWKClient:
+    global _jwk_client, _jwk_client_expires_at
+    now = time.time()
+    if force_refresh or _jwk_client is None or now >= _jwk_client_expires_at:
         _jwk_client = PyJWKClient(settings.KEYCLOAK_JWKS_URL)
+        _jwk_client_expires_at = now + settings.KEYCLOAK_JWKS_CACHE_TTL_SECONDS
     return _jwk_client
 
 # 허용 client 확인
@@ -59,18 +64,29 @@ def _validate_authorized_party(payload: dict[str, Any]) -> None:
         )
 
 # 실제 JWT 검증
+def _decode_token(token: str, force_refresh_jwks: bool = False) -> dict[str, Any]:
+    signing_key = _get_jwk_client(force_refresh=force_refresh_jwks).get_signing_key_from_jwt(token)
+    payload = jwt.decode(
+        token,
+        signing_key.key,
+        algorithms=["RS256"],
+        issuer=settings.KEYCLOAK_ISSUER_URL,
+        audience=settings.KEYCLOAK_AUDIENCE,
+    )
+    _validate_authorized_party(payload)
+    return payload
+
+
 async def verify_token(token: str) -> dict[str, Any]:
     try:
-        signing_key = _get_jwk_client().get_signing_key_from_jwt(token)
-        payload = jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256"],
-            issuer=settings.KEYCLOAK_ISSUER_URL,
-            audience=settings.KEYCLOAK_AUDIENCE,
-        )
-        _validate_authorized_party(payload)
-        return payload
+        try:
+            # First, validate with the currently cached JWKS client.
+            return _decode_token(token)
+        except (PyJWKClientError, InvalidSignatureError):
+            # Keycloak key rotation may change the token kid/signing key.
+            # Refresh JWKS and retry exactly once; a second failure is mapped
+            # by the outer except blocks below, avoiding an infinite retry loop.
+            return _decode_token(token, force_refresh_jwks=True)
     except ExpiredSignatureError:
         raise _auth_exception("TOKEN_EXPIRED", "Token has expired")
     except InvalidIssuerError:
