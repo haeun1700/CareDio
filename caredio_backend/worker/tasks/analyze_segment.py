@@ -2,18 +2,17 @@
 """
 분석 트리거: check_new_signals 가 window 완성 시점에 호출.
 
-흐름 (사용자 스펙):
-1. window(=batch_duration*6 segment) 의 ECG bytes 를 하나로 통합
-2. Neurokit2 기본 전처리 (nk.ecg_clean) 로 cleaned signal 생성
-3. cleaned signal 해시 + NFS 저장 + Preprocessing DB 갱신
-4. cleaned signal 로 HRV 추출 → Feature DB 저장 → Redis_features push
-5. window 신호 상태 DONE / window 클리어 / finalize_analysis 트리거 (있다면)
+흐름:
+1. Redis_signals 에서 window 의 처음 N(=redis_signals_max_count) 개 회수
+2. ECG bytes 통합 → Neurokit2 ecg_clean 전처리
+3. hash 계산 + NFS 저장 + Preprocessing DB UPDATE (QUEUED)
+4. ECGPipeline 으로 HRV feature 추출 → Feature DB INSERT (QUEUED)
+5. Preprocessing → DONE, signals → DONE, window trim, finalize_analysis 트리거
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import pickle
 import time
 from datetime import datetime, timezone
@@ -33,7 +32,8 @@ from packages.db.crud.caredio import (
 )
 
 from worker.celery_app import celery_app
-from worker.pipeline.signal import get_window, clear_window
+from worker.task_common import get_config
+from worker.pipeline.signal import get_window, trim_window
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
@@ -52,19 +52,24 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
     return str(file_path)
 
 
-# ── 핵심 로직 ─────────────────────────────────────────────────────
+# ── Celery 태스크 ─────────────────────────────────────────────────
 
-def _run_analysis(session_id: str) -> None:
-    # 1. window 에서 segment 회수
-    raw_segments = get_window(session_id)
-    if not raw_segments:
-        log.warning("analyze_skip_empty_window", session_id=session_id)
+@celery_app.task(name="worker.tasks.analyze_segment")
+def analyze_segment(session_id: str):
+    config = get_config()
+    max_count = config.redis_signals_max_count
+
+    # 1. Redis_signals window 회수 (처음 N 개만 처리 → trim 과 일치)
+    window_raw = get_window(session_id)
+    if len(window_raw) < max_count:
+        log.warning("window_not_full", session_id=session_id, window_len=len(window_raw))
         return
+    window_raw = window_raw[:max_count]
 
-    segments = [pickle.loads(raw) for raw in raw_segments]
+    segments = [pickle.loads(raw) for raw in window_raw]
     signal_ids = [s["signal_id"] for s in segments]
 
-    # ECG bytes → numpy float64 array, 순서대로 concat
+    # 2. ECG bytes → numpy float64 array, 순서대로 concat
     arrays = [np.frombuffer(s["data"], dtype=np.float64) for s in segments]
     merged = np.concatenate(arrays)
 
@@ -75,9 +80,9 @@ def _run_analysis(session_id: str) -> None:
         merged_samples=int(merged.size),
     )
 
-    # 2. batch 식별: window 의 첫 signal_id 로 batch_id 조회
     db = SessionLocal()
     try:
+        # batch 식별: window 의 첫 signal_id 로 batch_id 조회
         first_signal = db.query(Signal).filter(Signal.id == signal_ids[0]).first()
         if not first_signal:
             log.error("analyze_first_signal_missing", session_id=session_id, signal_id=signal_ids[0])
@@ -102,7 +107,7 @@ def _run_analysis(session_id: str) -> None:
         update_preprocessing(
             db, batch_id,
             file_path=file_path,
-            hash_value=file_hash,
+            hash=file_hash,
             processing_duration=round(time.perf_counter() - t0, 3),
             measured_at=datetime.now(timezone.utc),
             status="QUEUED",
@@ -114,7 +119,6 @@ def _run_analysis(session_id: str) -> None:
         )
 
         # 5. HRV 추출 — cleaned signal 그대로 ECGPipeline 에 투입
-        #    Detector 도 NK2Detector("neurokit") 사용 (기본 NK2)
         pipeline = ECGPipeline(detector=NK2Detector("neurokit"), cleanup="neurokit")
         result = pipeline.run(cleaned, sampling_rate=settings.TARGET_FS, compute_hrv=True)
 
@@ -127,17 +131,17 @@ def _run_analysis(session_id: str) -> None:
         # Feature 'QUEUED' 저장 (SDS-3.3.4) — DONE 전이는 Redis_features 밀려나갈 때
         create_feature(db, batch_id, features=result.hrv, status="QUEUED")
 
-        # HRV 완료 → Preprocessing 'DONE' (SDS-3.3.4)
+        # 6. HRV 완료 → Preprocessing 'DONE' (SDS-3.3.4)
         update_preprocessing(db, batch_id, status="DONE")
 
-        # 6. Redis_features push (max-count 관리 / overflow→DONE 은 별도 영역)
+        # 7. Redis_features push (max-count 관리 / overflow→DONE 은 별도 영역)
         push_feature(session_id, pickle.dumps({
             "batch_id": batch_id,
             "features": result.hrv,
             "n_peaks": result.n_cleaned,
         }))
 
-        # 7. window 신호 상태 DONE, window 클리어 (현재 batch 모드)
+        # 8. window 신호 상태 DONE
         bulk_update_signal_status(db, signal_ids, "DONE")
 
         log.info(
@@ -149,15 +153,9 @@ def _run_analysis(session_id: str) -> None:
     finally:
         db.close()
 
-    clear_window(session_id)
+    # 9. 처리한 N개만 제거 (텀블링 — 그 사이 쌓인 segment 는 유지)
+    trim_window(session_id, max_count)
 
-
-# ── Celery 태스크 ─────────────────────────────────────────────────
-
-@celery_app.task(name="worker.tasks.analyze_segment")
-def analyze_segment(session_id: str):
-    try:
-        _run_analysis(session_id)
-    except Exception as ex:
-        log.error("analyze_segment_error", session_id=session_id, error=str(ex), exc_info=True)
-        raise
+    # 10. finalize_analysis 트리거
+    celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
+    log.info("finalize_triggered", session_id=session_id)

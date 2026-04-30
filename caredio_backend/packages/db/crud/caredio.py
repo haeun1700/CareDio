@@ -81,49 +81,6 @@ def get_or_create_preprocessing(db: Session, batch_id: int) -> Preprocessing:
     return create_preprocessing(db, batch_id)
 
 
-def update_preprocessing(
-    db: Session,
-    batch_id: int,
-    *,
-    file_path: Optional[str] = None,
-    hash_value: Optional[str] = None,
-    processing_duration: Optional[float] = None,
-    measured_at: Optional[datetime] = None,
-    status: Optional[str] = None,
-) -> Optional[Preprocessing]:
-    obj = db.query(Preprocessing).filter(Preprocessing.id == batch_id).first()
-    if not obj:
-        return None
-    if file_path is not None:
-        obj.file_path = file_path
-    if hash_value is not None:
-        obj.hash = hash_value
-    if processing_duration is not None:
-        obj.processing_duration = processing_duration
-    if measured_at is not None:
-        obj.measured_at = measured_at
-    if status is not None:
-        obj.status = status
-    try:
-        db.commit()
-        db.refresh(obj)
-    except Exception:
-        db.rollback()
-        raise
-    return obj
-
-
-def create_feature(
-    db: Session,
-    batch_id: int,
-    features: dict[str, Any],
-    status: str = "DONE",
-) -> Feature:
-    """feature.id = batch.id (shared PK, 1:1)."""
-    obj = Feature(id=batch_id, features=features, status=status)
-    return _commit(db, obj)
-
-
 def get_preprocessing_by_session(db: Session, session_id: int) -> Optional[Preprocessing]:
     """세션의 현재 활성 batch 의 preprocessing 을 반환."""
     batch = (
@@ -153,6 +110,22 @@ def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
         .order_by(Signal.seq_no.desc())
         .first()
     )
+
+
+def update_preprocessing(db: Session, batch_id: int, **kwargs) -> None:
+    db.query(Preprocessing).filter(Preprocessing.id == batch_id).update(kwargs)
+    db.commit()
+
+
+def create_feature(
+    db: Session,
+    batch_id: int,
+    features: dict[str, Any],
+    status: str = "QUEUED",
+) -> Feature:
+    """feature.id = batch.id (shared PK, 1:1)."""
+    obj = Feature(id=batch_id, features=features, status=status)
+    return _commit(db, obj)
 
 
 def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
@@ -189,7 +162,6 @@ def create_signal(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
-    status: str = "WAITING",
 ) -> Signal:
     obj = Signal(
         batch_id=batch_id,
@@ -200,57 +172,5 @@ def create_signal(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
-        status=status,
     )
     return _commit(db, obj)
-
-
-def get_signal_by_seq(db: Session, session_id: int, seq_no: int) -> Optional[Signal]:
-    """seq_no 중복 검증용: 해당 세션에 동일 seq_no가 이미 존재하는지 확인."""
-    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
-    return db.query(Signal).filter(
-        Signal.batch_id.in_(subq),
-        Signal.seq_no == seq_no,
-    ).first()
-
-
-def get_active_batch(db: Session, session_id: int) -> Optional[Batch]:
-    """세션의 가장 최근 배치를 반환."""
-    return (
-        db.query(Batch)
-        .filter(Batch.session_id == session_id)
-        .order_by(Batch.id.desc())
-        .first()
-    )
-
-
-def drop_active_signals(db: Session, session_id: int) -> int:
-    """UNRELIABLE/LOST cascade: 현재 파이프라인에 있는 WAITING/QUEUED/BUFFERED 신호를 DROPPED 처리.
-    Returns: DROPPED 처리된 row count.
-    """
-    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
-    rowcount = (
-        db.query(Signal)
-        .filter(
-            Signal.batch_id.in_(subq),
-            Signal.status.in_(["WAITING", "QUEUED", "BUFFERED"]),
-        )
-        .update({"status": "DROPPED"}, synchronize_session=False)
-    )
-    db.commit()
-    return rowcount
-
-
-def drop_active_preprocessing(db: Session, session_id: int) -> int:
-    """UNRELIABLE/LOST cascade: 현재 세션의 WAITING/QUEUED Preprocessing → DROPPED."""
-    subq = db.query(Batch.id).filter(Batch.session_id == session_id).subquery()
-    rowcount = (
-        db.query(Preprocessing)
-        .filter(
-            Preprocessing.id.in_(subq),
-            Preprocessing.status.in_(["WAITING", "QUEUED", "BUFFERED"]),
-        )
-        .update({"status": "DROPPED"}, synchronize_session=False)
-    )
-    db.commit()
-    return rowcount

@@ -17,9 +17,7 @@ from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segmen
 from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
-from packages.db.crud.caredio import update_signal_status, bulk_update_signal_status
-from packages.db.session import SessionLocal
-from packages.db.crud.caredio import update_signal_status, bulk_update_signal_status
+from packages.db.crud.caredio import create_batch, create_preprocessing, update_signal_status, bulk_update_signal_status
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
@@ -90,13 +88,15 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     )
 
     if current_len >= config.redis_signals_max_count:
-        # window 완성 시점에 전체 signal QUEUED bulk update (처리 큐 등록)
+        # window 완성 시점에 Batch/Preprocessing 생성 + 전체 signal QUEUED bulk update
         window_signal_ids = [
             pickle.loads(raw)["signal_id"]
             for raw in get_window(session_id)
         ]
         db = SessionLocal()
         try:
+            batch = create_batch(db, int(session_id), config.window_duration)
+            create_preprocessing(db, batch.id)  # status=WAITING
             bulk_update_signal_status(db, window_signal_ids, "QUEUED")
         finally:
             db.close()
