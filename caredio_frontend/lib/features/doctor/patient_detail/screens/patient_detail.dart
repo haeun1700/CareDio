@@ -112,6 +112,28 @@ class _HistoryViewState extends State<_HistoryView> {
   List<HrvData> _data = [];
   List<String> _headers = [];
 
+  String getUnit(String label) {
+    switch (label) {
+      case 'MeanNN':
+      case 'SDNN':
+      case 'RMSSD':
+      case 'SD1':
+      case 'SD2':
+        return '$label (단위 : ms)';
+
+      case 'pNN50':
+      case 'pNN20':
+        return '$label (단위 : %)';
+
+      case 'LF':
+      case 'HF':
+        return '$label (단위 : ms²)';
+
+      default:
+        return label; // 무단위
+    }
+  }
+
   Future<void> _loadCsv() async {
     final result = await pickAndParseHrvCsv();
     setState(() {
@@ -134,7 +156,7 @@ class _HistoryViewState extends State<_HistoryView> {
                     for (int i = 0; i < _headers.length; i++) ...[
                       Graph(
                         data: _data,
-                        label: _headers[i],
+                        label: getUnit(_headers[i]),
                         valueSelector: (d) => [d.values[i]],
                       ),
                       const SizedBox(height: 24),
@@ -165,16 +187,9 @@ class FilterBar extends StatelessWidget {
             child: const Text('날짜 선택'),
           ),
 
-          const SizedBox(width: 16),
-          ElevatedButton(
-            onPressed: () {
-              // TODO: TimePicker
-            },
-            child: const Text('시간 선택'),
-          ),
           ElevatedButton(
             onPressed: onLoadCsv,
-            child: const Text('CSV 파일 불러오기'),
+            child: const Text('CSV 파일 불러오기(임시)'),
           ),
         ],
       ),
