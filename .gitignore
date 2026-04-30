@@ -1,0 +1,9 @@
+# IntelliJ / DataGrip
+.idea/
+*.iml
+out/
+gen/
+
+# AI Context files
+.claude-context.md
+.cursorrules
