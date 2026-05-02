@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     KEYCLOAK_REALM: str = ""
     KEYCLOAK_ISSUER_URL: str
     KEYCLOAK_JWKS_URL: str
+    KEYCLOAK_JWKS_CACHE_TTL_SECONDS: int = 3600
+    KEYCLOAK_AUDIENCE: str = "oceansbio-backend"
     KEYCLOAK_WINDOWS_CLIENT_ID: str = ""
     KEYCLOAK_ANDROID_CLIENT_ID: str = ""
     KEYCLOAK_BACKEND_CLIENT_ID: str = ""
