@@ -7,3 +7,7 @@ gen/
 # AI Context files
 .claude-context.md
 .cursorrules
+
+# Test cache
+.pytest_cache/
+pytest-cache-files-*/
