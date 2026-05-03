@@ -5,6 +5,7 @@ import structlog
 import time
 import uuid
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 
 from packages.core.config import settings
@@ -39,6 +40,14 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     description=f"{settings.PROJECT_NAME} FastAPI 서버",
     version=settings.PROJECT_VERSION,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
 

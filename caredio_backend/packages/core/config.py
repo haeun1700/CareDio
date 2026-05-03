@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     PROJECT_VERSION: str = "1.0"
     APP_ENV: Literal["dev", "prod"]
     LOG_FORMAT: str
+    CORS_ALLOWED_ORIGINS: str = ""
 
     # 2. DB 설정 (.env 필수)
     DB_HOST: str
@@ -38,8 +39,12 @@ class Settings(BaseSettings):
     ECG_MERGE_DIR: str
 
     # 5. Keycloak 설정
+    KEYCLOAK_BASE_URL: str = ""
+    KEYCLOAK_REALM: str = ""
     KEYCLOAK_ISSUER_URL: str
     KEYCLOAK_JWKS_URL: str
+    KEYCLOAK_JWKS_CACHE_TTL_SECONDS: int = 3600
+    KEYCLOAK_AUDIENCE: str = "oceansbio-backend"
     KEYCLOAK_WINDOWS_CLIENT_ID: str = ""
     KEYCLOAK_ANDROID_CLIENT_ID: str = ""
     KEYCLOAK_BACKEND_CLIENT_ID: str = ""
@@ -61,6 +66,15 @@ class Settings(BaseSettings):
     @property
     def AUDIT_URL(self) -> str:
         return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.AUDIT_DB_NAME}?{self._ssl_params}"
+
+
+    @property
+    def cors_allowed_origins(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.CORS_ALLOWED_ORIGINS.split(",")
+            if origin.strip()
+        ]
 
 
     @property
