@@ -208,7 +208,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(action="session_finish_success", action_failure="session_finish_failed", task_name="session_finish")
+@access_log(action_success="session_finish_success", action_failure="session_finish_failed", task_name="session_finish")
 def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(session_id=body.session_id)
 
