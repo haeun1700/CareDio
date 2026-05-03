@@ -107,100 +107,213 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 20),
-              const Text(
-                "CSV 전송",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                "ECG 데이터를 분석하기 위해 CSV 파일을 선택하여 업로드하세요.",
-                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-              ),
-              const SizedBox(height: 40),
+              if (!isStarted) ...[
+                const Text(
+                  "CSV 전송",
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  "ECG 데이터를 분석하기 위해 CSV 파일을 선택하여 업로드하세요.",
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                ),
+                const SizedBox(height: 40),
+              ],
 
-              AspectRatio(
-                aspectRatio: 1 / 1,
-                child: InkWell(
-                  onTap: _handleFileUpload,
+              if (isStarted) ...[
+                const SizedBox(height: 20), // 상단 여백
+                Center(
                   child: Container(
-                    width: double.infinity,
-
+                    width: double.infinity, // 파일 선택창과 동일한 너비
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFE5E7EB)),
                     ),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFE8DEFF),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.upload_file,
-                            size: 28,
-                            color: Color(0xFF632CE5),
-                          ),
+                        Text("Data_Log_20231024.csv"),
+                        const SizedBox(height: 20),
+                        Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox(
+                              width: 140,
+                              height: 140,
+                              child: CircularProgressIndicator(
+                                value: 0.7,
+                                strokeWidth: 10.0,
+                                backgroundColor: Colors.grey[200],
+                                color: const Color(0xFF632CE5),
+                              ),
+                            ),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // 보라색 하트 아이콘
+                                const Icon(
+                                  Icons.favorite,
+                                  color: Color(0xFF632CE5),
+                                  size: 28,
+                                ),
+                                const SizedBox(height: 4),
+                                // 진행률 텍스트
+                                const Text(
+                                  '70%',
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w400,
+                                    color: Color(0xFF111827),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 20),
                         const Text(
-                          "CSV 파일 선택",
+                          "파일 서버 전송 중...",
                           style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          selectedFileName ?? "선택된 파일 없음",
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey[600],
+                            fontSize: 14,
+                            color: Color(0xFF6B7280),
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 24),
-
-              if (isStarted) ...[
-                Center(
-                  child: Stack(
-                    alignment: Alignment.center,
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 100,
-                        height: 100,
-                        child: CircularProgressIndicator(
-                          value: uploadProgress,
-                          strokeWidth: 8.0,
-                          backgroundColor: Colors.grey[200],
-                          color: const Color(0xFF632CE5),
+                      const Text(
+                        "실시간 ECG 데이터", // 문구 수정
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF111827),
                         ),
                       ),
-                      Text(
-                        '${(uploadProgress * 100).toInt()}%',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      const SizedBox(height: 16),
+                      Graph(
+                        data: myChartData,
+                        label: '', // 내부 라벨도 통일감 있게 수정 가능
+                        valueSelector: (HrvData d) => d.values,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-                Graph(
-                  data: myChartData,
-                  label: 'ecg 데이터 분석',
-                  valueSelector: (HrvData d) => d.values,
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (BuildContext context) {
+                          return AlertDialog(
+                            title: const Text("중단 확인"),
+                            content: const Text(
+                              "아직 전송 중인 데이터가 있습니다.\n전송되지 않은 일부 데이터 손실될 수 있습니다.\n지금 중단하시겠습니까?",
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.pop(context), // 취소: 알림창만 닫기
+                                child: const Text(
+                                  "취소",
+                                  style: TextStyle(color: Color(0xFF2563EB)),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    isStarted = false;
+                                    uploadProgress = 0.0;
+                                  });
+                                  Navigator.pop(context);
+                                },
+                                child: const Text(
+                                  "중단하기",
+                                  style: TextStyle(color: Color(0xFFEF4444)),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      );
+                    },
+                    icon: const Icon(Icons.stop),
+                    label: const Text("STOP", style: TextStyle(fontSize: 16)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
                 ),
               ] else ...[
+                AspectRatio(
+                  aspectRatio: 1 / 1,
+                  child: InkWell(
+                    onTap: _handleFileUpload,
+                    child: Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE5E7EB)),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFE8DEFF),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.upload_file,
+                              size: 28,
+                              color: Color(0xFF632CE5),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            "CSV 파일 선택",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            selectedFileName ?? "선택된 파일 없음",
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
                   height: 52,
@@ -213,9 +326,10 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                         return;
                       }
                       setState(() => isStarted = true);
+                      // 실제 업로드 로직 호출 필요 시 여기에 추가 가능
                     },
                     icon: const Icon(Icons.play_arrow),
-                    label: const Text("Start ", style: TextStyle(fontSize: 16)),
+                    label: const Text("START", style: TextStyle(fontSize: 16)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF632CE5),
                       foregroundColor: Colors.white,
