@@ -89,8 +89,8 @@ async def access_logger(request: Request, call_next):
         )
 
         # 임시로 아래와 같이 일반 print나 기본 logging으로 바꿉니다.
-        import logging
-        logging.error(f"REAL ERROR: {ex}", exc_info=True)
+        # import logging
+        # logging.error(f"REAL ERROR: {ex}", exc_info=True)
         raise ex
 
     finally:
