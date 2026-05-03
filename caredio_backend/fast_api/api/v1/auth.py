@@ -26,6 +26,24 @@ from packages.schemas.auth import (
     TokenData,
 )
 
+# NOTE:
+# 이 라우터는 Keycloak 인증을 대체하는 자체 로그인 시스템이 아닙니다.
+# Keycloak OIDC Authorization Code + PKCE 흐름을 백엔드 응답 형식,
+# doctor/patient DB profile 매핑, refresh/logout 처리와 연결하는
+# Backend Auth Adapter 역할을 합니다.
+#
+# 프론트엔드가 Keycloak Authorization Code + PKCE Flow를 직접 처리하는
+# Frontend Direct 방식도 가능한 설계 대안입니다. 이 경우 /auth/login, /auth/refresh,
+# /auth/logout은 선택적 연동 endpoint로 볼 수 있습니다.
+#
+# 단, 어떤 연동 방식을 사용하더라도 보호 API의 보안 경계는 백엔드입니다.
+# 따라서 JWT 서명 검증, issuer/audience 검증, JWKS 캐싱 및 Key Rotation 대응,
+# role 기반 접근 제어는 백엔드에서 유지해야 합니다.
+#
+# /auth/me는 서버 기준으로 현재 Bearer token을 검증하고 사용자 정보를 확인합니다.
+# /auth/doctor-only, /auth/patient-only는 운영 비즈니스 API가 아니라
+# doctor/patient role 접근 제어를 검증하기 위한 개발용 endpoint입니다.
+
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -186,7 +204,8 @@ async def doctor_only(
     current_user: AuthUser = Depends(require_role("doctor")),
 ):
     """
-    doctor role 접근 제어 확인용 endpoint.
+    doctor role 접근 제어 확인용 개발 endpoint.
+    운영 비즈니스 API가 아니다.
     doctor token은 200, patient token은 403을 기대한다.
     """
     return {
@@ -203,7 +222,8 @@ async def patient_only(
     current_user: AuthUser = Depends(require_role("patient")),
 ):
     """
-    patient role 접근 제어 확인용 endpoint.
+    patient role 접근 제어 확인용 개발 endpoint.
+    운영 비즈니스 API가 아니다.
     patient token은 200, doctor token은 403을 기대한다.
     """
     return {
