@@ -207,8 +207,11 @@ class FilterBar extends StatefulWidget {
 class _FilterBarState extends State<FilterBar> {
   OverlayEntry? _overlayEntry;
   String? selectedText;
+  bool isOpen = false;
 
   void _showDropdown(Offset position) {
+    setState(() => isOpen = true);
+
     _overlayEntry = OverlayEntry(
       builder: (context) => Stack(
         children: [
@@ -227,7 +230,7 @@ class _FilterBarState extends State<FilterBar> {
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 width: 250,
-                height: 150,
+                height: 120,
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(8),
@@ -280,6 +283,7 @@ class _FilterBarState extends State<FilterBar> {
   void _hideDropdown() {
     _overlayEntry?.remove();
     _overlayEntry = null;
+    setState(() => isOpen = false);
   }
 
   @override
@@ -305,10 +309,18 @@ class _FilterBarState extends State<FilterBar> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey),
-                borderRadius: BorderRadius.circular(8),
+                border: Border(bottom: BorderSide(color: Colors.black)),
               ),
-              child: Text(selectedText ?? '날짜 선택'),
+              child: Row(
+                children: [
+                  Text(selectedText ?? '날짜 선택'),
+                  const SizedBox(width: 8),
+                  Icon(
+                    isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                    color: Colors.black,
+                  ),
+                ],
+              ),
             ),
           ),
 
