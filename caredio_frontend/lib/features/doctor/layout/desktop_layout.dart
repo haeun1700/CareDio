@@ -11,7 +11,7 @@ class DesktopLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: 200,
+        leadingWidth: 100,
         backgroundColor: Colors.white,
         elevation: 0,
         leading: const Padding(
@@ -27,13 +27,22 @@ class DesktopLayout extends StatelessWidget {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: TextButton(
+            child: TextButton.icon(
               onPressed: () {
                 _showLogoutDialog(context);
               },
-              child: const Text(
-                '로그아웃',
-                style: TextStyle(color: Colors.redAccent),
+              icon: const Icon(Icons.logout),
+              label: const Text('Logout'),
+              style: ButtonStyle(
+                foregroundColor: MaterialStateProperty.resolveWith<Color>((
+                  states,
+                ) {
+                  if (states.contains(MaterialState.hovered)) {
+                    return Colors.redAccent; // hover 시
+                  }
+                  return const Color(0xFF64748B); // 기본 색
+                }),
+                overlayColor: MaterialStateProperty.all(Colors.transparent),
               ),
             ),
           ),
