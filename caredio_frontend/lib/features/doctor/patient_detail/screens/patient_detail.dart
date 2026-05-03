@@ -38,50 +38,76 @@ class PatientDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DesktopLayout(
-      child: DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => context.pop(),
-                  ),
-
-                  Text(
-                    '환자 이름 ($patientId)',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+      child: Container(
+        color: Color(0xFFF9F9F9),
+        child: DefaultTabController(
+          length: 2,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 40,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(
+                        Icons.arrow_back,
+                        color: Color(0xFF005FAA),
+                      ),
+                      onPressed: () => context.pop(),
                     ),
-                  ),
-
-                  const Spacer(),
-                  SizedBox(
-                    width: 250,
-                    child: const TabBar(
-                      labelColor: Colors.blue,
-                      unselectedLabelColor: Colors.grey,
-                      indicatorSize: TabBarIndicatorSize.label,
-                      dividerColor: Colors.transparent,
-                      tabs: [
-                        Tab(text: '현재 상태'),
-                        Tab(text: '과거 이력'),
-                      ],
+                    Text(
+                      'Back to patients',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF005FAA),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 32),
+                    Text(
+                      '환자 이름 ($patientId)',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const Spacer(),
+                    Container(
+                      width: 200,
+                      height: 40,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Color(0xFFE8E8E8),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: TabBar(
+                        indicator: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        labelColor: Color(0xFF005FAA),
+                        unselectedLabelColor: Colors.grey,
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        dividerColor: Colors.transparent,
+                        tabs: [
+                          Tab(text: 'Live'),
+                          Tab(text: 'Past'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
-            const Divider(height: 1),
-            Expanded(
-              child: TabBarView(children: [_CurrentView(), _HistoryView()]),
-            ),
-          ],
+              Expanded(
+                child: TabBarView(children: [_CurrentView(), _HistoryView()]),
+              ),
+            ],
+          ),
         ),
       ),
     );
