@@ -11,7 +11,7 @@ class DesktopLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: 200,
+        leadingWidth: 100,
         backgroundColor: Colors.white,
         elevation: 0,
         leading: const Padding(
