@@ -52,25 +52,28 @@ class _PatientRootTabState extends State<PatientRootTab>
           SettingScreen(),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        backgroundColor: Colors.white,
-        selectedItemColor: Colors.blue,
-        unselectedItemColor: Colors.grey,
-        selectedFontSize: 10,
-        unselectedFontSize: 10,
-        type: BottomNavigationBarType.fixed,
-        onTap: (int index) {
-          setState(() {
-            currentIndex = index;
-            controller.animateTo(index);
-          });
-        },
-        currentIndex: currentIndex,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
-          BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
-          BottomNavigationBarItem(icon: Icon(Icons.settings), label: '설정'),
-        ],
+      bottomNavigationBar: SizedBox(
+        height: 70,
+        child: BottomNavigationBar(
+          backgroundColor: Colors.white,
+          selectedItemColor: Color(0xFF6D28D9),
+          unselectedItemColor: Colors.grey,
+          selectedFontSize: 10,
+          unselectedFontSize: 10,
+          type: BottomNavigationBarType.fixed,
+          onTap: (int index) {
+            setState(() {
+              currentIndex = index;
+              controller.animateTo(index);
+            });
+          },
+          currentIndex: currentIndex,
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
+            BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
+            BottomNavigationBarItem(icon: Icon(Icons.settings), label: '설정'),
+          ],
+        ),
       ),
     );
   }
