@@ -195,29 +195,170 @@ class _HistoryViewState extends State<_HistoryView> {
   }
 }
 
-class FilterBar extends StatelessWidget {
+class FilterBar extends StatefulWidget {
   final VoidCallback onLoadCsv;
 
   const FilterBar({super.key, required this.onLoadCsv});
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+  State<FilterBar> createState() => _FilterBarState();
+}
+
+class _FilterBarState extends State<FilterBar> {
+  OverlayEntry? _overlayEntry;
+  String? selectedText;
+
+  void _showDropdown(Offset position) {
+    _overlayEntry = OverlayEntry(
+      builder: (context) => Stack(
         children: [
-          ElevatedButton(
-            onPressed: () {
-              // TODO: DatePicker
-            },
-            child: const Text('날짜 선택'),
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: _hideDropdown,
+              child: Container(color: Colors.transparent),
+            ),
           ),
 
-          ElevatedButton(
-            onPressed: onLoadCsv,
-            child: const Text('CSV 파일 불러오기(임시)'),
+          Positioned(
+            left: 32,
+            top: position.dy + 40,
+            child: Material(
+              elevation: 6,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                width: 250,
+                height: 150,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    _DateItem(
+                      date: '2026-05-03',
+                      timeRange: '13:00 ~ 14:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-03 13:00 ~ 14:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                    _DateItem(
+                      date: '2026-05-02',
+                      timeRange: '10:00 ~ 11:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-02 10:00 ~ 11:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                    _DateItem(
+                      date: '2026-05-01',
+                      timeRange: '09:00 ~ 10:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-01 09:00 ~ 10:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
+      ),
+    );
+
+    Overlay.of(context).insert(_overlayEntry!);
+  }
+
+  void _hideDropdown() {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: Colors.white,
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          GestureDetector(
+            onTapDown: (details) {
+              if (_overlayEntry == null) {
+                _showDropdown(details.globalPosition);
+              } else {
+                _hideDropdown();
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.grey),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(selectedText ?? '날짜 선택'),
+            ),
+          ),
+
+          const SizedBox(width: 16),
+
+          ElevatedButton.icon(
+            onPressed: widget.onLoadCsv,
+            icon: const Icon(Icons.refresh),
+            label: const Text('CSV 파일 불러오기(임시)'),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(180, 50),
+              backgroundColor: const Color(0xFF005FAA),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DateItem extends StatelessWidget {
+  final String date;
+  final String timeRange;
+  final VoidCallback onTap;
+
+  const _DateItem({
+    required this.date,
+    required this.timeRange,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Text(date, style: const TextStyle(fontWeight: FontWeight.w500)),
+
+            const SizedBox(width: 8),
+            Text(timeRange, style: const TextStyle(color: Colors.grey)),
+          ],
+        ),
       ),
     );
   }
