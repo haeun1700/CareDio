@@ -6,7 +6,7 @@
 from pathlib import Path
 from typing import Union, Literal
 
-from packages.core.exceptions import StorageTypeError, FileNotFoundIntegrityError
+from packages.core.exceptions import FileNotFoundIntegrityError
 
 
 # Literal 타입:

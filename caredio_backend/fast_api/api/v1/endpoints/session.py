@@ -1,6 +1,8 @@
 import hashlib
 import io
 import pickle
+from packages.core.exceptions import HashMismatchError
+from packages.core.integrity import compute_and_verify_on_upload
 import structlog
 from datetime import datetime, timezone
 from pathlib import Path
@@ -145,10 +147,23 @@ async def send_record(
         signal_file.write_bytes(raw_bytes)
 
         # 4. 해시 계산 (클라이언트가 안 보내면 서버에서 생성)
-        computed_hash = hashlib.sha256(raw_bytes).hexdigest()
-        if hash and hash != computed_hash:
+        # computed_hash = hashlib.sha256(raw_bytes).hexdigest()
+        # if hash and hash != computed_hash:
+        #     signal_file.unlink(missing_ok=True)
+        #     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
+        # 4. ★ 해시 검증 (새 hash_util 사용) ★
+        try:
+            computed_hash = compute_and_verify_on_upload(
+                raw_data=raw_bytes,
+                expected_hash=hash,
+                target_id=f"session_id={session_id}, seq_no={seq_no}",
+            )
+        except HashMismatchError:
             signal_file.unlink(missing_ok=True)
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Hash mismatch."
+            )
 
         # 5. preprocessing 조회 후 signal DB 기록
         preprocessing = get_preprocessing_by_session(db, session_id)
