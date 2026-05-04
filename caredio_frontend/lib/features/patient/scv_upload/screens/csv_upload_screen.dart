@@ -22,6 +22,8 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   String? _selectedFilePath; // 선택된 파일의 경로를 저장
   double uploadProgress = 0.0;
   bool _isPickingFile = false;
+  String remainingTimeText = "계산 중..."; // 남은 시간 텍스트
+  DateTime? startTime; // 시작 시간 기록용
 
   List<HrvData> myChartData = [
     HrvData(interval: "0~5", values: [50.0]),
@@ -65,6 +67,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       isStarted = true;
       uploadProgress = 0.0;
       myChartData.clear();
+      startTime = DateTime.now();
     });
 
     try {
@@ -90,6 +93,25 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       // (2) 데이터 전송 루프
       for (int seq = 0; seq < totalChunks; seq++) {
         if (!isStarted) break; // STOP 버튼 누르면 중단
+
+        if (seq > 0) {
+          final elapsed = DateTime.now().difference(startTime!); // 경과 시간
+          final timePerChunk =
+              elapsed.inMilliseconds / seq; // 청크 하나당 걸리는 시간(ms)
+          final remainingChunks = totalChunks - seq; // 남은 청크 수
+          final remainingMs = (timePerChunk * remainingChunks)
+              .toInt(); // 남은 밀리초
+
+          final duration = Duration(milliseconds: remainingMs);
+          setState(() {
+            if (duration.inMinutes > 0) {
+              remainingTimeText =
+                  "약 ${duration.inMinutes}분 ${duration.inSeconds % 60}초 남음";
+            } else {
+              remainingTimeText = "약 ${duration.inSeconds}초 남음";
+            }
+          });
+        }
 
         setState(() {
           uploadProgress = (seq + 1) / totalChunks;
@@ -157,6 +179,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       if (isStarted) {
         setState(() {
           uploadProgress = 1.0;
+          remainingTimeText = "완료";
         });
         print("시뮬레이션 완료");
         // await dio.post(
@@ -246,10 +269,19 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                       ),
                       const SizedBox(height: 20),
                       const Text(
-                        "파일 서버 전송 중...",
+                        "파일 서버 전송 중",
                         style: TextStyle(
                           fontSize: 14,
                           color: Color(0xFF6B7280),
+                        ),
+                      ),
+                      const SizedBox(height: 4), // 약간의 간격
+                      Text(
+                        '남은 시간 : $remainingTimeText', // 실시간으로 계산된 시간 표시
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.buttonBackgroundColor, // 강조색 사용
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ],
