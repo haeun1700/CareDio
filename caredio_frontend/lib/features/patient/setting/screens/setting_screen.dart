@@ -47,15 +47,12 @@ class SettingScreen extends StatelessWidget {
                     SizedBox(
                       height: 52,
                       width: double.infinity,
-                      child: ElevatedButton.icon(
+                      child: ElevatedButton(
                         onPressed: () {
                           /* TODO: 로그아웃 로직 */
                           _showLogoutDialog(context);
                         },
-                        label: const Text(
-                          "로그아웃",
-                          style: TextStyle(fontSize: 16),
-                        ),
+                        child: Text("로그아웃", style: TextStyle(fontSize: 16)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF632CE5),
                           foregroundColor: Colors.white,
