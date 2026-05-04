@@ -5,6 +5,7 @@ import structlog
 import time
 import uuid
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 
 from packages.core.config import settings
@@ -39,6 +40,14 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     description=f"{settings.PROJECT_NAME} FastAPI 서버",
     version=settings.PROJECT_VERSION,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
 
@@ -80,8 +89,8 @@ async def access_logger(request: Request, call_next):
         )
 
         # 임시로 아래와 같이 일반 print나 기본 logging으로 바꿉니다.
-        import logging
-        logging.error(f"REAL ERROR: {ex}", exc_info=True)
+        # import logging
+        # logging.error(f"REAL ERROR: {ex}", exc_info=True)
         raise ex
 
     finally:
