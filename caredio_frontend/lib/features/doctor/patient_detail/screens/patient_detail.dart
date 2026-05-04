@@ -38,50 +38,76 @@ class PatientDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DesktopLayout(
-      child: DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => context.pop(),
-                  ),
-
-                  Text(
-                    '환자 이름 ($patientId)',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+      child: Container(
+        color: Color(0xFFF9F9F9),
+        child: DefaultTabController(
+          length: 2,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 40,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(
+                        Icons.arrow_back,
+                        color: Color(0xFF005FAA),
+                      ),
+                      onPressed: () => context.pop(),
                     ),
-                  ),
-
-                  const Spacer(),
-                  SizedBox(
-                    width: 250,
-                    child: const TabBar(
-                      labelColor: Colors.blue,
-                      unselectedLabelColor: Colors.grey,
-                      indicatorSize: TabBarIndicatorSize.label,
-                      dividerColor: Colors.transparent,
-                      tabs: [
-                        Tab(text: '현재 상태'),
-                        Tab(text: '과거 이력'),
-                      ],
+                    Text(
+                      'Back to patients',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF005FAA),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 32),
+                    Text(
+                      '환자 이름 ($patientId)',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const Spacer(),
+                    Container(
+                      width: 200,
+                      height: 40,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Color(0xFFE8E8E8),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: TabBar(
+                        indicator: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        labelColor: Color(0xFF005FAA),
+                        unselectedLabelColor: Colors.grey,
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        dividerColor: Colors.transparent,
+                        tabs: [
+                          Tab(text: 'Live'),
+                          Tab(text: 'Past'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
-            const Divider(height: 1),
-            Expanded(
-              child: TabBarView(children: [_CurrentView(), _HistoryView()]),
-            ),
-          ],
+              Expanded(
+                child: TabBarView(children: [_CurrentView(), _HistoryView()]),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -169,29 +195,182 @@ class _HistoryViewState extends State<_HistoryView> {
   }
 }
 
-class FilterBar extends StatelessWidget {
+class FilterBar extends StatefulWidget {
   final VoidCallback onLoadCsv;
 
   const FilterBar({super.key, required this.onLoadCsv});
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+  State<FilterBar> createState() => _FilterBarState();
+}
+
+class _FilterBarState extends State<FilterBar> {
+  OverlayEntry? _overlayEntry;
+  String? selectedText;
+  bool isOpen = false;
+
+  void _showDropdown(Offset position) {
+    setState(() => isOpen = true);
+
+    _overlayEntry = OverlayEntry(
+      builder: (context) => Stack(
         children: [
-          ElevatedButton(
-            onPressed: () {
-              // TODO: DatePicker
-            },
-            child: const Text('날짜 선택'),
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: _hideDropdown,
+              child: Container(color: Colors.transparent),
+            ),
           ),
 
-          ElevatedButton(
-            onPressed: onLoadCsv,
-            child: const Text('CSV 파일 불러오기(임시)'),
+          Positioned(
+            left: 32,
+            top: position.dy + 40,
+            child: Material(
+              elevation: 6,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                width: 250,
+                height: 120,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    _DateItem(
+                      date: '2026-05-03',
+                      timeRange: '13:00 ~ 14:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-03 13:00 ~ 14:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                    _DateItem(
+                      date: '2026-05-02',
+                      timeRange: '10:00 ~ 11:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-02 10:00 ~ 11:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                    _DateItem(
+                      date: '2026-05-01',
+                      timeRange: '09:00 ~ 10:00',
+                      onTap: () {
+                        setState(() {
+                          selectedText = '2026-05-01 09:00 ~ 10:00';
+                        });
+                        _hideDropdown();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
+      ),
+    );
+
+    Overlay.of(context).insert(_overlayEntry!);
+  }
+
+  void _hideDropdown() {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+    setState(() => isOpen = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: Colors.white,
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          GestureDetector(
+            onTapDown: (details) {
+              if (_overlayEntry == null) {
+                _showDropdown(details.globalPosition);
+              } else {
+                _hideDropdown();
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Colors.black)),
+              ),
+              child: Row(
+                children: [
+                  Text(selectedText ?? '날짜 선택'),
+                  const SizedBox(width: 8),
+                  Icon(
+                    isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                    color: Colors.black,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(width: 16),
+
+          ElevatedButton.icon(
+            onPressed: widget.onLoadCsv,
+            icon: const Icon(Icons.refresh),
+            label: const Text('CSV 파일 불러오기(임시)'),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(180, 50),
+              backgroundColor: const Color(0xFF005FAA),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DateItem extends StatelessWidget {
+  final String date;
+  final String timeRange;
+  final VoidCallback onTap;
+
+  const _DateItem({
+    required this.date,
+    required this.timeRange,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Text(date, style: const TextStyle(fontWeight: FontWeight.w500)),
+
+            const SizedBox(width: 8),
+            Text(timeRange, style: const TextStyle(color: Colors.grey)),
+          ],
+        ),
       ),
     );
   }

@@ -18,5 +18,9 @@ def get_features(session_id: str) -> list[bytes]:
 def feature_length(session_id: str) -> int:
     return redis_feature.llen(feature_key(session_id))
 
+def pop_feature(session_id: str) -> bytes | None:
+    """슬라이딩: 가장 오래된 feature 1개 제거."""
+    return redis_feature.lpop(feature_key(session_id))
+
 def clear_features(session_id: str) -> None:
     redis_feature.delete(feature_key(session_id))
