@@ -7,41 +7,70 @@ class SettingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox.expand(
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('앱 정보', style: TextStyle(fontSize: 24)),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      border: Border.all(width: 1),
-                      borderRadius: BorderRadius.circular(8),
+    return Container(
+      color: const Color(0xFFF7F9FF),
+      child: SizedBox.expand(
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text("설정", style: TextStyle(fontSize: 24)),
+                    const SizedBox(height: 20),
+                    const Text('계정', style: TextStyle(fontSize: 16)),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        border: Border.all(width: 1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('사용자'),
                     ),
-                    child: const Text('버전 1.0.0 / 최신 버전입니다.'),
-                  ),
-                ],
+                    const SizedBox(height: 20),
+                    const Text('앱 정보', style: TextStyle(fontSize: 16)),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        border: Border.all(width: 1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('버전 1.0.0 / 최신 버전입니다.'),
+                    ),
+                    const SizedBox(height: 80),
+                    SizedBox(
+                      height: 52,
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          /* TODO: 로그아웃 로직 */
+                          _showLogoutDialog(context);
+                        },
+                        label: const Text(
+                          "로그아웃",
+                          style: TextStyle(fontSize: 16),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF632CE5),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Center(
-              child: ElevatedButton(
-                onPressed: () {
-                  /* TODO: 로그아웃 로직 */
-                  _showLogoutDialog(context);
-                },
-                child: const Text('로그아웃'),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
