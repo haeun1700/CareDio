@@ -1,7 +1,6 @@
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:flutter/material.dart';
-import 'dart:ui';
 import 'package:dio/dio.dart';
 import 'dart:io';
 import 'dart:convert';
