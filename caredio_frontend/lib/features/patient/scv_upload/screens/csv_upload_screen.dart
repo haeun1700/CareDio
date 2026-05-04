@@ -17,8 +17,9 @@ class CsvUploadScreen extends StatefulWidget {
 
 class _CsvUploadScreenState extends State<CsvUploadScreen> {
   bool isStarted = false;
-  String? selectedFileName; // 선택된 파일명을 저장할 변수
-  double uploadProgress = 0.0; // 진행률 상태 (0.0 ~ 1.0)
+  String? selectedFileName;
+  String? _selectedFilePath; // 선택된 파일의 경로를 저장
+  double uploadProgress = 0.0;
   bool _isPickingFile = false;
 
   List<HrvData> myChartData = [
@@ -30,13 +31,11 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     HrvData(interval: "25~30", values: [58.0]),
   ];
 
-  // 기존 파일 업로드 로직을 별도 함수로 분리 (가독성)
-  Future<void> _handleFileUpload() async {
+  // 1. 파일 선택 로직 (업로드 하지 않음)
+  Future<void> _pickFile() async {
     if (_isPickingFile) return;
 
-    setState(() {
-      _isPickingFile = true;
-    });
+    setState(() => _isPickingFile = true);
 
     try {
       final result = await FilePicker.pickFiles(
@@ -44,12 +43,30 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         allowedExtensions: ['csv', 'txt'],
       );
 
-      if (result == null) return;
+      if (result != null && result.files.single.path != null) {
+        setState(() {
+          selectedFileName = result.files.single.name;
+          _selectedFilePath = result.files.single.path;
+        });
+      }
+    } catch (e) {
+      print('파일 선택 중 에러: $e');
+    } finally {
+      if (mounted) setState(() => _isPickingFile = false);
+    }
+  }
 
-      setState(() {
-        selectedFileName = result.files.single.name;
-      });
+  // 2. 실제 업로드 및 스트리밍 로직 (START 버튼 클릭 시 호출)
+  Future<void> _startDataStreaming() async {
+    if (_selectedFilePath == null) return;
 
+    setState(() {
+      isStarted = true;
+      uploadProgress = 0.0;
+    });
+
+    try {
+      // (1) 세션 시작
       final sessionRes = await dio.post(
         '/api/v1/session/start',
         data: {
@@ -60,22 +77,25 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         },
       );
 
-      final filePath = result.files.single.path;
-      if (filePath == null) return;
-
-      final lines = await File(filePath).readAsLines();
-      const chunkSize = 250;
-      const totalChunks = 10;
       final sessionId = sessionRes.data['session_id'];
+      final file = File(_selectedFilePath!);
+      final lines = await file.readAsLines();
 
+      const chunkSize = 250;
+      const totalChunks = 10; // 테스트용으로 10개로 고정하신 듯 하네요.
+
+      // (2) 데이터 전송 루프
       for (int seq = 0; seq < totalChunks; seq++) {
-        // 진행률 업데이트 (UI 반영용)
+        if (!isStarted) break; // STOP 버튼 누르면 중단
+
         setState(() {
           uploadProgress = (seq + 1) / totalChunks;
         });
 
         final startIdx = seq * chunkSize;
         final endIdx = (startIdx + chunkSize).clamp(0, lines.length);
+        if (startIdx >= lines.length) break;
+
         final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
         final bytes = utf8.encode(chunkCsv);
         final hash = sha256.convert(bytes).toString();
@@ -90,21 +110,21 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         });
 
         await dio.post('/api/v1/session/send', data: formData);
+
+        // 그래프 데이터 변화를 시뮬레이션 하려면 여기에 myChartData 업데이트 로직을 넣을 수 있습니다.
         await Future.delayed(const Duration(seconds: 1));
       }
 
-      await dio.post(
-        '/api/v1/session/finish',
-        data: {'session_id': sessionId, 'final_seq_no': 9},
-      );
+      // (3) 세션 종료
+      if (isStarted) {
+        await dio.post(
+          '/api/v1/session/finish',
+          data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
+        );
+      }
     } catch (e) {
       print('업로드 중 에러 발생: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isPickingFile = false;
-        });
-      }
+      setState(() => isStarted = false);
     }
   }
 
@@ -119,6 +139,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 20),
+              // 헤더 섹션 (isStarted 상태에 따라 가변)
               if (!isStarted) ...[
                 const Text(
                   "CSV 전송",
@@ -133,10 +154,11 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
               ],
 
               if (isStarted) ...[
-                const SizedBox(height: 20), // 상단 여백
+                // --- 진행 중 UI ---
+                const SizedBox(height: 20),
                 Center(
                   child: Container(
-                    width: double.infinity, // 파일 선택창과 동일한 너비
+                    width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 20),
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -145,7 +167,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                     ),
                     child: Column(
                       children: [
-                        Text("Data_Log_20231024.csv"),
+                        Text(selectedFileName ?? "알 수 없는 파일"), // 실제 파일명 표시
                         const SizedBox(height: 20),
                         Stack(
                           alignment: Alignment.center,
@@ -154,7 +176,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                               width: 140,
                               height: 140,
                               child: CircularProgressIndicator(
-                                value: 0.7,
+                                value: uploadProgress, // 진행률 연동
                                 strokeWidth: 10.0,
                                 backgroundColor: Colors.grey[200],
                                 color: const Color(0xFF632CE5),
@@ -163,20 +185,17 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                             Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                // 보라색 하트 아이콘
                                 const Icon(
                                   Icons.favorite,
                                   color: Color(0xFF632CE5),
                                   size: 28,
                                 ),
                                 const SizedBox(height: 4),
-                                // 진행률 텍스트
-                                const Text(
-                                  '70%',
-                                  style: TextStyle(
+                                Text(
+                                  '${(uploadProgress * 100).toInt()}%', // % 텍스트 연동
+                                  style: const TextStyle(
                                     fontSize: 24,
                                     fontWeight: FontWeight.w400,
-                                    color: Color(0xFF111827),
                                   ),
                                 ),
                               ],
@@ -189,13 +208,14 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             color: Color(0xFF6B7280),
-                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
+
+                // STOP 버튼 클릭 시 setState(() => isStarted = false) 처리 포함됨
                 const SizedBox(height: 20),
                 Container(
                   width: double.infinity,
@@ -278,10 +298,11 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                   ),
                 ),
               ] else ...[
+                // --- 대기 중 UI ---
                 AspectRatio(
                   aspectRatio: 1 / 1,
                   child: InkWell(
-                    onTap: _handleFileUpload,
+                    onTap: _pickFile, // 클릭 시 파일만 선택
                     child: Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
@@ -337,8 +358,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                         );
                         return;
                       }
-                      setState(() => isStarted = true);
-                      // 실제 업로드 로직 호출 필요 시 여기에 추가 가능
+                      _startDataStreaming(); // 여기서 API 실행 시작
                     },
                     icon: const Icon(Icons.play_arrow),
                     label: const Text("START", style: TextStyle(fontSize: 16)),
