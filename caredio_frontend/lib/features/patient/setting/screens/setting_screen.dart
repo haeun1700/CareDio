@@ -1,6 +1,8 @@
+import 'package:caredio_frontend/features/patient/setting/widgets/setting_info_box.dart';
 import 'package:flutter/material.dart';
 import 'dart:ui';
 import 'package:go_router/go_router.dart';
+import '/theme/app_colors.dart';
 
 class SettingScreen extends StatelessWidget {
   const SettingScreen({super.key});
@@ -8,7 +10,7 @@ class SettingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFF7F9FF),
+      color: AppColors.primaryBackgroundColor,
       child: SizedBox.expand(
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -23,41 +25,24 @@ class SettingScreen extends StatelessWidget {
                     const Text("설정", style: TextStyle(fontSize: 24)),
                     const SizedBox(height: 20),
                     const Text('계정', style: TextStyle(fontSize: 16)),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(15),
-                      decoration: BoxDecoration(
-                        border: Border.all(width: 1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text('사용자'),
-                    ),
+                    SettingInfoBox(child: const Text('사용자')),
+
                     const SizedBox(height: 20),
                     const Text('앱 정보', style: TextStyle(fontSize: 16)),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(15),
-                      decoration: BoxDecoration(
-                        border: Border.all(width: 1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text('버전 1.0.0 / 최신 버전입니다.'),
-                    ),
+
+                    SettingInfoBox(child: const Text('버전 1.0.0 / 최신 버전입니다.')),
                     const SizedBox(height: 80),
                     SizedBox(
                       height: 52,
                       width: double.infinity,
-                      child: ElevatedButton.icon(
+                      child: ElevatedButton(
                         onPressed: () {
                           /* TODO: 로그아웃 로직 */
                           _showLogoutDialog(context);
                         },
-                        label: const Text(
-                          "로그아웃",
-                          style: TextStyle(fontSize: 16),
-                        ),
+                        child: Text("로그아웃", style: TextStyle(fontSize: 16)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF632CE5),
+                          backgroundColor: AppColors.buttonBackgroundColor,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
