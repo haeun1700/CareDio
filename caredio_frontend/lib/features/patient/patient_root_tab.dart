@@ -33,16 +33,6 @@ class _PatientRootTabState extends State<PatientRootTab>
   @override
   Widget build(BuildContext context) {
     return MobileLayout(
-      appBar: AppBar(
-        title: Text(
-          currentIndex == 0
-              ? "ECG History"
-              : currentIndex == 1
-              ? "전송"
-              : "설정",
-        ),
-        backgroundColor: Colors.white,
-      ),
       child: TabBarView(
         physics: NeverScrollableScrollPhysics(),
         controller: controller,

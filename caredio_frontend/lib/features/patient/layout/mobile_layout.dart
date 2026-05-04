@@ -14,10 +14,6 @@ class MobileLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: appBar,
-      body: child,
-      bottomNavigationBar: bottomNavigationBar,
-    );
+    return Scaffold(body: child, bottomNavigationBar: bottomNavigationBar);
   }
 }
