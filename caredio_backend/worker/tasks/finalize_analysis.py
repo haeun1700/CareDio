@@ -1,12 +1,93 @@
 # worker/tasks/finalize_analysis.py
 
+import pickle
 import structlog
+from datetime import datetime, timezone
+
 from worker.celery_app import celery_app
+from worker.task_common import get_config
+from worker.pipeline.feature import get_features, pop_feature
+from packages.db.session import SessionLocal
+from packages.db.crud.caredio import (
+    create_predict_result,
+    create_predict_features,
+    update_feature_status,
+    get_patient_by_session,
+    create_alert,
+)
 
 log = structlog.get_logger("worker.tasks.finalize_analysis")
+
+ALERT_THRESHOLD = 0.5
 
 
 @celery_app.task(name="worker.tasks.finalize_analysis")
 def finalize_analysis(session_id: str):
-    # TODO: 예측 결과 DB 저장 → alert 발송
-    log.info("finalize_analysis_stub", session_id=session_id)
+    config = get_config()
+
+    # 1. redis_features에서 max_count개 읽기
+    features_raw = get_features(session_id)
+    if len(features_raw) < config.redis_features_max_count:
+        log.warning("features_not_enough", session_id=session_id, feature_len=len(features_raw))
+        return
+
+    window_raw = features_raw[:config.redis_features_max_count]
+    feature_items = [pickle.loads(raw) for raw in window_raw]
+    feature_ids = [item["batch_id"] for item in feature_items]  # Feature.id = batch_id
+
+    # 2. 예측 모델 실행
+    # TODO: score, processing_duration = model.predict([item["features"] for item in feature_items])
+    score: float = 0.0
+    processing_duration: float = 0.0
+
+    measured_at = datetime.now(timezone.utc)
+
+    db = SessionLocal()
+    try:
+        # 3. PredictResult INSERT
+        predict_result = create_predict_result(
+            db,
+            session_id=int(session_id),
+            model_id=config.model_id,
+            score=score,
+            processing_duration=processing_duration,
+            measured_at=measured_at,
+        )
+
+        # 4. PredictFeature INSERT (predict_result ↔ feature 연결)
+        create_predict_features(db, predict_result.id, feature_ids)
+
+        log.info(
+            "predict_result_saved",
+            session_id=session_id,
+            predict_result_id=predict_result.id,
+            score=score,
+        )
+    finally:
+        db.close()
+
+    # 5. 슬라이딩: 가장 오래된 feature 1개 pop
+    oldest_raw = pop_feature(session_id)
+
+    # 6. pop된 feature 1개 DONE
+    if oldest_raw:
+        oldest = pickle.loads(oldest_raw)
+        db = SessionLocal()
+        try:
+            update_feature_status(db, oldest["batch_id"], "DONE")
+        finally:
+            db.close()
+
+    # 7. score >= 임계값이면 alert 발송
+    if score >= ALERT_THRESHOLD:
+        db = SessionLocal()
+        try:
+            patient = get_patient_by_session(db, int(session_id))
+            if patient and patient.doctor_id:
+                level = "CRITICAL" if score >= 0.8 else "WARNING"
+                create_alert(db, patient.doctor_id, patient.id, score, level=level)
+                log.warning("alert_created", session_id=session_id, score=score, level=level)
+            else:
+                log.warning("alert_skipped_no_doctor", session_id=session_id)
+        finally:
+            db.close()

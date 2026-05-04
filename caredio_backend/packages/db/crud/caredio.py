@@ -4,7 +4,9 @@ from typing import Optional, Any
 from sqlalchemy.orm import Session
 
 from ..models.recording import RecordSession, Batch, Preprocessing, Signal
-from ..models.analysis import Feature
+from ..models.analysis import Feature, PredictResult, PredictFeature
+from ..models.alert import Alert
+from ..models.user import Patient
 
 
 def _commit(db: Session, obj):
@@ -125,6 +127,77 @@ def create_feature(
 ) -> Feature:
     """feature.id = batch.id (shared PK, 1:1)."""
     obj = Feature(id=batch_id, features=features, status=status)
+    return _commit(db, obj)
+
+
+def update_feature_status(db: Session, feature_id: int, status: str) -> None:
+    db.query(Feature).filter(Feature.id == feature_id).update({"status": status})
+    db.commit()
+
+
+def create_predict_result(
+    db: Session,
+    session_id: int,
+    model_id: int,
+    score: float,
+    processing_duration: float,
+    measured_at: datetime,
+    status: str = "DONE",
+) -> PredictResult:
+    obj = PredictResult(
+        session_id=session_id,
+        model_id=model_id,
+        score=score,
+        processing_duration=processing_duration,
+        measured_at=measured_at,
+        status=status,
+    )
+    return _commit(db, obj)
+
+
+def create_predict_features(
+    db: Session,
+    predict_result_id: int,
+    feature_ids: list[int],
+) -> None:
+    """predict_result ↔ feature 30개 연결."""
+    objs = [
+        PredictFeature(
+            predict_result_id=predict_result_id,
+            feature_id=fid,
+            feature_seq_no=seq,
+            created_at=datetime.now(timezone.utc),
+        )
+        for seq, fid in enumerate(feature_ids, start=1)
+    ]
+    db.add_all(objs)
+    db.commit()
+
+
+def get_patient_by_session(db: Session, session_id: int) -> Optional[Patient]:
+    session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
+    if not session:
+        return None
+    return db.query(Patient).filter(Patient.id == session.patient_id).first()
+
+
+def create_alert(
+    db: Session,
+    doctor_id: int,
+    patient_id: int,
+    score: float,
+    level: str = "WARNING",
+) -> Alert:
+    obj = Alert(
+        doctor_id=doctor_id,
+        patient_id=patient_id,
+        alert_type="PREICTAL",
+        alert_level=level,
+        title="발작 전조 감지",
+        message=f"발작 전조 예측 점수 {score:.3f} — 즉시 확인이 필요합니다.",
+        triggered_at=datetime.now(timezone.utc),
+        status="CREATED",
+    )
     return _commit(db, obj)
 
 
