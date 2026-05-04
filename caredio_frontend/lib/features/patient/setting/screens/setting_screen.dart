@@ -78,30 +78,29 @@ class SettingScreen extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: AlertDialog(
             contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-            title: const Row(
-              children: [
-                Icon(Icons.logout, color: Colors.redAccent),
-                SizedBox(width: 10),
-                Text('로그아웃'),
-              ],
+            title: Text(
+              '로그아웃  확인',
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
             content: const Text('현재 세션을 종료하고\n로그인 화면으로 이동하시겠습니까?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(), // 창 닫기
-                child: const Text('취소', style: TextStyle(color: Colors.grey)),
+                child: const Text(
+                  '취소',
+                  style: TextStyle(color: Color(0xFF2563EB)),
+                ),
               ),
-              ElevatedButton(
+              TextButton(
                 onPressed: () {
                   // TODO: 토큰 삭제 등 로그아웃 로직
                   Navigator.of(context).pop();
                   context.go('/');
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  foregroundColor: Colors.white,
+                child: const Text(
+                  '확인',
+                  style: TextStyle(color: Color(0xFFEF4444)),
                 ),
-                child: const Text('확인'),
               ),
             ],
           ),
