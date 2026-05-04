@@ -18,11 +18,19 @@ class SettingScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  bottom: 20,
+                  top: 36,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text("설정", style: TextStyle(fontSize: 24)),
+                    Text(
+                      "설정",
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
                     const SizedBox(height: 20),
                     const Text('계정', style: TextStyle(fontSize: 16)),
                     SettingInfoBox(child: const Text('사용자')),
