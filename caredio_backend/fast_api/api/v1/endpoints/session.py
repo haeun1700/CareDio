@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from packages.core.config import settings
-from packages.core.redis_client import get_redis
+from packages.core.redis_client import get_redis_buffer
 from packages.db.session import get_db
 from packages.db.crud.caredio import (
     create_session,
@@ -214,7 +214,7 @@ async def send_record(
             "data": arr.tobytes(),
             "start_at": start_at.isoformat(),
         })
-        get_redis().rpush(f"buffers:{session_id}", entry)
+        get_redis_buffer().rpush(f"buffers:{session_id}", entry)
 
         log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
 
