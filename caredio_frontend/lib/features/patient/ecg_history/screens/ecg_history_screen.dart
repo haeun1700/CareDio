@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 class EcgHistoryScreen extends StatelessWidget {
@@ -6,7 +7,7 @@ class EcgHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFF7F9FF),
+      color: AppColors.buttonBackgroundColor,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -51,7 +52,7 @@ class EcgHistoryScreen extends StatelessWidget {
                     child: Icon(
                       isSuccess ? Icons.description : Icons.error_outline,
                       color: isSuccess
-                          ? const Color(0xFF632CE5)
+                          ? AppColors.buttonBackgroundColor
                           : const Color(0xFFB11623),
                     ),
                   ),
