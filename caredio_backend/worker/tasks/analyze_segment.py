@@ -23,7 +23,7 @@ import structlog
 
 from packages.core.config import settings
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal
+from packages.db.models.recording import RecordSession, Signal
 from packages.db.crud.caredio import (
     bulk_update_signal_status,
     get_or_create_preprocessing,
@@ -89,9 +89,41 @@ def analyze_segment(session_id: str):
             return
         batch_id = first_signal.batch_id
 
-        # 3. NK2 전처리 (기본 method = "neurokit")
         import neurokit2 as nk
 
+        # 3. fs ≠ TARGET_FS 인 경우 리샘플링 (병합 후, 전처리 전)
+        # signal이 존재하면 session은 FK 무결성상 반드시 존재해야 함.
+        # 누락 = DB 손상 → silent fallback 시 잘못된 fs로 분석되어 결과 신뢰 불가
+        record_session = db.query(RecordSession).filter(RecordSession.id == int(session_id)).first()
+        if not record_session:
+            log.error(
+                "analyze_session_missing",
+                session_id=session_id,
+                signal_id=signal_ids[0],
+                batch_id=batch_id,
+            )
+            return
+
+        source_fs = record_session.fs
+        if source_fs != settings.TARGET_FS:
+            merged = np.asarray(
+                nk.signal_resample(
+                    merged,
+                    sampling_rate=source_fs,
+                    desired_sampling_rate=settings.TARGET_FS,
+                    method="interpolation",
+                ),
+                dtype=np.float64,
+            )
+            log.info(
+                "analyze_resampled",
+                session_id=session_id,
+                source_fs=source_fs,
+                target_fs=settings.TARGET_FS,
+                resampled_samples=int(merged.size),
+            )
+
+        # 4. NK2 전처리 (기본 method = "neurokit")
         t0 = time.perf_counter()
         cleaned = np.asarray(
             nk.ecg_clean(merged, sampling_rate=settings.TARGET_FS, method="neurokit"),

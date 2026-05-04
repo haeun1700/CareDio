@@ -52,15 +52,15 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 
     session = None
     try:
-        # 1. 세션 생성
-        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type=body.upload_type)
+        # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
+        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="stream")
 
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
 
         # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
-        batch = create_batch(db, session_id=session.id, batch_duration=body.batch_duration)
+        batch = create_batch(db, session_id=session.id, batch_duration=300)
         create_preprocessing(db, batch_id=batch.id)
 
         log.info("session_started", session_id=session.id, patient_id=body.patient_id)
@@ -107,14 +107,33 @@ async def send_record(
     signal_file: Path | None = None
     try:
         # 1. 세션 유효성 검사
+        # RECORDING 또는 TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
+        # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
         session = get_session(db, session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
-        if session.status != "RECORDING":
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
+        if session.end_at is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
+        if session.status not in ("RECORDING", "TERMINATED_BY_TIMEOUT"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
-        # 2. seq_no 연속성 검증
+        # 2. seq_no 연속성 검증 + 60초 갭 검사
         last_signal = get_last_signal(db, session_id)
+
+        # 직전 send 후 60초 이상 경과 → status TERMINATED_BY_TIMEOUT 마킹 (요청은 정상 수신)
+        if (
+            last_signal is not None
+            and last_signal.send_at is not None
+            and session.status == "RECORDING"
+            and (datetime.now(timezone.utc) - last_signal.send_at).total_seconds() >= 60
+        ):
+            update_session(db, session_id, status="TERMINATED_BY_TIMEOUT")
+            log.warning(
+                "session_marked_timeout_on_send",
+                session_id=session_id,
+                gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
+            )
+
         if last_signal is not None:
             expected = last_signal.seq_no + 1
             if seq_no != expected:
