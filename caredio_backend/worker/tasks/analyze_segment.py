@@ -134,8 +134,8 @@ def analyze_segment(session_id: str):
         # 6. HRV 완료 → Preprocessing 'DONE' (SDS-3.3.4)
         update_preprocessing(db, batch_id, status="DONE")
 
-        # 7. Redis_features push (max-count 관리 / overflow→DONE 은 별도 영역)
-        push_feature(session_id, pickle.dumps({
+        # 7. Redis_features push
+        feature_len = push_feature(session_id, pickle.dumps({
             "batch_id": batch_id,
             "features": result.hrv,
             "n_peaks": result.n_cleaned,
@@ -156,6 +156,7 @@ def analyze_segment(session_id: str):
     # 9. 처리한 N개만 제거 (텀블링 — 그 사이 쌓인 segment 는 유지)
     trim_window(session_id, max_count)
 
-    # 10. finalize_analysis 트리거
-    celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
-    log.info("finalize_triggered", session_id=session_id)
+    # 10. finalize_analysis 트리거 (redis_features가 max_count 이상일 때만)
+    if feature_len >= config.redis_features_max_count:
+        celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
+        log.info("finalize_triggered", session_id=session_id)
