@@ -63,26 +63,28 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     setState(() {
       isStarted = true;
       uploadProgress = 0.0;
+      myChartData.clear();
     });
 
     try {
       // (1) 세션 시작
-      final sessionRes = await dio.post(
-        '/api/v1/session/start',
-        data: {
-          'patient_id': 3,
-          'fs': 250,
-          'upload_type': 'stream',
-          'batch_duration': 300,
-        },
-      );
+      // final sessionRes = await dio.post(
+      //   '/api/v1/session/start',
+      //   data: {
+      //     'patient_id': 3,
+      //     'fs': 250,
+      //     'upload_type': 'stream',
+      //     'batch_duration': 300,
+      //   },
+      // );
 
-      final sessionId = sessionRes.data['session_id'];
+      // final sessionId = sessionRes.data['session_id'];
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
       const chunkSize = 250;
-      const totalChunks = 10; // 테스트용으로 10개로 고정하신 듯 하네요.
+      // const totalChunks = 10; // 테스트용으로 10개로 고정하신 듯 하네요.
+      final totalChunks = (lines.length / chunkSize).ceil(); // 전체 덩어리 수 계산
 
       // (2) 데이터 전송 루프
       for (int seq = 0; seq < totalChunks; seq++) {
@@ -96,31 +98,70 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         final endIdx = (startIdx + chunkSize).clamp(0, lines.length);
         if (startIdx >= lines.length) break;
 
-        final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
-        final bytes = utf8.encode(chunkCsv);
-        final hash = sha256.convert(bytes).toString();
+        final currentChunk = lines.sublist(startIdx, endIdx);
 
-        final formData = FormData.fromMap({
-          'session_id': sessionId,
-          'seq_no': seq,
-          'start_at': DateTime.now().toUtc().toIso8601String(),
-          'duration': 1,
-          'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
-          'hash': hash,
+        // (3) 그래프 실시간 업데이트 (데이터 시뮬레이션)
+        // 250개 데이터를 모두 그리면 너무 촘촘하므로,
+        // 여기서는 해당 청크의 평균값이나 대표값 몇 개를 추출하여 그래프에 넣습니다.
+        double sum = 0;
+        int count = 0;
+        for (var line in currentChunk) {
+          double? val = double.tryParse(line.trim());
+          if (val != null) {
+            sum += val;
+            count++;
+          }
+        }
+        double avgValue = count > 0 ? sum / count : 0.0;
+
+        setState(() {
+          // 그래프에 새로운 데이터 포인트 추가
+          myChartData.add(
+            HrvData(
+              interval: "${seq * 1}", // x축 라벨 (초 단위 등으로 활용)
+              values: [avgValue],
+            ),
+          );
+
+          // 그래프가 너무 길어지지 않게 최근 20개 정도만 유지 (슬라이딩 윈도우)
+          if (myChartData.length > 20) {
+            myChartData.removeAt(0);
+          }
         });
 
-        await dio.post('/api/v1/session/send', data: formData);
+        // final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
+        // final bytes = utf8.encode(chunkCsv);
+        // final hash = sha256.convert(bytes).toString();
+
+        // final formData = FormData.fromMap({
+        //   'session_id': sessionId,
+        //   'seq_no': seq,
+        //   'start_at': DateTime.now().toUtc().toIso8601String(),
+        //   'duration': 1,
+        //   'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
+        //   'hash': hash,
+        // });
+
+        // await dio.post('/api/v1/session/send', data: formData);
 
         // 그래프 데이터 변화를 시뮬레이션 하려면 여기에 myChartData 업데이트 로직을 넣을 수 있습니다.
-        await Future.delayed(const Duration(seconds: 1));
+
+        // await Future.delayed(const Duration(seconds: 1));
+
+        // 전송 속도 시뮬레이션 (0.5초 대기)
+        await Future.delayed(const Duration(milliseconds: 500));
       }
 
       // (3) 세션 종료
       if (isStarted) {
-        await dio.post(
-          '/api/v1/session/finish',
-          data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
-        );
+        setState(() {
+          uploadProgress = 1.0;
+        });
+        print("시뮬레이션 완료");
+        // await dio.post(
+        //   '/api/v1/session/finish',
+        //   data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
+        // );
       }
     } catch (e) {
       print('업로드 중 에러 발생: $e');
