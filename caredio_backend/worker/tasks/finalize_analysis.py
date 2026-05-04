@@ -1,6 +1,7 @@
 # worker/tasks/finalize_analysis.py
 
 import pickle
+from packages.db.crud.s3_migration import migrate_session_to_s3
 import structlog
 from datetime import datetime, timezone
 
@@ -78,6 +79,7 @@ def finalize_analysis(session_id: str):
         finally:
             db.close()
 
+
     # 7. score >= 임계값이면 alert 발송
     if score >= ALERT_THRESHOLD:
         db = SessionLocal()
@@ -91,3 +93,24 @@ def finalize_analysis(session_id: str):
                 log.warning("alert_skipped_no_doctor", session_id=session_id)
         finally:
             db.close()
+
+ #  NFS → S3 이관 ★ (추가된 부분)
+    db = SessionLocal()
+    try:
+        result = migrate_session_to_s3(db, int(session_id))
+        log.info(
+            "s3_migration_complete",
+            session_id=session_id,
+            success=result["success_count"],
+            failed=result["failed_count"],
+        )
+        if result["failed_count"] > 0:
+            log.error(
+                "s3_migration_partial_failure",
+                session_id=session_id,
+                failed_items=result["failed_items"],
+            )
+    except Exception as ex:
+        log.error("s3_migration_failed", session_id=session_id, error=str(ex))
+    finally:
+        db.close()

@@ -49,6 +49,18 @@ class Settings(BaseSettings):
     KEYCLOAK_ANDROID_CLIENT_ID: str = ""
     KEYCLOAK_BACKEND_CLIENT_ID: str = ""
 
+    # ── S3 설정 ──────────────────────────────────────────────
+    S3_ENDPOINT_URL: str = ""        # 비어있으면 AWS 정식 S3
+    S3_REGION: str = "ap-southeast-2"
+    AWS_DEFAULT_REGION: str = "ap-southeast-2"
+    
+    AWS_ACCESS_KEY_ID: str
+    AWS_SECRET_ACCESS_KEY: str
+    
+    S3_BUCKET_NAME: str
+    S3_PREFIX_RAW: str = "ecg/raw"
+    S3_PREFIX_PREPROCESSED: str = "ecg/preprocessed"
+    S3_PREFIX_MERGED: str = "ecg/merged"
 
     # DB_HOST와 DB_PORT를 조합하여 DATABASE_URL을 동적으로 생성
     # 개발/테스트 단계라면: sslmode=verify-ca 또는 sslmode=require를 먼저 시도 (정식 인증서 도입 전까지는요!)
