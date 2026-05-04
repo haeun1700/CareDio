@@ -18,5 +18,6 @@ celery_app = Celery(
 # 작업 요청 함수: tasks 파일 분리해서 설정하도록 추후 수정
 analyze_segment = celery_app.signature("worker.tasks.analyze_segment")
 finalize_analysis = celery_app.signature("worker.tasks.finalize_analysis")
+complete_session = celery_app.signature("worker.tasks.complete_session")
 
 

@@ -11,6 +11,7 @@ celery_app = Celery(
         "worker.tasks.check_new_signals",
         "worker.tasks.analyze_segment",
         "worker.tasks.finalize_analysis",
+        "worker.tasks.complete_session",
     ],
 )
 
