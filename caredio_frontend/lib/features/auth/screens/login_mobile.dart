@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,7 +8,7 @@ class LoginMobile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FF),
+      backgroundColor: AppColors.primaryBackgroundColor,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -25,7 +26,7 @@ class LoginMobile extends StatelessWidget {
             Text(
               'caredio',
               style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                color: const Color(0xFF632CE5),
+                color: AppColors.buttonBackgroundColor,
               ),
             ),
 
@@ -39,7 +40,7 @@ class LoginMobile extends StatelessWidget {
                   context.go('/patient-root-tab');
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF632CE5),
+                  backgroundColor: AppColors.buttonBackgroundColor,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),

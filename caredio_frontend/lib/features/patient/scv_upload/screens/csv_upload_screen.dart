@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'dart:io';
@@ -172,7 +173,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFF7F9FF),
+      color: AppColors.primaryBackgroundColor,
 
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -220,7 +221,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                               value: uploadProgress, // 진행률 연동
                               strokeWidth: 10.0,
                               backgroundColor: Colors.grey[200],
-                              color: const Color(0xFF632CE5),
+                              color: AppColors.buttonBackgroundColor,
                             ),
                           ),
                           Column(
@@ -228,7 +229,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                             children: [
                               const Icon(
                                 Icons.favorite,
-                                color: Color(0xFF632CE5),
+                                color: AppColors.buttonBackgroundColor,
                                 size: 28,
                               ),
                               const SizedBox(height: 4),
@@ -363,7 +364,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                           child: const Icon(
                             Icons.upload_file,
                             size: 28,
-                            color: Color(0xFF632CE5),
+                            color: AppColors.buttonBackgroundColor,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -404,7 +405,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                   icon: const Icon(Icons.play_arrow),
                   label: const Text("START", style: TextStyle(fontSize: 16)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF632CE5),
+                    backgroundColor: AppColors.buttonBackgroundColor,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
