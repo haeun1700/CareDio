@@ -87,7 +87,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
         window_max=config.redis_signals_max_count,
     )
 
-    if current_len >= config.redis_signals_max_count:
+    if current_len == config.redis_signals_max_count:
         # window 완성 시점에 Batch/Preprocessing 생성 + 전체 signal QUEUED bulk update
         window_signal_ids = [
             pickle.loads(raw)["signal_id"]
