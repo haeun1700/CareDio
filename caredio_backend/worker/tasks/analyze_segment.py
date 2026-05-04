@@ -160,3 +160,9 @@ def analyze_segment(session_id: str):
     if feature_len >= config.redis_features_max_count:
         celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
         log.info("finalize_triggered", session_id=session_id)
+
+    # 11. trim 후에도 window에 충분한 segment가 쌓여있으면 즉시 재트리거
+    remaining = get_window(session_id)
+    if len(remaining) >= max_count:
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
+        log.info("analyze_retriggered", session_id=session_id, remaining=len(remaining))
