@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -7,8 +6,6 @@ from pydantic import BaseModel, Field
 class StartRecordRequest(BaseModel):
     patient_id: int = Field(..., gt=0, description="환자 ID (TODO : 추후 키클록 연동)")
     fs: int = Field(..., gt=0, description="샘플링 주파수 (Hz)")
-    upload_type: Literal["stream", "chunk"] = Field(default="stream", description="stream | chunk")
-    batch_duration: int = Field(default=300, gt=0, description="배치 길이(초). 기본 5분")
 
 
 class StartRecordResponse(BaseModel):

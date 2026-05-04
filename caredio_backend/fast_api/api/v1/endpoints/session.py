@@ -52,15 +52,15 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 
     session = None
     try:
-        # 1. 세션 생성
-        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type=body.upload_type)
+        # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
+        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="stream")
 
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
 
         # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
-        batch = create_batch(db, session_id=session.id, batch_duration=body.batch_duration)
+        batch = create_batch(db, session_id=session.id, batch_duration=300)
         create_preprocessing(db, batch_id=batch.id)
 
         log.info("session_started", session_id=session.id, patient_id=body.patient_id)
