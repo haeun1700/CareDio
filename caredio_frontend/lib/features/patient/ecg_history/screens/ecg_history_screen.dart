@@ -7,7 +7,7 @@ class EcgHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.buttonBackgroundColor,
+      color: AppColors.primaryBackgroundColor,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
