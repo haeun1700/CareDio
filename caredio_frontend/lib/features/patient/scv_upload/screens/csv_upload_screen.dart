@@ -1,9 +1,7 @@
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:flutter/material.dart';
-import 'dart:ui';
 import 'package:dio/dio.dart';
-import 'package:path/path.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -19,6 +17,9 @@ class CsvUploadScreen extends StatefulWidget {
 
 class _CsvUploadScreenState extends State<CsvUploadScreen> {
   bool isStarted = false;
+  String? selectedFileName; // 선택된 파일명을 저장할 변수
+  double uploadProgress = 0.0; // 진행률 상태 (0.0 ~ 1.0)
+  bool _isPickingFile = false;
 
   List<HrvData> myChartData = [
     HrvData(interval: "0~5", values: [50.0]),
@@ -29,227 +30,334 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     HrvData(interval: "25~30", values: [58.0]),
   ];
 
+  // 기존 파일 업로드 로직을 별도 함수로 분리 (가독성)
+  Future<void> _handleFileUpload() async {
+    if (_isPickingFile) return;
+
+    setState(() {
+      _isPickingFile = true;
+    });
+
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'txt'],
+      );
+
+      if (result == null) return;
+
+      setState(() {
+        selectedFileName = result.files.single.name;
+      });
+
+      final sessionRes = await dio.post(
+        '/api/v1/session/start',
+        data: {
+          'patient_id': 3,
+          'fs': 250,
+          'upload_type': 'stream',
+          'batch_duration': 300,
+        },
+      );
+
+      final filePath = result.files.single.path;
+      if (filePath == null) return;
+
+      final lines = await File(filePath).readAsLines();
+      const chunkSize = 250;
+      const totalChunks = 10;
+      final sessionId = sessionRes.data['session_id'];
+
+      for (int seq = 0; seq < totalChunks; seq++) {
+        // 진행률 업데이트 (UI 반영용)
+        setState(() {
+          uploadProgress = (seq + 1) / totalChunks;
+        });
+
+        final startIdx = seq * chunkSize;
+        final endIdx = (startIdx + chunkSize).clamp(0, lines.length);
+        final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
+        final bytes = utf8.encode(chunkCsv);
+        final hash = sha256.convert(bytes).toString();
+
+        final formData = FormData.fromMap({
+          'session_id': sessionId,
+          'seq_no': seq,
+          'start_at': DateTime.now().toUtc().toIso8601String(),
+          'duration': 1,
+          'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
+          'hash': hash,
+        });
+
+        await dio.post('/api/v1/session/send', data: formData);
+        await Future.delayed(const Duration(seconds: 1));
+      }
+
+      await dio.post(
+        '/api/v1/session/finish',
+        data: {'session_id': sessionId, 'final_seq_no': 9},
+      );
+    } catch (e) {
+      print('업로드 중 에러 발생: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPickingFile = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+    return Container(
+      color: const Color(0xFFF7F9FF),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0),
         child: SingleChildScrollView(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+              const SizedBox(height: 20),
+              if (!isStarted) ...[
+                const Text(
+                  "CSV 전송",
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                 ),
-                onPressed: () async {
-                  // TODO: Handle CSV upload logic here
+                const SizedBox(height: 10),
+                Text(
+                  "ECG 데이터를 분석하기 위해 CSV 파일을 선택하여 업로드하세요.",
+                  style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                ),
+                const SizedBox(height: 40),
+              ],
 
-                  final result = await FilePicker.pickFiles(
-                    type: FileType.custom,
-                    allowedExtensions: ['csv', 'txt'],
-                  );
-                  if (result == null) {
-                    // 사용자가 파일 선택 취소
-                    print('파일 선택 취소됨');
-                    return;
-                  }
-
-                  // 1. 세션 시작
-
-                  print('세션 시작');
-                  final sessionRes = await dio.post(
-                    '/api/v1/session/start',
-                    data: {
-                      'patient_id': 3,
-                      'fs': 250,
-                      'upload_type': 'stream',
-                      'batch_duration': 300,
-                    },
-                  );
-
-                  print('세션 시작 응답: ${sessionRes.data}');
-
-                  final filePath = result.files.single.path;
-
-                  if (filePath == null) {
-                    print('경로 없음 (웹/특정 환경)');
-                    return;
-                  }
-
-                  // 2. 1초마다 10번 신호 전송
-                  final lines = await File(filePath).readAsLines();
-                  const chunkSize = 250; // fs=250이면 1초치 데이터
-                  const totalChunks =
-                      10; // 테스트용, 나중엔 (dataLines.length / chunkSize).ceil()
-                  final sessionId = sessionRes.data['session_id'];
-                  final start = DateTime.now();
-
-                  for (int seq = 0; seq < totalChunks; seq++) {
-                    final startIdx = seq * chunkSize;
-                    final endIdx = (startIdx + chunkSize).clamp(
-                      0,
-                      lines.length,
-                    );
-
-                    final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
-                    final bytes = utf8.encode(chunkCsv);
-                    final hash = sha256.convert(bytes).toString();
-
-                    final formData = FormData.fromMap({
-                      'session_id': sessionId,
-                      'seq_no': seq,
-                      'start_at': DateTime.now().toUtc().toIso8601String(),
-                      'duration': 1,
-                      'file': MultipartFile.fromBytes(
-                        bytes,
-                        filename: 'chunk_$seq.csv',
-                      ),
-                      'hash': hash,
-                    });
-
-                    try {
-                      final res = await dio.post(
-                        '/api/v1/session/send',
-                        data: formData,
-                      );
-                      print('seq $seq 성공 (${bytes.length} bytes): ${res.data}');
-                      print(DateTime.now().difference(start));
-                    } on DioError catch (e) {
-                      print(
-                        'seq $seq 실패: ${e.response?.statusCode} / ${e.response?.data}',
-                      );
-                      break;
-                    }
-                    await Future.delayed(const Duration(seconds: 1));
-                  }
-
-                  final endRes = await dio.post(
-                    '/api/v1/session/finish',
-                    data: {
-                      'session_id': sessionRes.data['session_id'],
-                      'final_seq_no': 9,
-                    },
-                  );
-                  print('전송 완료 응답: ${endRes.data}');
-                },
-                icon: const Icon(Icons.upload_file),
-                label: const Text("Choose File"),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                "ECG-2026-04-29.csv",
-                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-              ),
-              const SizedBox(height: 20),
-              if (isStarted)
-                Column(
-                  children: [
-                    Stack(
-                      alignment: Alignment.center, // 자식 위젯들을 가운데로 정렬
+              if (isStarted) ...[
+                const SizedBox(height: 20), // 상단 여백
+                Center(
+                  child: Container(
+                    width: double.infinity, // 파일 선택창과 동일한 너비
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                    ),
+                    child: Column(
                       children: [
-                        SizedBox(
-                          width: 100,
-                          height: 100,
-                          child: CircularProgressIndicator(
-                            value: 0.7, // 0.0 ~ 1.0 사이의 값 (70%)
-                            strokeWidth: 8.0, // 선 두께
-                            backgroundColor: Colors.grey[200],
-                            color: Colors.blue,
-                          ),
+                        Text("Data_Log_20231024.csv"),
+                        const SizedBox(height: 20),
+                        Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox(
+                              width: 140,
+                              height: 140,
+                              child: CircularProgressIndicator(
+                                value: 0.7,
+                                strokeWidth: 10.0,
+                                backgroundColor: Colors.grey[200],
+                                color: const Color(0xFF632CE5),
+                              ),
+                            ),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // 보라색 하트 아이콘
+                                const Icon(
+                                  Icons.favorite,
+                                  color: Color(0xFF632CE5),
+                                  size: 28,
+                                ),
+                                const SizedBox(height: 4),
+                                // 진행률 텍스트
+                                const Text(
+                                  '70%',
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w400,
+                                    color: Color(0xFF111827),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 20),
                         const Text(
-                          '70%',
+                          "파일 서버 전송 중...",
                           style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: Color(0xFF6B7280),
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    Graph(
-                      data: myChartData,
-                      label: 'ecg 데이터 분석',
-                      valueSelector: (HrvData d) => d.values,
-                    ),
-                    OutlinedButton(
-                      onPressed: () {
-                        _showUploadStopDialog(context);
-                      },
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "실시간 ECG 데이터", // 문구 수정
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF111827),
                         ),
-                        foregroundColor: Colors.red,
                       ),
-                      child: const Text("stop"),
-                    ),
-                  ],
-                )
-              else
-                OutlinedButton(
-                  onPressed: () {
-                    setState(() {
-                      isStarted = true;
-                    });
-                  },
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                      const SizedBox(height: 16),
+                      Graph(
+                        data: myChartData,
+                        label: '', // 내부 라벨도 통일감 있게 수정 가능
+                        valueSelector: (HrvData d) => d.values,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (BuildContext context) {
+                          return AlertDialog(
+                            title: const Text("중단 확인"),
+                            content: const Text(
+                              "아직 전송 중인 데이터가 있습니다.\n전송되지 않은 일부 데이터 손실될 수 있습니다.\n지금 중단하시겠습니까?",
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.pop(context), // 취소: 알림창만 닫기
+                                child: const Text(
+                                  "취소",
+                                  style: TextStyle(color: Color(0xFF2563EB)),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    isStarted = false;
+                                    uploadProgress = 0.0;
+                                  });
+                                  Navigator.pop(context);
+                                },
+                                child: const Text(
+                                  "중단하기",
+                                  style: TextStyle(color: Color(0xFFEF4444)),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      );
+                    },
+                    icon: const Icon(Icons.stop),
+                    label: const Text("STOP", style: TextStyle(fontSize: 16)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
-                  child: const Text("start"),
                 ),
+              ] else ...[
+                AspectRatio(
+                  aspectRatio: 1 / 1,
+                  child: InkWell(
+                    onTap: _handleFileUpload,
+                    child: Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE5E7EB)),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFE8DEFF),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.upload_file,
+                              size: 28,
+                              color: Color(0xFF632CE5),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            "CSV 파일 선택",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            selectedFileName ?? "선택된 파일 없음",
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      if (selectedFileName == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("먼저 파일을 선택해주세요.")),
+                        );
+                        return;
+                      }
+                      setState(() => isStarted = true);
+                      // 실제 업로드 로직 호출 필요 시 여기에 추가 가능
+                    },
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text("START", style: TextStyle(fontSize: 16)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF632CE5),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: 0,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 40),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  void _showUploadStopDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (BuildContext context) {
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-          child: AlertDialog(
-            contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-            title: const Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
-                SizedBox(width: 10),
-                Text('전송 중단'),
-              ],
-            ),
-            content: const Text('데이터 전송을 중단하시겠습니까?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(), // 창 닫기
-                child: const Text('취소', style: TextStyle(color: Colors.grey)),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  // TODO: 데이터 분석 중단 로직
-                  Navigator.of(context).pop();
-                  setState(() {
-                    isStarted = false;
-                  });
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('확인'),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

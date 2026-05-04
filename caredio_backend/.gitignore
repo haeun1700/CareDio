@@ -54,3 +54,7 @@ Thumbs.db
 
 # Alembic
 alembic/versions/*.pyc
+
+# Keycloak local realm exports may contain client secrets or user credentials.
+infra/keycloak/realm-export/*.json
+!infra/keycloak/realm-export/*.example.json

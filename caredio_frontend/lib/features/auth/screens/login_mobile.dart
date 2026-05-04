@@ -7,19 +7,28 @@ class LoginMobile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF7F9FF),
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/images/logo.png', width: 150),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Image.asset('assets/images/MobileLogo.png', width: 100),
+            ),
+
             const SizedBox(height: 16),
+
             Text(
               'caredio',
               style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                color: const Color(0xFFDC5D5D),
+                color: const Color(0xFF632CE5),
               ),
             ),
+
             const SizedBox(height: 32),
 
             SizedBox(
@@ -27,13 +36,15 @@ class LoginMobile extends StatelessWidget {
               height: 48,
               child: ElevatedButton(
                 onPressed: () {
-                  // TODO: 로그인 로직 (Keycloak 연결)
                   context.go('/patient-root-tab');
                 },
                 style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF632CE5),
+                  foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
+                  elevation: 0,
                 ),
                 child: const Text(
                   '로그인',
