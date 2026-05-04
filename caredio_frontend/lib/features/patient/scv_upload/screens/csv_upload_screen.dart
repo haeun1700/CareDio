@@ -1,7 +1,6 @@
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:flutter/material.dart';
-import 'dart:ui';
 import 'package:dio/dio.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -20,6 +19,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   bool isStarted = false;
   String? selectedFileName; // 선택된 파일명을 저장할 변수
   double uploadProgress = 0.0; // 진행률 상태 (0.0 ~ 1.0)
+  bool _isPickingFile = false;
 
   List<HrvData> myChartData = [
     HrvData(interval: "0~5", values: [50.0]),
@@ -32,18 +32,24 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
 
   // 기존 파일 업로드 로직을 별도 함수로 분리 (가독성)
   Future<void> _handleFileUpload() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv', 'txt'],
-    );
-
-    if (result == null) return;
+    if (_isPickingFile) return;
 
     setState(() {
-      selectedFileName = result.files.single.name;
+      _isPickingFile = true;
     });
 
     try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'txt'],
+      );
+
+      if (result == null) return;
+
+      setState(() {
+        selectedFileName = result.files.single.name;
+      });
+
       final sessionRes = await dio.post(
         '/api/v1/session/start',
         data: {
@@ -93,6 +99,12 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       );
     } catch (e) {
       print('업로드 중 에러 발생: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPickingFile = false;
+        });
+      }
     }
   }
 
