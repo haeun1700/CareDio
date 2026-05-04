@@ -195,7 +195,7 @@ async def send_record(
             "data": arr.tobytes(),
             "start_at": start_at.isoformat(),
         })
-        get_redis().rpush(f"ecg:buffer:{session_id}", entry)
+        get_redis().rpush(f"buffers:{session_id}", entry)
 
         log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
 
