@@ -137,3 +137,23 @@ python scripts/seed_auth_profiles.py
 - 운영 환경에서는 회원가입 또는 관리자 등록 로직에서 해당 매핑이 생성되어야 한다
 
 
+
+### 왜 DB Profile Seed가 필요한가
+
+Keycloak은 로그인, 토큰 발급, Role 관리를 담당한다.
+하지만 서비스 내부의 의사/환자 정보는 PostgreSQL의 `doctor` / `patient` 테이블에서 관리한다.
+
+따라서 `/api/v1/auth/login`은 Keycloak access token의 `sub` 값을 읽고,
+이 값을 `doctor.keycloak_id` 또는 `patient.keycloak_id`와 매칭해 서비스 profile을 조회한다.
+
+즉 Keycloak 로그인 자체가 성공해도 DB profile row가 없으면 서비스 로그인은 실패한다.
+
+개발/테스트 환경에서는 `seed_auth_profiles.py`를 실행해
+Keycloak 테스트 계정과 DB profile을 미리 연결한다.
+
+이 스크립트는 Keycloak user를 생성하지 않는다.
+이미 존재하는 Keycloak user의 `sub` 값을 DB profile의 `keycloak_id`로 저장할 뿐이다.
+
+프론트엔드 개발자는 이 스크립트를 직접 실행할 필요는 없다.
+서버/로컬 테스트 환경을 준비하는 백엔드 또는 인프라 담당자가 실행한다.
+
