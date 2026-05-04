@@ -114,3 +114,26 @@ Realm 설정을 import하거나 새 환경에서 다시 구성한 뒤 아래 항
 - doctor token으로 `/api/v1/auth/patient-only` 403
 
 위 체크가 통과하면 audience mapper, Realm role mapping, FastAPI role dependency가 기본적으로 맞물려 동작한다고 볼 수 있습니다.
+
+## Auth DB Profile Seed
+
+Keycloak 로그인 이후 `/api/v1/auth/login`은 Keycloak user의 `sub` 값을 기준으로  
+`doctor` 또는 `patient` DB profile을 조회한다.
+
+개발/테스트 환경에서는 아래 스크립트로 테스트 계정 profile을 생성할 수 있다.
+
+실행 방법:
+
+export AUTH_SEED_DOCTOR_KEYCLOAK_ID=2d356182-08d2-4dbc-84ef-e142d5be93e6
+export AUTH_SEED_PATIENT_KEYCLOAK_ID=0bc374f8-4e2c-40a6-b721-41fa7a49264b
+
+python scripts/seed_auth_profiles.py
+
+주의사항:
+
+- 위 UUID는 서버 Keycloak의 doctor_test / patient_test 계정의 sub 값이다
+- 로컬 Keycloak을 사용하는 경우 각 사용자 sub 값으로 교체해야 한다
+- 스크립트는 재실행해도 중복 생성되지 않는다 (idempotent)
+- 운영 환경에서는 회원가입 또는 관리자 등록 로직에서 해당 매핑이 생성되어야 한다
+
+
