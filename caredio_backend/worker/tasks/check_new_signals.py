@@ -12,7 +12,7 @@ import time
 import pickle
 import structlog
 from worker.celery_app import celery_app
-from worker.task_common import get_config, redis_buffer
+from worker.task_common import get_config, redis_buffer, SEGMENT_SECONDS
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
 from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
@@ -95,7 +95,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
         ]
         db = SessionLocal()
         try:
-            batch = create_batch(db, int(session_id), config.window_duration)
+            batch = create_batch(db, int(session_id), config.redis_signals_max_count * SEGMENT_SECONDS)
             create_preprocessing(db, batch.id)  # status=WAITING
             bulk_update_signal_status(db, window_signal_ids, "QUEUED")
         finally:
