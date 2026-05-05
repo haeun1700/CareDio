@@ -71,15 +71,20 @@ def finalize_analysis(session_id: str):
 
     # 5. 프론트에 실시간 push (과거 조회 API와 동일한 구조)
     latest_features = feature_items[-1]["features"]
+  
     get_redis().publish(
         f"session:{session_id}",
         json.dumps({
-            "measured_at": measured_at.isoformat(),
-            "predict": {
-                "score": score,
-                "status": predict_result.status,
-            },
-            "features": latest_features,
+            "status": "success",
+            "event_type": "ANALYSIS_UPDATE",  
+            "data": {
+                "measured_at": measured_at.isoformat(),
+                "predict": {
+                    "score": score,
+                    "status": predict_result.status,
+                },
+                "features": latest_features,
+            }
         }),
     )
 
