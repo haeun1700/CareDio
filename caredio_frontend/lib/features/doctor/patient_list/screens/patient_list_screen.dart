@@ -25,7 +25,7 @@ class _PatientListScreenState extends State<PatientListScreen> {
     );
 
     final normalPatients = List.generate(
-      20,
+      200,
       (i) => {'id': 'n$i', 'name': '환자${i + 1}'},
     );
 
@@ -43,110 +43,127 @@ class _PatientListScreenState extends State<PatientListScreen> {
     return DesktopLayout(
       child: Container(
         color: const Color(0xFFF9F9F9),
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxWidth),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 20,
-                    ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              physics:
+                  const AlwaysScrollableScrollPhysics(), // 내용이 적어도 스크롤 가능하게(선택)
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  // 최소 높이를 화면 전체 높이로 설정하여 배경색을 끝까지 채웁니다.
+                  minHeight: constraints.maxHeight,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Patient Overview',
-                          style: TextStyle(
-                            fontSize: 40,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Priority status monitoring',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  if (hasCritical) ...[
-                    Row(
                       children: [
-                        Icon(Icons.priority_high, color: Colors.red),
-                        SizedBox(width: 6),
-                        Text(
-                          'Important Patients',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.red,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 20,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: const [
+                              Text(
+                                'Patient Overview',
+                                style: TextStyle(
+                                  fontSize: 40,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'Priority status monitoring',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
 
-                    const SizedBox(height: 12),
-                    _PatientGrid(patients: filteredCritical, isCritical: true),
-                    const SizedBox(height: 32),
-                  ],
-
-                  if (hasNormal) ...[
-                    const SizedBox(height: 20),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
+                        if (hasCritical) ...[
+                          Row(
                             children: [
-                              Icon(Icons.groups),
+                              Icon(Icons.priority_high, color: Colors.red),
                               SizedBox(width: 6),
                               Text(
-                                'All Patients',
+                                'Important Patients',
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
+                                  color: Colors.red,
                                 ),
                               ),
                             ],
                           ),
 
-                          SizedBox(
-                            width: 250,
-                            height: 40,
-                            child: TextField(
-                              decoration: InputDecoration(
-                                hintText: 'Search patients...',
-                                prefixIcon: const Icon(Icons.search),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 0,
+                          const SizedBox(height: 12),
+                          _PatientGrid(
+                            patients: filteredCritical,
+                            isCritical: true,
+                          ),
+                          const SizedBox(height: 32),
+                        ],
+
+                        if (hasNormal) ...[
+                          const SizedBox(height: 20),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.groups),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'All Patients',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
+
+                                SizedBox(
+                                  width: 250,
+                                  height: 40,
+                                  child: TextField(
+                                    decoration: InputDecoration(
+                                      hintText: 'Search patients...',
+                                      prefixIcon: const Icon(Icons.search),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            vertical: 0,
+                                          ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
+
+                          const SizedBox(height: 20),
+
+                          const Divider(),
+
+                          const SizedBox(height: 10),
+
+                          _PatientGrid(patients: filteredNormal),
+                          const SizedBox(height: 50),
                         ],
-                      ),
+                      ],
                     ),
-
-                    const SizedBox(height: 20),
-
-                    const Divider(),
-
-                    const SizedBox(height: 10),
-
-                    _PatientGrid(patients: filteredNormal),
-                  ],
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

@@ -52,7 +52,7 @@ class PredictResult(Base):
     processing_duration = Column(Float, nullable=True)
     status = Column(String(50), nullable=True)
     measured_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class PredictFeature(Base):

@@ -151,6 +151,7 @@ def create_predict_result(
         processing_duration=processing_duration,
         measured_at=measured_at,
         status=status,
+        created_at=datetime.now(timezone.utc),
     )
     return _commit(db, obj)
 
@@ -245,5 +246,6 @@ def create_signal(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
+        status="BUFFERED",
     )
     return _commit(db, obj)

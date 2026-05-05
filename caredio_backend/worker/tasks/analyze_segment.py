@@ -23,7 +23,7 @@ import structlog
 
 from packages.core.config import settings
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal
+from packages.db.models.recording import RecordSession, Signal
 from packages.db.crud.caredio import (
     bulk_update_signal_status,
     get_or_create_preprocessing,
@@ -89,16 +89,48 @@ def analyze_segment(session_id: str):
             return
         batch_id = first_signal.batch_id
 
-        # 3. NK2 전처리 (기본 method = "neurokit")
         import neurokit2 as nk
 
+        # 3. fs ≠ TARGET_FS 인 경우 리샘플링 (병합 후, 전처리 전)
+        # signal이 존재하면 session은 FK 무결성상 반드시 존재해야 함.
+        # 누락 = DB 손상 → silent fallback 시 잘못된 fs로 분석되어 결과 신뢰 불가
+        record_session = db.query(RecordSession).filter(RecordSession.id == int(session_id)).first()
+        if not record_session:
+            log.error(
+                "analyze_session_missing",
+                session_id=session_id,
+                signal_id=signal_ids[0],
+                batch_id=batch_id,
+            )
+            return
+
+        source_fs = record_session.fs
+        if source_fs != settings.TARGET_FS:
+            merged = np.asarray(
+                nk.signal_resample(
+                    merged,
+                    sampling_rate=source_fs,
+                    desired_sampling_rate=settings.TARGET_FS,
+                    method="interpolation",
+                ),
+                dtype=np.float64,
+            )
+            log.info(
+                "analyze_resampled",
+                session_id=session_id,
+                source_fs=source_fs,
+                target_fs=settings.TARGET_FS,
+                resampled_samples=int(merged.size),
+            )
+
+        # 4. NK2 전처리 (기본 method = "neurokit")
         t0 = time.perf_counter()
         cleaned = np.asarray(
             nk.ecg_clean(merged, sampling_rate=settings.TARGET_FS, method="neurokit"),
             dtype=np.float64,
         )
 
-        # 4. 해시 + NFS 저장 + Preprocessing 'QUEUED' (SDS-3.3.3)
+        # 4. 해시 + NFS 저장 + Preprocessing 'WAITING' (SDS-3.3.3)
         cleaned_bytes = cleaned.tobytes()
         file_hash = hashlib.sha256(cleaned_bytes).hexdigest()
         file_path = _save_cleaned_to_nfs(session_id, batch_id, cleaned)
@@ -110,7 +142,7 @@ def analyze_segment(session_id: str):
             hash=file_hash,
             processing_duration=round(time.perf_counter() - t0, 3),
             measured_at=datetime.now(timezone.utc),
-            status="QUEUED",
+            status="WAITING",
         )
         log.info(
             "analyze_preprocessed",
@@ -160,3 +192,9 @@ def analyze_segment(session_id: str):
     if feature_len >= config.redis_features_max_count:
         celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
         log.info("finalize_triggered", session_id=session_id)
+
+    # 11. trim 후에도 window에 충분한 segment가 쌓여있으면 즉시 재트리거
+    remaining = get_window(session_id)
+    if len(remaining) >= max_count:
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
+        log.info("analyze_retriggered", session_id=session_id, remaining=len(remaining))
