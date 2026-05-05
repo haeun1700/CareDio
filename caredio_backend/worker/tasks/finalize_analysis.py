@@ -1,5 +1,6 @@
 # worker/tasks/finalize_analysis.py
 
+import json
 import pickle
 from packages.db.crud.s3_migration import migrate_session_to_s3
 import structlog
@@ -16,6 +17,7 @@ from packages.db.crud.caredio import (
     get_patient_by_session,
     create_alert,
 )
+from packages.core.redis_client import get_redis
 
 log = structlog.get_logger("worker.tasks.finalize_analysis")
 
@@ -67,10 +69,24 @@ def finalize_analysis(session_id: str):
     finally:
         db.close()
 
-    # 5. 슬라이딩: 가장 오래된 feature 1개 pop
+    # 5. 프론트에 실시간 push (과거 조회 API와 동일한 구조)
+    latest_features = feature_items[-1]["features"]
+    get_redis().publish(
+        f"session:{session_id}",
+        json.dumps({
+            "measured_at": measured_at.isoformat(),
+            "predict": {
+                "score": score,
+                "status": predict_result.status,
+            },
+            "features": latest_features,
+        }),
+    )
+
+    # 6. 슬라이딩: 가장 오래된 feature 1개 pop
     oldest_raw = pop_feature(session_id)
 
-    # 6. pop된 feature 1개 DONE
+    # 7. pop된 feature 1개 DONE
     if oldest_raw:
         oldest = pickle.loads(oldest_raw)
         db = SessionLocal()
@@ -80,7 +96,7 @@ def finalize_analysis(session_id: str):
             db.close()
 
 
-    # 7. score >= 임계값이면 alert 발송
+    # 8. score >= 임계값이면 alert 발송
     if score >= ALERT_THRESHOLD:
         db = SessionLocal()
         try:
