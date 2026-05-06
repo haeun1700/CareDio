@@ -9,4 +9,9 @@ class AuthToken {
     accessToken = access;
     refreshToken = refresh;
   }
+
+  void clear() {
+    accessToken = null;
+    refreshToken = null;
+  }
 }
