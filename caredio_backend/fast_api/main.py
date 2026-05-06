@@ -98,6 +98,25 @@ async def access_logger(request: Request, call_next):
         structlog.contextvars.clear_contextvars()
 
 
+# X-Frame-Options, CSP, X-Content-Type-Options, Referrer-Policy, Permissions-Policy,
+# HSTS는 운영 Nginx에서 처리 — FastAPI 레벨에서 중복 설정하지 않음.
+# API 응답의 캐시 방지는 Nginx 설정에 없으므로 백엔드에서 책임진다.
+_API_CACHE_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        for header, value in _API_CACHE_HEADERS.items():
+            response.headers[header] = value
+    return response
+
+
 app.include_router(router_v1, prefix="/api/v1")     # preictal
 
 
