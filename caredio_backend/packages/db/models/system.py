@@ -28,7 +28,6 @@ class Config(Base):
     model_id = Column(Integer, ForeignKey("model.id"), nullable=False)
     redis_signals_max_count = Column(Integer, nullable=True)
     redis_features_max_count = Column(Integer, nullable=True)
-    window_duration = Column(Integer, nullable=True)
     soft_time_limit_sec = Column(Integer, nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
