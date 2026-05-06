@@ -80,3 +80,33 @@ def list_patients_assigned_to_doctor(
         .limit(limit)
         .all()
     )
+
+
+def count_unassigned_patients(db: Session) -> int:
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.doctor_id.is_(None),
+            Patient.deleted_at.is_(None),
+        )
+        .count()
+    )
+
+
+def list_unassigned_patients(
+    db: Session,
+    *,
+    offset: int,
+    limit: int,
+) -> list[Patient]:
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.doctor_id.is_(None),
+            Patient.deleted_at.is_(None),
+        )
+        .order_by(Patient.id.asc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
