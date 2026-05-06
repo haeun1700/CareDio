@@ -17,7 +17,8 @@ from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segmen
 from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
-from packages.db.crud.caredio import create_batch, create_preprocessing, update_signal_status, bulk_update_signal_status
+from packages.db.models.recording import Batch
+from packages.db.crud.caredio import create_batch, create_preprocessing, create_lost_signal, update_signal_status, bulk_update_signal_status
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
@@ -46,8 +47,8 @@ def _set_last_seq(session_id: str, seq_no: int) -> None:
 
 # ── 유실 처리 ─────────────────────────────────────────────────────
 
-def _handle_lost(session_id: str, missing_seq_no: int) -> None:
-    """순서 유실: Redis signals/features 비우고 DB 상태 DROPPED."""
+def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None = None) -> None:
+    """순서 유실: window/features 초기화, LOST placeholder 생성, pending segment 복원."""
     window_signal_ids = [
         pickle.loads(raw)["signal_id"]
         for raw in get_window(session_id)
@@ -59,10 +60,24 @@ def _handle_lost(session_id: str, missing_seq_no: int) -> None:
 
     db = SessionLocal()
     try:
-        update_signal_status(db, missing_seq_no, "LOST")
+        batch = (
+            db.query(Batch)
+            .filter(Batch.session_id == int(session_id))
+            .order_by(Batch.id.desc())
+            .first()
+        )
+        if batch:
+            create_lost_signal(db, batch.id, missing_seq_no)
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
+
+    # last_seq 갱신 → 늦게 도착한 missing_seq_no 재수신 방지
+    _set_last_seq(session_id, missing_seq_no)
+
+    # out-of-order로 보류된 segment를 buffer 앞에 복원 → 3번부터 이어서 처리
+    if pending_raw:
+        push_segment_front(session_id, pending_raw)
 
     log.warning(
         "signal_lost",
@@ -133,7 +148,7 @@ def _process_session(session_id: str, config) -> None:
                 push_segment_front(session_id, segment_raw)
 
         if time.time() - wait_since > GAP_TIMEOUT_SEC:
-            _handle_lost(session_id, expected_seq)
+            _handle_lost(session_id, expected_seq, gap_info.get("pending_raw"))
         else:
             log.info(
                 "gap_waiting",
