@@ -2,27 +2,33 @@
 
 import asyncio
 import json
+import uuid
+from datetime import datetime, timezone
+
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import get_current_user, require_role
+from packages.core.audit_log import insert_audit_log
 from packages.core.auth_user import AuthUser
-from packages.core.log_helper import access_log
+from packages.core.log_helper import access_log, get_today_log_filename
 from packages.core.redis_client import get_redis
 from packages.db.session import get_db
 from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
 from packages.db.models.analysis import Feature, PredictResult
 from packages.db.models.user import Doctor, Patient
 
+log = structlog.get_logger("result")
 router = APIRouter()
 
 
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
 @access_log(
-    action_success="result_list_success",
-    action_failure="result_list_failed",
-    task_name="result_list",
+    action_success="RESULT_LIST_SUCCESS",
+    action_failure="RESULT_LIST_FAILED",
+    task_name="RESULT_LIST",
 )
 def get_result_list(
     patient_id: int,
@@ -41,6 +47,7 @@ def get_result_list(
     ).first()
 
     if not doctor:
+        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub)
         raise HTTPException(status_code=404, detail="Doctor not found")
 
     patient = db.query(Patient).filter(
@@ -49,6 +56,7 @@ def get_result_list(
     ).first()
 
     if not patient:
+        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
         raise HTTPException(
             status_code=403,
             detail="해당 환자에 대한 접근 권한이 없습니다"
@@ -83,9 +91,9 @@ def get_result_list(
 # ── 상세 결과 조회 ─────────────────────────────────────────────────
 @router.get("/{session_id}")
 @access_log(
-    action_success="result_detail_success",
-    action_failure="result_detail_failed",
-    task_name="result_detail",
+    action_success="RESULT_DETAIL_SUCCESS",
+    action_failure="RESULT_DETAIL_FAILED",
+    task_name="RESULT_DETAIL",
 )
 def get_result_detail(
     session_id: int,
@@ -106,6 +114,7 @@ def get_result_detail(
     ).first()
 
     if not session:
+        log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
         raise HTTPException(status_code=404, detail="Recording not found")
 
     # 의료진 권한 확인
@@ -114,6 +123,7 @@ def get_result_detail(
     ).first()
 
     if not doctor:
+        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub, session_id=session_id)
         raise HTTPException(status_code=404, detail="Doctor not found")
 
     patient = db.query(Patient).filter(
@@ -122,6 +132,7 @@ def get_result_detail(
     ).first()
 
     if not patient:
+        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", session_id=session_id, doctor_id=doctor.id)
         raise HTTPException(
             status_code=403,
             detail="해당 Recording에 대한 접근 권한이 없습니다"
@@ -129,6 +140,7 @@ def get_result_detail(
 
     # RECORDING 중인 세션은 조회 불가
     if session.status == "RECORDING":
+        log.warning("validation_failed", reason="SESSION_STILL_RECORDING", status=session.status, session_id=session_id)
         raise HTTPException(
             status_code=409,
             detail="Recording이 아직 진행 중입니다"
@@ -205,11 +217,31 @@ async def realtime_session(
 ):
     """
     실시간 분석 결과 스트리밍
-    
+
     Celery가 분석 완료 시 Redis PUBLISH
     WebSocket이 SUBSCRIBE해서 클라이언트에 push
     """
     await websocket.accept()
+
+    # WebSocket은 연결 1회 = 1 audit row. 이후 메시지는 별도 기록 안 함.
+    # 현재 WS 인증 미적용 → keycloak_id는 None → audit_log.py가 ANONYMOUS로 채움.
+    now = datetime.now(timezone.utc)
+    insert_audit_log(
+        keycloak_id=None,
+        task_id=str(uuid.uuid4()),
+        task_name="WS_REALTIME_SESSION",
+        action="WS_CONNECT_SUCCESS",
+        content={
+            "session_id": session_id,
+            "path": f"/ws/sessions/{session_id}",
+            "client_host": websocket.client.host if websocket.client else None,
+        },
+        access_log_path=get_today_log_filename(),
+        created_at=now,
+        completed_at=now,
+        session_id=session_id,
+    )
+    log.info("ws_connected", session_id=session_id)
 
     redis = get_redis()
     pubsub = redis.pubsub()
@@ -231,3 +263,4 @@ async def realtime_session(
     except WebSocketDisconnect:
         pubsub.unsubscribe(channel)
         pubsub.close()
+        log.info("ws_disconnected", session_id=session_id)
