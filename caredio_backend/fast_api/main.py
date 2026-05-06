@@ -98,6 +98,27 @@ async def access_logger(request: Request, call_next):
         structlog.contextvars.clear_contextvars()
 
 
+_API_SECURITY_HEADERS: dict[str, str] = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "Expires": "0",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+}
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        for header, value in _API_SECURITY_HEADERS.items():
+            response.headers[header] = value
+    return response
+
+
 app.include_router(router_v1, prefix="/api/v1")     # preictal
 
 
