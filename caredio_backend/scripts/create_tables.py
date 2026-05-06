@@ -42,6 +42,7 @@ def migrate_columns():
 
     print("마이그레이션 완료.\n")
 
+
 def show_tables():
     inspector = inspect(engine)
     tables = inspector.get_table_names()

@@ -19,6 +19,7 @@ os.environ.setdefault("AUDIT_DB_NAME", "test")
 os.environ.setdefault("REDIS_HOST", "localhost")
 os.environ.setdefault("REDIS_PORT", "6379")
 os.environ.setdefault("ECG_SEGMENT_DIR", "test")
+os.environ.setdefault("ECG_PREPROCESS_DIR", "test")
 os.environ.setdefault("ECG_MERGE_DIR", "test")
 os.environ.setdefault("KEYCLOAK_ISSUER_URL", "http://127.0.0.1:8080/realms/oceansbio")
 os.environ.setdefault(
