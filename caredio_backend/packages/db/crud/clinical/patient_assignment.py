@@ -28,6 +28,17 @@ def assign_patient_to_doctor(db: Session, doctor_id: int, patient_id: int) -> tu
     return patient, assigned_at
 
 
+def get_patient_by_id(db: Session, patient_id: int) -> Optional[Patient]:
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.id == patient_id,
+            Patient.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+
 def count_patients_assigned_to_doctor(db: Session, doctor_id: int) -> int:
     return (
         db.query(Patient)
