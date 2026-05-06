@@ -1,9 +1,24 @@
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:caredio_frontend/core/contants/auth_constants.dart';
+import 'package:caredio_frontend/features/auth/auth_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class LoginMobile extends StatelessWidget {
+class LoginMobile extends StatefulWidget {
   const LoginMobile({super.key});
+
+  @override
+  State<LoginMobile> createState() => _LoginMobileState();
+}
+
+class _LoginMobileState extends State<LoginMobile> {
+  bool _isLoading = false;
+
+  void _cancelLogin() {
+    setState(() {
+      _isLoading = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,27 +47,83 @@ class LoginMobile extends StatelessWidget {
 
             const SizedBox(height: 32),
 
+            // 로그인 버튼 세트
             SizedBox(
               width: 200,
               height: 48,
               child: ElevatedButton(
-                onPressed: () {
-                  context.go('/patient-root-tab');
-                },
+                onPressed: _isLoading
+                    ? null
+                    : () async {
+                        setState(() => _isLoading = true);
+
+                        try {
+                          final codeVerifier = generateCodeVerifier();
+                          final codeChallenge = generateCodeChallenge(
+                            codeVerifier,
+                          );
+                          saveCodeVerifier(codeVerifier);
+
+                          final authUri =
+                              Uri.parse(
+                                '${AuthConstants.keycloakBase}/auth',
+                              ).replace(
+                                queryParameters: {
+                                  'response_type': 'code',
+                                  'client_id': AuthConstants.clientId,
+                                  'redirect_uri': AuthConstants.redirectUri,
+                                  'scope': 'openid email profile',
+                                  'code_challenge': codeChallenge,
+                                  'code_challenge_method': 'S256',
+                                  'prompt': 'login',
+                                },
+                              );
+
+                          await launchUrl(
+                            authUri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                        } catch (e) {
+                          debugPrint('Login error: $e');
+                          setState(() => _isLoading = false);
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.buttonBackgroundColor,
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.buttonBackgroundColor
+                      .withOpacity(0.6), // 비활성화 색상
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
                   elevation: 0,
                 ),
-                child: const Text(
-                  '로그인',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        '로그인',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
               ),
             ),
+
+            if (_isLoading) ...[
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _cancelLogin,
+                child: const Text('취소', style: TextStyle(color: Colors.grey)),
+              ),
+            ],
           ],
         ),
       ),
