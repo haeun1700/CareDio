@@ -1,11 +1,113 @@
-import 'package:app_links/app_links.dart';
-import 'package:caredio_frontend/shared/dio/dio_client.dart';
+import 'dart:io';
+import 'package:caredio_frontend/core/contants/auth_constants.dart';
+import 'package:caredio_frontend/features/auth/auth_service.dart';
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class LoginDesktop extends StatelessWidget {
+// ── Loopback 서버: authorization code 수신 ────────────────────────────────
+Future<String?> _waitForCode() async {
+  HttpServer? server;
+  try {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 49152);
+    final request = await server.first; // 첫 번째 요청만 기다림
+    final code = request.uri.queryParameters['code'];
+
+    // 브라우저에 완료 메시지 표시
+    request.response
+      ..statusCode = 200
+      ..headers.contentType = ContentType.html
+      ..write('<h2>로그인 완료! 앱으로 돌아가세요.</h2>')
+      ..close();
+
+    return code;
+  } catch (e) {
+    debugPrint('Loopback server error: $e');
+    return null;
+  } finally {
+    await server?.close();
+  }
+}
+
+// ── 화면 ─────────────────────────────────────────────────────────────────
+class LoginDesktop extends StatefulWidget {
   const LoginDesktop({super.key});
+
+  @override
+  State<LoginDesktop> createState() => _LoginDesktopState();
+}
+
+class _LoginDesktopState extends State<LoginDesktop> {
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  Future<void> _login() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      // 1. PKCE 생성
+      final codeVerifier = generateCodeVerifier();
+      final codeChallenge = generateCodeChallenge(codeVerifier);
+
+      // 2. Loopback 서버 먼저 시작 (브라우저 열기 전에!)
+      final codeFuture = _waitForCode();
+
+      // 3. Keycloak 로그인 URL 생성 & 브라우저 열기
+      final authUri = Uri.parse('${AuthConstants.keycloakBase}/auth').replace(
+        queryParameters: {
+          'response_type': 'code',
+          'client_id': AuthConstants.clientId,
+          'redirect_uri': AuthConstants.redirectUri,
+          'scope': 'openid email profile',
+          'code_challenge': codeChallenge,
+          'code_challenge_method': 'S256',
+          'prompt': 'login',
+        },
+      );
+
+      debugPrint('Auth URL: $authUri');
+
+      if (!await launchUrl(authUri, mode: LaunchMode.externalApplication)) {
+        throw Exception('브라우저를 열 수 없습니다.');
+      }
+
+      // 4. authorization code 수신 대기 (타임아웃 2분)
+      final code = await codeFuture.timeout(
+        const Duration(minutes: 2),
+        onTimeout: () => null,
+      );
+
+      if (code == null) {
+        throw Exception('로그인 시간이 초과되었거나 코드를 받지 못했습니다.');
+      }
+      debugPrint('Authorization code received');
+
+      // 5. Keycloak token endpoint 직접 호출
+      final tokens = await exchangeToken(code, codeVerifier);
+      if (tokens == null) {
+        throw Exception('토큰 발급에 실패했습니다.');
+      }
+
+      final accessToken = tokens['access_token'] as String;
+      final refreshToken = tokens['refresh_token'] as String;
+
+      AuthToken.instance.setTokens(access: accessToken, refresh: refreshToken);
+      context.go('/patients');
+    } catch (e) {
+      debugPrint('Login error: $e');
+      if (mounted) {
+        setState(() => _errorMessage = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,79 +138,50 @@ class LoginDesktop extends StatelessWidget {
                 ).textTheme.headlineLarge?.copyWith(color: Colors.black),
               ),
               const SizedBox(height: 32),
-
+              if (_errorMessage != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: const TextStyle(color: Colors.red),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               SizedBox(
                 width: 300,
                 height: 48,
                 child: ElevatedButton.icon(
-                  onPressed: () async {
-                    try {
-                      // 1. 리스너는 한 번만 등록되도록 수정 (또는 여기서 한 번만 감시)
-                      final appLinks = AppLinks();
-
-                      // 2. 백엔드에 URL 요청
-                      final response = await dio.get(
-                        '/api/v1/auth/authorize-url',
-                        queryParameters: {
-                          'redirect_uri': 'com.oceansbio.app://callback',
-                          'code_challenge':
-                              'abc1234567890123456789012345678901234567890123',
-                          'state': 'xyz789abcdefgh',
-                        },
-                      );
-
-                      String authUrl = response.data['authorization_url'];
-
-                      // 백엔드 .env의 Issuer_URL이 잘 들어있다면 이 replace 로직은 통과함
-                      if (!authUrl.contains(':8080') &&
-                          authUrl.contains('127.0.0.1')) {
-                        authUrl = authUrl.replaceFirst(
-                          '127.0.0.1',
-                          '127.0.0.1:8080',
-                        );
-                      }
-
-                      print('Launching URL: $authUrl');
-
-                      // 3. 브라우저 열기 (한 번만 호출!)
-                      if (await canLaunchUrl(Uri.parse(authUrl))) {
-                        await launchUrl(
-                          Uri.parse(authUrl),
-                          mode: LaunchMode.externalApplication,
-                        );
-                      }
-
-                      // 4. 리다이렉트 수신 대기 (리스너 실행)
-                      appLinks.uriLinkStream.listen((uri) {
-                        if (uri.toString().startsWith(
-                          'com.oceansbio.app://callback',
-                        )) {
-                          final code = uri.queryParameters['code'];
-                          if (code != null) {
-                            print('인증 코드 획득: $code');
-                            context.go('/patients');
-                          }
-                        }
-                      });
-                    } catch (e) {
-                      print("Login Error: $e");
-                    }
-                  },
+                  onPressed: _isLoading ? null : _login,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Color(0xFF0078D4),
+                    backgroundColor: const Color(0xFF0078D4),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  label: const Text(
-                    '로그인',
-                    style: TextStyle(
+                  icon: _isLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.login, color: Colors.white),
+                  label: Text(
+                    _isLoading ? '로그인 중...' : '로그인',
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w500,
                       color: Colors.white,
                     ),
                   ),
-                  icon: const Icon(Icons.login, color: Colors.white),
                 ),
               ),
             ],
