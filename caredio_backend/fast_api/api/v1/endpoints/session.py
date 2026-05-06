@@ -272,7 +272,6 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
             final_seq_no=body.final_seq_no,
         )
 
-        # TODO: finalize_analysis 태스크 트리거
         complete_session.delay(body.session_id)
 
         log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
