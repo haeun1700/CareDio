@@ -41,7 +41,7 @@ def migrate_columns():
             conn.execute(text(sql))
 
     print("마이그레이션 완료.\n")
-
+2
 
 def show_tables():
     inspector = inspect(engine)

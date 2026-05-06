@@ -108,32 +108,41 @@ async def send_record(
     signal_file: Path | None = None
     try:
         # 1. 세션 유효성 검사
-        # RECORDING 또는 TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
+        # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
         # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
         session = get_session(db, session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         if session.end_at is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TERMINATED_BY_TIMEOUT"):
+        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
         # 2. seq_no 연속성 검증 + 60초 갭 검사
         last_signal = get_last_signal(db, session_id)
 
-        # 직전 send 후 60초 이상 경과 → status TERMINATED_BY_TIMEOUT 마킹 (요청은 정상 수신)
+        # 진입 시점 status 스냅샷 — update_session 후 SQLAlchemy identity map에 의해
+        # session.status 가 즉시 갱신되므로, 같은 요청 안에서 RECORDING→TIMEOUT→TIMEOUT_PROCESSING
+        # 연쇄 전이가 발생하지 않도록 분기 기준은 entry_status로 고정한다.
+        entry_status = session.status
+
+        # 직전 send 후 60초 이상 경과 → RECORDING이었던 세션을 TIMEOUT으로 마킹 (요청은 정상 수신)
         if (
-            last_signal is not None
+            entry_status == "RECORDING"
+            and last_signal is not None
             and last_signal.send_at is not None
-            and session.status == "RECORDING"
             and (datetime.now(timezone.utc) - last_signal.send_at).total_seconds() >= 60
         ):
-            update_session(db, session_id, status="TERMINATED_BY_TIMEOUT")
+            update_session(db, session_id, status="TIMEOUT")
             log.warning(
                 "session_marked_timeout_on_send",
                 session_id=session_id,
                 gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
             )
+        # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
+        elif entry_status == "TIMEOUT":
+            update_session(db, session_id, status="TIMEOUT_PROCESSING")
+            log.info("session_timeout_processing", session_id=session_id)
 
         if last_signal is not None:
             expected = last_signal.seq_no + 1
@@ -251,7 +260,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         session = get_session(db, body.session_id)
         if not session:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
-        if session.status != "RECORDING":
+        if session.status not in ("RECORDING", "TIMEOUT_PROCESSING"):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
 
         # 2. 마지막 seq_no 검증
@@ -263,23 +272,25 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
                 received=body.final_seq_no,
             )
 
-        # 3. 세션 완료 처리
+        # 3. 세션 완료 처리 — TIMEOUT_PROCESSING에서 끝났다면 COMPLETED_WITH_TIMEOUT 으로 종료
+        new_status = "COMPLETED_WITH_TIMEOUT" if session.status == "TIMEOUT_PROCESSING" else "COMPLETING"
+
         update_session(
             db,
             body.session_id,
-            status="COMPLETING",
+            status=new_status,
             end_at=datetime.now(timezone.utc),
             final_seq_no=body.final_seq_no,
         )
 
         complete_session.delay(body.session_id)
 
-        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
+        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no, status=new_status)
 
         return FinishRecordResponse(
             session_id=body.session_id,
             final_seq_no=body.final_seq_no,
-            status="COMPLETING",
+            status=new_status,
             message="Recording finishing.",
         )
 
