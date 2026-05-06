@@ -44,9 +44,9 @@ router = APIRouter()
 
 @router.post("/start", response_model=StartRecordResponse)
 @access_log(
-    action_success="session_start_success",
-    action_failure="session_start_failed",
-    task_name="session_start"
+    action_success="SESSION_START_SUCCESS",
+    action_failure="SESSION_START_FAILED",
+    task_name="SESSION_START"
 )
 def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
@@ -78,7 +78,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
             update_session(db, session.id, status="FAILED")
-        log.exception("start_record_failed", error=str(ex))
+        log.exception("system_error", task="SESSION_START", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -90,9 +90,9 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 
 @router.post("/send", response_model=SendRecordResponse)
 @access_log(
-    action_success="signal_send_success",
-    action_failure="signal_send_failed",
-    task_name="signal_send"
+    action_success="SIGNAL_SEND_SUCCESS",
+    action_failure="SIGNAL_SEND_FAILED",
+    task_name="SIGNAL_SEND"
 )
 async def send_record(
     session_id: int = Form(...),
@@ -112,10 +112,13 @@ async def send_record(
         # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
         session = get_session(db, session_id)
         if not session:
+            log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         if session.end_at is not None:
+            log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
         if session.status not in ("RECORDING", "TERMINATED_BY_TIMEOUT"):
+            log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
         # 2. seq_no 연속성 검증 + 60초 갭 검사
@@ -138,11 +141,13 @@ async def send_record(
         if last_signal is not None:
             expected = last_signal.seq_no + 1
             if seq_no != expected:
+                log.warning("validation_failed", reason="SEQ_NO_MISMATCH", expected=expected, got=seq_no, session_id=session_id)
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"seq_no mismatch: expected {expected}, got {seq_no}",
                 )
         elif seq_no != 0:
+            log.warning("validation_failed", reason="FIRST_SEQ_NO_NOT_ZERO", got=seq_no, session_id=session_id)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="First seq_no must be 0.",
@@ -158,6 +163,7 @@ async def send_record(
         if seq_no > 0:
             prev_file = segment_dir / f"{seq_no - 1}.csv"
             if not prev_file.exists():
+                log.warning("validation_failed", reason="PREVIOUS_FILE_MISSING", missing_seq_no=seq_no-1, session_id=session_id)
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"Previous segment file (seq_no={seq_no - 1}) not found. Files must arrive in order.",
@@ -180,6 +186,7 @@ async def send_record(
             )
         except HashMismatchError:
             signal_file.unlink(missing_ok=True)
+            log.warning("validation_failed", reason="HASH_MISMATCH", session_id=session_id, seq_no=seq_no)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Hash mismatch."
@@ -188,6 +195,7 @@ async def send_record(
         # 5. preprocessing 조회 후 signal DB 기록
         preprocessing = get_preprocessing_by_session(db, session_id)
         if not preprocessing:
+            log.warning("validation_failed", reason="PREPROCESSING_NOT_FOUND", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Preprocessing record not found.")
 
         end_at = datetime.fromtimestamp(
@@ -232,7 +240,7 @@ async def send_record(
     except Exception as ex:
         if signal_file and signal_file.exists():
             signal_file.unlink(missing_ok=True)
-        log.exception("send_record_failed", error=str(ex))
+        log.exception("system_error", task="SIGNAL_SEND", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to receive signal.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -243,7 +251,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(action_success="session_finish_success", action_failure="session_finish_failed", task_name="session_finish")
+@access_log(action_success="SESSION_FINISH_SUCCESS", action_failure="SESSION_FINISH_FAILED", task_name="SESSION_FINISH")
 def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(session_id=body.session_id)
 
@@ -251,15 +259,18 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         # 1. 세션 유효성 검사
         session = get_session(db, body.session_id)
         if not session:
+            log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         if session.status != "RECORDING":
+            log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
 
         # 2. 마지막 seq_no 검증
         last_signal = get_last_signal(db, body.session_id)
         if last_signal and last_signal.seq_no != body.final_seq_no:
             log.warning(
-                "final_seq_no_mismatch",
+                "validation_failed",
+                reason="FINAL_SEQ_NO_MISMATCH",
                 expected=last_signal.seq_no,
                 received=body.final_seq_no,
             )
@@ -288,7 +299,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as ex:
-        log.exception("finish_record_failed", error=str(ex))
+        log.exception("system_error", task="SESSION_FINISH", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
     finally:
         structlog.contextvars.clear_contextvars()
