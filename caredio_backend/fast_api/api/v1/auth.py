@@ -3,12 +3,13 @@ from fastapi import APIRouter, Depends
 from fast_api.api.dependencies import get_current_user, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.log_helper import access_log
+from packages.schemas.auth_resource import AuthUserResponse, RoleGuardResponse
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.get("/me")
+@router.get("/me", response_model=AuthUserResponse)
 @access_log(action_success="me_success", action_failure="me_failed", task_name="me")
 async def get_me(
     current_user: AuthUser = Depends(get_current_user),
@@ -22,7 +23,7 @@ async def get_me(
     }
 
 
-@router.get("/doctor-only")
+@router.get("/doctor-only", response_model=RoleGuardResponse)
 async def doctor_only(
     current_user: AuthUser = Depends(require_role("doctor")),
 ):
@@ -35,7 +36,7 @@ async def doctor_only(
     }
 
 
-@router.get("/patient-only")
+@router.get("/patient-only", response_model=RoleGuardResponse)
 async def patient_only(
     current_user: AuthUser = Depends(require_role("patient")),
 ):
