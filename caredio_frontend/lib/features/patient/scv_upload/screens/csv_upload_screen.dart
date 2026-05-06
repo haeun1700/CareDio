@@ -199,23 +199,20 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       color: AppColors.primaryBackgroundColor,
 
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+        padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 20),
             // 헤더 섹션 (isStarted 상태에 따라 가변)
             if (!isStarted) ...[
-              const Text(
-                "CSV 전송",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
+              Text("CSV 전송", style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 10),
               Text(
                 "ECG 데이터를 분석하기 위해 CSV 파일을 선택하여 업로드하세요.",
-                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                style: Theme.of(context).textTheme.bodyMedium,
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 20),
             ],
 
             if (isStarted) ...[

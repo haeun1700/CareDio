@@ -130,7 +130,7 @@ def analyze_segment(session_id: str):
             dtype=np.float64,
         )
 
-        # 4. 해시 + NFS 저장 + Preprocessing 'QUEUED' (SDS-3.3.3)
+        # 4. 해시 + NFS 저장 + Preprocessing 'WAITING' (SDS-3.3.3)
         cleaned_bytes = cleaned.tobytes()
         file_hash = hashlib.sha256(cleaned_bytes).hexdigest()
         file_path = _save_cleaned_to_nfs(session_id, batch_id, cleaned)
@@ -142,7 +142,7 @@ def analyze_segment(session_id: str):
             hash=file_hash,
             processing_duration=round(time.perf_counter() - t0, 3),
             measured_at=datetime.now(timezone.utc),
-            status="QUEUED",
+            status="WAITING",
         )
         log.info(
             "analyze_preprocessed",

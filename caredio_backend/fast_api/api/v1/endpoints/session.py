@@ -16,6 +16,7 @@ from starlette import status
 
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
+from fast_api.celery_client import complete_session
 from packages.db.session import get_db
 from packages.db.crud.caredio import (
     create_session,
@@ -272,7 +273,8 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
             final_seq_no=body.final_seq_no,
         )
 
-        # TODO: Celery finalize_analysis 태스크 트리거
+        # TODO: finalize_analysis 태스크 트리거
+        complete_session.delay(body.session_id)
 
         log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
 
