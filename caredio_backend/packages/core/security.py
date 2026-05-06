@@ -54,7 +54,10 @@ def _allowed_client_ids() -> set[str]:
 def _validate_authorized_party(payload: dict[str, Any]) -> None:
     allowed_clients = _allowed_client_ids()
     if not allowed_clients:
-        return
+        raise _auth_exception(
+            "ALLOWED_CLIENTS_NOT_CONFIGURED",
+            "Allowed Keycloak client IDs are not configured",
+        )
 
     client_id = payload.get("azp")
     if client_id not in allowed_clients:
