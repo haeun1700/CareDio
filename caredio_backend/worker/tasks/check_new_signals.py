@@ -87,6 +87,24 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
     )
 
 
+# ── 지연 수신 처리 ───────────────────────────────────────────────────
+
+def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
+    """LOST 확정 후 뒤늦게 도착한 신호 → DELAYED 처리, window 미포함."""
+    db = SessionLocal()
+    try:
+        update_signal_status(db, signal_id, "DELAYED")
+    finally:
+        db.close()
+
+    log.warning(
+        "signal_delayed",
+        session_id=session_id,
+        signal_id=signal_id,
+        seq_no=seq_no,
+    )
+
+
 # ── window push ───────────────────────────────────────────────────
 
 def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: bytes, config) -> None:
@@ -169,20 +187,26 @@ def _process_session(session_id: str, config) -> None:
 
     # seq_no 순차 검증
     last_seq = _get_last_seq(session_id)
-    if last_seq is not None and seq_no != last_seq + 1:
-        gap_info = pickle.dumps({
-            "expected_seq": last_seq + 1,
-            "wait_since":   time.time(),
-            "pending_raw":  segment_raw,
-        })
-        redis_buffer.set(_gap_wait_key(session_id), gap_info)
-        log.warning(
-            "seq_gap_detected",
-            session_id=session_id,
-            expected=last_seq + 1,
-            got=seq_no,
-        )
-        return
+    if last_seq is not None:
+        if seq_no <= last_seq:
+            # LOST 확정 후 뒤늦게 도착한 신호 → DELAYED, window 미포함
+            _handle_delayed(session_id, signal_id, seq_no)
+            return
+        if seq_no != last_seq + 1:
+            # 순서 불일치 → gap 대기
+            gap_info = pickle.dumps({
+                "expected_seq": last_seq + 1,
+                "wait_since":   time.time(),
+                "pending_raw":  segment_raw,
+            })
+            redis_buffer.set(_gap_wait_key(session_id), gap_info)
+            log.warning(
+                "seq_gap_detected",
+                session_id=session_id,
+                expected=last_seq + 1,
+                got=seq_no,
+            )
+            return
 
     _push_to_signals(session_id, signal_id, seq_no, segment_raw, config)
 
