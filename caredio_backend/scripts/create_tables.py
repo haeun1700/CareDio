@@ -9,16 +9,21 @@ from sqlalchemy import inspect, text
 sys.path.insert(0, ".")
 
 from packages.core.config import settings
-from packages.db.session import engine
-import packages.db.base  # 모든 모델을 Base.metadata 에 등록
+from packages.db.session import engine, audit_engine
+import packages.db.base  # 모든 모델을 각자 Base/AuditBase.metadata 에 등록
 
-from packages.db.base import Base
+from packages.db.base import Base, AuditBase
 
 
 def create_tables():
-    print(f"DB 연결: {settings.DATABASE_URL}\n")
+    print(f"APP_DB:   {settings.DATABASE_URL}")
+    print(f"AUDIT_DB: {settings.AUDIT_URL}\n")
+
     Base.metadata.create_all(engine)
-    print("테이블 생성 완료.\n")
+    print("APP_DB 테이블 생성 완료.")
+
+    AuditBase.metadata.create_all(audit_engine)
+    print("AUDIT_DB 테이블 생성 완료.\n")
 
 
 def migrate_columns():
@@ -44,12 +49,14 @@ def migrate_columns():
 
 
 def show_tables():
-    inspector = inspect(engine)
-    tables = inspector.get_table_names()
-    print(f"생성된 테이블 목록 ({len(tables)}개):")
-    for table in sorted(tables):
-        cols = [c["name"] for c in inspector.get_columns(table)]
-        print(f"  {table}: {', '.join(cols)}")
+    for label, eng in (("APP_DB", engine), ("AUDIT_DB", audit_engine)):
+        inspector = inspect(eng)
+        tables = inspector.get_table_names()
+        print(f"[{label}] 테이블 목록 ({len(tables)}개):")
+        for table in sorted(tables):
+            cols = [c["name"] for c in inspector.get_columns(table)]
+            print(f"  {table}: {', '.join(cols)}")
+        print()
 
 
 if __name__ == "__main__":
