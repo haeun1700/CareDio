@@ -416,3 +416,202 @@ def test_list_assigned_patients_openapi_schema_is_object():
         path_schema = node
 
     assert path_schema.get("type") == "object"
+
+
+# ═══════════════════════════════════════════════════════════════
+# GET /api/v1/clinical/patient-assignments/{patient_id}  (상세)
+# ═══════════════════════════════════════════════════════════════
+
+_DETAIL_CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.patient_assignment"
+
+
+def _make_detail_patient(
+    patient_id: int = 12,
+    name: str = "홍길동",
+    gender: str | None = "M",
+    birthday=date(1990, 5, 15),
+    phone_number: str | None = "010-1234-5678",
+    doctor_id: int | None = 3,
+    created_at: datetime = _ASSIGNED_AT,
+) -> MagicMock:
+    p = MagicMock()
+    p.id = patient_id
+    p.name = name
+    p.gender = gender
+    p.birthday = birthday
+    p.phone_number = phone_number
+    p.doctor_id = doctor_id
+    p.created_at = created_at
+    p.deleted_at = None
+    return p
+
+
+# ── 200: 상세 조회 성공 ──────────────────────────────────────────
+
+
+def test_get_patient_detail_returns_200_with_full_body():
+    doctor = _make_doctor()
+    patient = _make_detail_patient(doctor_id=doctor.id)
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_DETAIL_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_DETAIL_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "success"
+    assert body["message"] == "조회 성공"
+
+    data = body["data"]
+    assert data["patient_id"] == patient.id
+    assert data["name"] == patient.name
+    assert "gender" in data
+    assert "birthday" in data
+    assert "phone_number" in data
+    assert data["doctor_id"] == doctor.id
+    assert data["doctor_name"] == doctor.name
+    assert "created_at" in data
+
+
+# ── 404: doctor row 없음 ─────────────────────────────────────────
+
+
+def test_get_patient_detail_returns_404_when_doctor_not_found():
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_DETAIL_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=None),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Doctor not found."
+
+
+# ── 404: 존재하지 않는 patient_id ────────────────────────────────
+
+
+def test_get_patient_detail_returns_404_when_patient_not_found():
+    doctor = _make_doctor()
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_DETAIL_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_DETAIL_CRUD_MODULE}.get_patient_by_id", return_value=None),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/999")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Patient not found."
+
+
+# ── 403: 다른 doctor에게 배정된 환자 ────────────────────────────
+
+
+def test_get_patient_detail_returns_403_when_assigned_to_other_doctor():
+    doctor = _make_doctor(doctor_id=3)
+    patient = _make_detail_patient(doctor_id=99)  # 다른 doctor
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_DETAIL_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_DETAIL_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "본인의 담당 환자만 조회할 수 있습니다."
+
+
+# ── 403: 미배정 환자 (doctor_id=None) ────────────────────────────
+
+
+def test_get_patient_detail_returns_403_when_patient_not_assigned():
+    doctor = _make_doctor()
+    patient = _make_detail_patient(doctor_id=None)  # 미배정
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_DETAIL_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_DETAIL_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "본인의 담당 환자만 조회할 수 있습니다."
+
+
+# ── 403: patient role 접근 ───────────────────────────────────────
+
+
+def test_get_patient_detail_returns_403_without_doctor_role():
+    patient_auth_user = AuthUser(
+        sub="patient-sub",
+        username="patient_test",
+        email="patient_test@example.com",
+        roles=["patient"],
+        client_id="oceansbio-windows",
+    )
+
+    async def _patient_override() -> AuthUser:
+        return patient_auth_user
+
+    app.dependency_overrides[get_current_user] = _patient_override
+
+    with TestClient(app) as client:
+        response = client.get(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+
+
+# ── OpenAPI: GET /{patient_id} 200 schema가 object인지 확인 ──────
+
+
+def test_get_patient_detail_openapi_schema_is_object():
+    with TestClient(app) as client:
+        schema = client.get("/openapi.json").json()
+
+    detail_path = f"{_API_PATH}/{{patient_id}}"
+    path_schema = (
+        schema["paths"][detail_path]["get"]
+        ["responses"]["200"]
+        ["content"]["application/json"]
+        ["schema"]
+    )
+    if "$ref" in path_schema:
+        ref = path_schema["$ref"].lstrip("#/").split("/")
+        node = schema
+        for part in ref:
+            node = node[part]
+        path_schema = node
+
+    assert path_schema.get("type") == "object"

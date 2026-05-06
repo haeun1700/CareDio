@@ -45,3 +45,22 @@ class AssignedPatientListResponse(BaseModel):
     status: str = Field(..., examples=["success"])
     message: str = Field(..., examples=["조회 성공"])
     data: AssignedPatientListData
+
+
+# ── 담당 환자 상세 조회: GET /api/v1/clinical/patient-assignments/{patient_id} ──
+
+class AssignedPatientDetailData(BaseModel):
+    patient_id: int = Field(..., examples=[12])
+    name: str = Field(..., examples=["홍길동"])
+    gender: str | None = Field(None, examples=["M"])
+    birthday: date | None = Field(None, examples=["1990-05-15"])
+    phone_number: str | None = Field(None, examples=["010-1234-5678"])
+    doctor_id: int = Field(..., examples=[3])
+    doctor_name: str = Field(..., examples=["김의사"])
+    created_at: datetime = Field(..., examples=["2026-04-20T10:00:00Z"])
+
+
+class AssignedPatientDetailResponse(BaseModel):
+    status: str = Field(..., examples=["success"])
+    message: str = Field(..., examples=["조회 성공"])
+    data: AssignedPatientDetailData

@@ -9,6 +9,7 @@ from packages.db.session import get_db
 from packages.db.crud.clinical.patient_assignment import (
     get_doctor_by_keycloak_id,
     get_patient,
+    get_patient_by_id,
     assign_patient_to_doctor,
     count_patients_assigned_to_doctor,
     list_patients_assigned_to_doctor,
@@ -20,6 +21,8 @@ from packages.schemas.clinical.patient_assignment import (
     AssignedPatientItem,
     AssignedPatientListData,
     AssignedPatientListResponse,
+    AssignedPatientDetailData,
+    AssignedPatientDetailResponse,
 )
 
 log = structlog.get_logger("patient_assignment")
@@ -120,3 +123,50 @@ def list_assigned_patients(
     except Exception as ex:
         log.exception("list_assigned_patients_failed", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="환자 목록 조회에 실패했습니다.")
+
+
+# ── GET /api/v1/clinical/patient-assignments/{patient_id} ────────
+@router.get("/{patient_id}", response_model=AssignedPatientDetailResponse)
+def get_assigned_patient_detail(
+    patient_id: int,
+    current_user: AuthUser = Depends(require_doctor),
+    db: Session = Depends(get_db),
+):
+    structlog.contextvars.bind_contextvars(patient_id=patient_id)
+    try:
+        doctor = get_doctor_by_keycloak_id(db, current_user.sub)
+        if not doctor:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found.")
+
+        patient = get_patient_by_id(db, patient_id)
+        if not patient:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+
+        if patient.doctor_id != doctor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="본인의 담당 환자만 조회할 수 있습니다.",
+            )
+
+        return AssignedPatientDetailResponse(
+            status="success",
+            message="조회 성공",
+            data=AssignedPatientDetailData(
+                patient_id=patient.id,
+                name=patient.name,
+                gender=patient.gender,
+                birthday=patient.birthday,
+                phone_number=patient.phone_number,
+                doctor_id=doctor.id,
+                doctor_name=doctor.name,
+                created_at=patient.created_at,
+            ),
+        )
+
+    except HTTPException:
+        raise
+    except Exception as ex:
+        log.exception("get_assigned_patient_detail_failed", error=str(ex))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="환자 상세 조회에 실패했습니다.")
+    finally:
+        structlog.contextvars.clear_contextvars()
