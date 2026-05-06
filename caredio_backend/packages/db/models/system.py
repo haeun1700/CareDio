@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Text, Boolean, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 
-from ..session import Base
+from ..session import Base, AuditBase
 
 
 class EnumCodeGroup(Base):
@@ -33,17 +33,22 @@ class Config(Base):
     created_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
 
-class Audit(Base):
+# ── AUDIT_DB 전용 모델 ───────────────────────────────────────
+# 별도 DB(audit_db)에 위치하므로 AuditBase 사용.
+# session_id는 APP_DB의 session.id를 참조하지만 cross-DB FK는 PostgreSQL에서
+# 지원되지 않으므로 일반 Integer 컬럼으로 둠 (참조 무결성은 애플리케이션이 보장).
+class Audit(AuditBase):
     __tablename__ = "audit"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    keycloak_id = Column(Text, nullable=False)
-    task_id = Column(Text, nullable=False)
-    session_id = Column(Integer, ForeignKey("session.id"), nullable=True)
-    task_name = Column(Text, nullable=False)
-    content = Column(JSONB, nullable=True)
-    access_log_path = Column(Text, nullable=True)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    action = Column(Text, nullable=False)
-    service_name = Column(Text, nullable=False)
+    # 인증 실패 등 사용자 식별이 불가한 경우는 코드 레벨에서 "ANONYMOUS"로 채움.
+    keycloak_id     = Column(String(50),  nullable=False)   # UUID(36) + 여유
+    task_id         = Column(String(50),  nullable=False)   # UUID(36)
+    session_id      = Column(Integer,     nullable=True)
+    task_name       = Column(String(50),  nullable=False)   # SESSION_START 등
+    content         = Column(JSONB,       nullable=True)    # input/output/exception
+    access_log_path = Column(String(255), nullable=True)    # access-YYYY-MM-DD.log
+    created_at      = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    completed_at    = Column(TIMESTAMP(timezone=True), nullable=True)
+    action          = Column(String(100), nullable=False)   # SESSION_START_SUCCESS 등
+    service_name    = Column(String(100), nullable=False)
