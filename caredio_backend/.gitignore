@@ -58,3 +58,6 @@ alembic/versions/*.pyc
 # Keycloak local realm exports may contain client secrets or user credentials.
 infra/keycloak/realm-export/*.json
 !infra/keycloak/realm-export/*.example.json
+
+# Claude Code 개인 로컬 설정 (팀 공유 X)
+.claude/settings.local.json
