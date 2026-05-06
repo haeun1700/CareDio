@@ -35,6 +35,8 @@ os.environ.setdefault("KEYCLOAK_ANDROID_CLIENT_ID", "oceansbio-android")
 
 from fastapi import HTTPException
 
+from packages.core.auth_user import AuthUser
+from packages.core.dependencies import require_role
 from packages.core import security
 
 
@@ -80,6 +82,28 @@ def assert_auth_error(exc_info: pytest.ExceptionInfo, code: str) -> None:
     exc = exc_info.value
     assert exc.status_code == 401
     assert exc.detail["code"] == code
+
+
+def assert_forbidden_role_error(exc_info: pytest.ExceptionInfo, required_role: str) -> None:
+    exc = exc_info.value
+    assert exc.status_code == 403
+    assert exc.detail["code"] == "INSUFFICIENT_ROLE"
+    assert exc.detail["message"] == f"{required_role} role is required"
+
+
+def auth_user_with_roles(roles: list[str]) -> AuthUser:
+    return AuthUser(
+        sub="test-sub",
+        username="test-user",
+        email="test@example.com",
+        roles=roles,
+        client_id="oceansbio-windows",
+    )
+
+
+def run_role_guard(required_role: str, roles: list[str]) -> AuthUser:
+    role_dependency = require_role(required_role)
+    return asyncio.run(role_dependency(current_user=auth_user_with_roles(roles)))
 
 
 def test_validate_authorized_party_fails_when_allowed_clients_not_configured(monkeypatch):
@@ -177,3 +201,59 @@ def test_verify_token_allows_list_audience(monkeypatch):
     set_token_claims(monkeypatch, claims)
 
     assert asyncio.run(security.verify_token("token")) == claims
+
+
+def test_doctor_role_allows_doctor_guard():
+    user = run_role_guard("doctor", ["doctor"])
+
+    assert user.roles == ["doctor"]
+
+
+def test_patient_role_allows_patient_guard():
+    user = run_role_guard("patient", ["patient"])
+
+    assert user.roles == ["patient"]
+
+
+def test_patient_role_fails_doctor_guard():
+    with pytest.raises(HTTPException) as exc_info:
+        run_role_guard("doctor", ["patient"])
+
+    assert_forbidden_role_error(exc_info, "doctor")
+
+
+def test_doctor_role_fails_patient_guard():
+    with pytest.raises(HTTPException) as exc_info:
+        run_role_guard("patient", ["doctor"])
+
+    assert_forbidden_role_error(exc_info, "patient")
+
+
+def test_missing_roles_fail_role_guards():
+    with pytest.raises(HTTPException) as doctor_exc_info:
+        run_role_guard("doctor", [])
+
+    assert_forbidden_role_error(doctor_exc_info, "doctor")
+
+    with pytest.raises(HTTPException) as patient_exc_info:
+        run_role_guard("patient", [])
+
+    assert_forbidden_role_error(patient_exc_info, "patient")
+
+
+def test_keycloak_default_roles_do_not_satisfy_doctor_or_patient_guards():
+    default_roles = [
+        "default-roles-oceansbio",
+        "offline_access",
+        "uma_authorization",
+    ]
+
+    with pytest.raises(HTTPException) as doctor_exc_info:
+        run_role_guard("doctor", default_roles)
+
+    assert_forbidden_role_error(doctor_exc_info, "doctor")
+
+    with pytest.raises(HTTPException) as patient_exc_info:
+        run_role_guard("patient", default_roles)
+
+    assert_forbidden_role_error(patient_exc_info, "patient")
