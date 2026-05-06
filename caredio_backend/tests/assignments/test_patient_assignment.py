@@ -1,10 +1,12 @@
-import os
+﻿import os
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -39,10 +41,13 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import get_current_user, require_doctor
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
+from packages.db.crud.assignments import patient_assignment as assignment_crud
+from packages.db.models.user import Doctor, Patient
+from packages.db.session import Base
 from packages.db.session import get_db
 
-_CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.patient_assignment"
-_API_PATH = "/api/v1/clinical/patient-assignments"
+_CRUD_MODULE = "fast_api.api.v1.endpoints.assignments.patient_assignment"
+_API_PATH = "/api/v1/assignments"
 
 _ASSIGNED_AT = datetime(2026, 4, 26, 9, 0, 0, tzinfo=timezone.utc)
 
@@ -67,7 +72,25 @@ def _mock_db():
     return _override
 
 
-def _make_doctor(doctor_id: int = 3, name: str = "김의사") -> MagicMock:
+@pytest.fixture
+def assignment_db():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(
+        bind=engine,
+        tables=[
+            Doctor.__table__,
+            Patient.__table__,
+        ],
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _make_doctor(doctor_id: int = 3, name: str = "doctor-name") -> MagicMock:
     d = MagicMock()
     d.id = doctor_id
     d.name = name
@@ -77,7 +100,7 @@ def _make_doctor(doctor_id: int = 3, name: str = "김의사") -> MagicMock:
 
 def _make_patient(
     patient_id: int = 12,
-    name: str = "홍길동",
+    name: str = "patient-name",
     doctor_id=None,
     updated_at: datetime = _ASSIGNED_AT,
 ) -> MagicMock:
@@ -91,7 +114,7 @@ def _make_patient(
 
 def _make_list_patient(
     patient_id: int = 12,
-    name: str = "홍길동",
+    name: str = "patient-name",
     gender: str | None = "M",
     birthday: date | None = date(1990, 5, 15),
     phone_number: str | None = "010-1234-5678",
@@ -107,7 +130,6 @@ def _make_list_patient(
     return p
 
 
-# ── 201: 배정 성공 ───────────────────────────────────────────────
 
 
 def test_assign_patient_returns_201_with_full_body():
@@ -142,7 +164,6 @@ def test_assign_patient_returns_201_with_full_body():
     assert "assigned_at" in data
 
 
-# ── 404: 의사 레코드 없음 ────────────────────────────────────────
 
 
 def test_assign_patient_returns_404_when_doctor_not_found():
@@ -158,10 +179,9 @@ def test_assign_patient_returns_404_when_doctor_not_found():
     app.dependency_overrides.clear()
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Doctor not found."
+    assert response.json()["detail"]["code"] == "DOCTOR_NOT_FOUND"
 
 
-# ── 404: 환자 레코드 없음 ────────────────────────────────────────
 
 
 def test_assign_patient_returns_404_when_patient_not_found():
@@ -180,10 +200,9 @@ def test_assign_patient_returns_404_when_patient_not_found():
     app.dependency_overrides.clear()
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Patient not found."
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_FOUND"
 
 
-# ── 409: 이미 배정된 환자 ───────────────────────────────────────
 
 
 def test_assign_patient_returns_409_when_already_assigned():
@@ -203,10 +222,9 @@ def test_assign_patient_returns_409_when_already_assigned():
     app.dependency_overrides.clear()
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "Patient is already assigned."
+    assert response.json()["detail"]["code"] == "PATIENT_ALREADY_ASSIGNED"
 
 
-# ── 403: doctor role 없는 사용자 ────────────────────────────────
 
 
 def test_assign_patient_returns_403_without_doctor_role():
@@ -231,7 +249,6 @@ def test_assign_patient_returns_403_without_doctor_role():
     assert response.status_code == 403
 
 
-# ── 422: patient_id 누락 ────────────────────────────────────────
 
 
 def test_assign_patient_returns_422_when_patient_id_missing():
@@ -246,18 +263,15 @@ def test_assign_patient_returns_422_when_patient_id_missing():
     assert response.status_code == 422
 
 
-# ═══════════════════════════════════════════════════════════════
-# GET /api/v1/clinical/patient-assignments  (272)
-# ═══════════════════════════════════════════════════════════════
+# GET /api/v1/assignments  (272)
 
-# ── 200: 목록 조회 성공, envelope 구조 확인 ────────────────────
 
 
 def test_list_assigned_patients_returns_200_with_envelope():
     doctor = _make_doctor()
     patients = [
-        _make_list_patient(patient_id=1, name="홍길동"),
-        _make_list_patient(patient_id=2, name="김영희"),
+        _make_list_patient(patient_id=1, name="patient-one"),
+        _make_list_patient(patient_id=2, name="김환자"),
     ]
 
     app.dependency_overrides[require_doctor] = _doctor_override()
@@ -284,14 +298,13 @@ def test_list_assigned_patients_returns_200_with_envelope():
     assert data["size"] == 20
     assert len(data["items"]) == 2
     assert data["items"][0]["patient_id"] == 1
-    assert data["items"][0]["name"] == "홍길동"
+    assert data["items"][0]["name"] == "patient-one"
     assert "gender" in data["items"][0]
     assert "birthday" in data["items"][0]
     assert "phone_number" in data["items"][0]
     assert "created_at" in data["items"][0]
 
 
-# ── 200: 배정 환자 없음 → items: [], total: 0 ──────────────────
 
 
 def test_list_assigned_patients_returns_empty_when_no_patients():
@@ -316,12 +329,11 @@ def test_list_assigned_patients_returns_empty_when_no_patients():
     assert data["items"] == []
 
 
-# ── 200: pagination 파라미터 적용 확인 ──────────────────────────
 
 
 def test_list_assigned_patients_pagination():
     doctor = _make_doctor()
-    page2_patients = [_make_list_patient(patient_id=3, name="박철수")]
+    page2_patients = [_make_list_patient(patient_id=3, name="patient-three")]
 
     app.dependency_overrides[require_doctor] = _doctor_override()
     app.dependency_overrides[get_db] = _mock_db()
@@ -351,7 +363,6 @@ def test_list_assigned_patients_pagination():
     )
 
 
-# ── 403: patient role 접근 ───────────────────────────────────────
 
 
 def test_list_assigned_patients_returns_403_without_doctor_role():
@@ -376,7 +387,6 @@ def test_list_assigned_patients_returns_403_without_doctor_role():
     assert response.status_code == 403
 
 
-# ── 404: doctor row 없음 ─────────────────────────────────────────
 
 
 def test_list_assigned_patients_returns_404_when_doctor_not_found():
@@ -392,10 +402,9 @@ def test_list_assigned_patients_returns_404_when_doctor_not_found():
     app.dependency_overrides.clear()
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Doctor not found."
+    assert response.json()["detail"]["code"] == "DOCTOR_NOT_FOUND"
 
 
-# ── OpenAPI: GET 200 schema가 object인지 확인 ────────────────────
 
 
 def test_list_assigned_patients_openapi_schema_is_object():
@@ -418,16 +427,227 @@ def test_list_assigned_patients_openapi_schema_is_object():
     assert path_schema.get("type") == "object"
 
 
-# ═══════════════════════════════════════════════════════════════
-# GET /api/v1/clinical/patient-assignments/{patient_id}  (상세)
-# ═══════════════════════════════════════════════════════════════
+def test_list_unassigned_patients_returns_200_with_envelope():
+    doctor = _make_doctor()
+    patients = [
+        _make_list_patient(patient_id=8, name="김환자", gender="F", birthday=date(1985, 3, 20), phone_number="010-9876-5432"),
+        _make_list_patient(patient_id=9, name="박환자", gender="M"),
+    ]
 
-_DETAIL_CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.patient_assignment"
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.count_unassigned_patients", return_value=2),
+        patch(f"{_CRUD_MODULE}.list_unassigned_patients", return_value=patients),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/unassigned-patients")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "success"
+    assert body["message"] == "조회 성공"
+    assert body["data"]["total"] == 2
+    assert body["data"]["page"] == 1
+    assert body["data"]["size"] == 20
+    assert len(body["data"]["items"]) == 2
+    assert body["data"]["items"][0]["patient_id"] == 8
+    assert body["data"]["items"][0]["name"] == "김환자"
+    assert body["data"]["items"][0]["gender"] == "F"
+    assert body["data"]["items"][0]["birthday"] == "1985-03-20"
+    assert body["data"]["items"][0]["phone_number"] == "010-9876-5432"
+    assert "created_at" in body["data"]["items"][0]
+
+
+def test_list_unassigned_patients_uses_unassigned_crud_only():
+    doctor = _make_doctor()
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.count_unassigned_patients", return_value=0) as mock_count,
+        patch(f"{_CRUD_MODULE}.list_unassigned_patients", return_value=[]) as mock_list,
+        patch(f"{_CRUD_MODULE}.list_patients_assigned_to_doctor") as mock_assigned_list,
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/unassigned-patients")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    mock_count.assert_called_once_with(ANY)
+    mock_list.assert_called_once_with(ANY, offset=0, limit=20)
+    mock_assigned_list.assert_not_called()
+
+
+def test_list_unassigned_patients_returns_empty_when_no_patients():
+    doctor = _make_doctor()
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.count_unassigned_patients", return_value=0),
+        patch(f"{_CRUD_MODULE}.list_unassigned_patients", return_value=[]),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/unassigned-patients")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["data"]["total"] == 0
+    assert response.json()["data"]["items"] == []
+
+
+def test_list_unassigned_patients_pagination():
+    doctor = _make_doctor()
+    patients = [_make_list_patient(patient_id=10, name="최환자")]
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.count_unassigned_patients", return_value=3),
+        patch(f"{_CRUD_MODULE}.list_unassigned_patients", return_value=patients) as mock_list,
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/unassigned-patients", params={"page": 2, "size": 2})
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["total"] == 3
+    assert data["page"] == 2
+    assert data["size"] == 2
+    mock_list.assert_called_once_with(ANY, offset=2, limit=2)
+
+
+def test_list_unassigned_patients_returns_403_without_doctor_role():
+    patient_auth_user = AuthUser(
+        sub="patient-sub",
+        username="patient_test",
+        email="patient_test@example.com",
+        roles=["patient"],
+        client_id="oceansbio-windows",
+    )
+
+    async def _patient_override() -> AuthUser:
+        return patient_auth_user
+
+    app.dependency_overrides[get_current_user] = _patient_override
+
+    with TestClient(app) as client:
+        response = client.get(f"{_API_PATH}/unassigned-patients")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+
+
+def test_list_unassigned_patients_returns_404_when_doctor_not_found():
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=None),
+        TestClient(app) as client,
+    ):
+        response = client.get(f"{_API_PATH}/unassigned-patients")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "DOCTOR_NOT_FOUND"
+
+
+def test_list_unassigned_patients_openapi_schema_is_object_and_route_is_static():
+    with TestClient(app) as client:
+        schema = client.get("/openapi.json").json()
+
+    path_schema = (
+        schema["paths"][f"{_API_PATH}/unassigned-patients"]["get"]
+        ["responses"]["200"]
+        ["content"]["application/json"]
+        ["schema"]
+    )
+    if "$ref" in path_schema:
+        ref = path_schema["$ref"].lstrip("#/").split("/")
+        node = schema
+        for part in ref:
+            node = node[part]
+        path_schema = node
+
+    assert path_schema.get("type") == "object"
+    assert f"{_API_PATH}/unassigned-patients" in schema["paths"]
+    assert f"{_API_PATH}/{{patient_id}}" in schema["paths"]
+
+
+def test_unassigned_patient_crud_returns_only_unassigned_not_deleted_patients(assignment_db):
+    visible = Patient(
+        id=8,
+        name="김환자",
+        keycloak_id="patient-visible",
+        doctor_id=None,
+        created_at=_ASSIGNED_AT,
+        deleted_at=None,
+    )
+    assigned = Patient(
+        id=9,
+        name="배정환자",
+        keycloak_id="patient-assigned",
+        doctor_id=3,
+        created_at=_ASSIGNED_AT,
+        deleted_at=None,
+    )
+    deleted = Patient(
+        id=10,
+        name="삭제환자",
+        keycloak_id="patient-deleted",
+        doctor_id=None,
+        created_at=_ASSIGNED_AT,
+        deleted_at=_ASSIGNED_AT,
+    )
+    assignment_db.add_all([visible, assigned, deleted])
+    assignment_db.commit()
+
+    assert assignment_crud.count_unassigned_patients(assignment_db) == 1
+    patients = assignment_crud.list_unassigned_patients(assignment_db, offset=0, limit=20)
+    assert [p.id for p in patients] == [8]
+
+
+def test_unassigned_patient_crud_applies_pagination_and_id_order(assignment_db):
+    assignment_db.add_all(
+        [
+            Patient(id=3, name="세번째", keycloak_id="patient-3", doctor_id=None, created_at=_ASSIGNED_AT),
+            Patient(id=1, name="첫번째", keycloak_id="patient-1", doctor_id=None, created_at=_ASSIGNED_AT),
+            Patient(id=2, name="두번째", keycloak_id="patient-2", doctor_id=None, created_at=_ASSIGNED_AT),
+        ]
+    )
+    assignment_db.commit()
+
+    patients = assignment_crud.list_unassigned_patients(assignment_db, offset=1, limit=1)
+
+    assert [p.id for p in patients] == [2]
+
+
+# GET /api/v1/assignments/{patient_id}  (상세)
+
+_DETAIL_CRUD_MODULE = "fast_api.api.v1.endpoints.assignments.patient_assignment"
 
 
 def _make_detail_patient(
     patient_id: int = 12,
-    name: str = "홍길동",
+    name: str = "patient-name",
     gender: str | None = "M",
     birthday=date(1990, 5, 15),
     phone_number: str | None = "010-1234-5678",
@@ -446,7 +666,6 @@ def _make_detail_patient(
     return p
 
 
-# ── 200: 상세 조회 성공 ──────────────────────────────────────────
 
 
 def test_get_patient_detail_returns_200_with_full_body():
@@ -481,7 +700,6 @@ def test_get_patient_detail_returns_200_with_full_body():
     assert "created_at" in data
 
 
-# ── 404: doctor row 없음 ─────────────────────────────────────────
 
 
 def test_get_patient_detail_returns_404_when_doctor_not_found():
@@ -497,10 +715,9 @@ def test_get_patient_detail_returns_404_when_doctor_not_found():
     app.dependency_overrides.clear()
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Doctor not found."
+    assert response.json()["detail"]["code"] == "DOCTOR_NOT_FOUND"
 
 
-# ── 404: 존재하지 않는 patient_id ────────────────────────────────
 
 
 def test_get_patient_detail_returns_404_when_patient_not_found():
@@ -519,10 +736,9 @@ def test_get_patient_detail_returns_404_when_patient_not_found():
     app.dependency_overrides.clear()
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Patient not found."
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_FOUND"
 
 
-# ── 403: 다른 doctor에게 배정된 환자 ────────────────────────────
 
 
 def test_get_patient_detail_returns_403_when_assigned_to_other_doctor():
@@ -542,10 +758,9 @@ def test_get_patient_detail_returns_403_when_assigned_to_other_doctor():
     app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "본인의 담당 환자만 조회할 수 있습니다."
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_ASSIGNED_TO_DOCTOR"
 
 
-# ── 403: 미배정 환자 (doctor_id=None) ────────────────────────────
 
 
 def test_get_patient_detail_returns_403_when_patient_not_assigned():
@@ -565,10 +780,9 @@ def test_get_patient_detail_returns_403_when_patient_not_assigned():
     app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "본인의 담당 환자만 조회할 수 있습니다."
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_ASSIGNED_TO_DOCTOR"
 
 
-# ── 403: patient role 접근 ───────────────────────────────────────
 
 
 def test_get_patient_detail_returns_403_without_doctor_role():
@@ -593,7 +807,6 @@ def test_get_patient_detail_returns_403_without_doctor_role():
     assert response.status_code == 403
 
 
-# ── OpenAPI: GET /{patient_id} 200 schema가 object인지 확인 ──────
 
 
 def test_get_patient_detail_openapi_schema_is_object():
