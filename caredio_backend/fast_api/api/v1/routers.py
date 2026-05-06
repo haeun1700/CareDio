@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 from fast_api.api.v1 import auth
 from .endpoints import preictal, session, result
-from .endpoints.clinical import medication_diary
+from .endpoints.clinical import medication_diary, patient_assignment
 
 router_v1 = APIRouter()
 router_v1.include_router(auth.router)
@@ -10,3 +10,4 @@ router_v1.include_router(preictal.router, prefix="/preictal", tags=["preictal"])
 router_v1.include_router(session.router, prefix="/session", tags=["session"])
 router_v1.include_router(result.router, prefix="/results", tags=["result"])
 router_v1.include_router(medication_diary.router, prefix="/medication-diary", tags=["medication-diary"])
+router_v1.include_router(patient_assignment.router, prefix="/clinical/patient-assignments", tags=["patient-assignment"])
