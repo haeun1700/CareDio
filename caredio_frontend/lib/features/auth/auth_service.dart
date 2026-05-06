@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:caredio_frontend/core/contants/auth_constants.dart';
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
@@ -40,4 +41,32 @@ Future<Map<String, dynamic>?> exchangeToken(
   }
   debugPrint('Token exchange failed: ${response.statusCode} ${response.body}');
   return null;
+}
+
+Future<bool> logout() async {
+  final refreshToken = AuthToken.instance.refreshToken;
+  if (refreshToken == null) return false;
+
+  try {
+    final response = await http.post(
+      Uri.parse('${AuthConstants.keycloakBase}/logout'),
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: {
+        'client_id': AuthConstants.clientId,
+        'refresh_token': refreshToken,
+      },
+    );
+
+    // 204가 정상 응답
+    if (response.statusCode == 204 || response.statusCode == 200) {
+      AuthToken.instance.clear();
+      return true;
+    }
+
+    debugPrint('Logout failed: ${response.statusCode} ${response.body}');
+    return false;
+  } catch (e) {
+    debugPrint('Logout error: $e');
+    return false;
+  }
 }
