@@ -1,0 +1,28 @@
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from ...models.user import Doctor, Patient
+
+
+def get_doctor_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Doctor]:
+    return db.query(Doctor).filter(Doctor.keycloak_id == keycloak_id).first()
+
+
+def get_patient(db: Session, patient_id: int) -> Optional[Patient]:
+    return db.query(Patient).filter(Patient.id == patient_id).first()
+
+
+def assign_patient_to_doctor(db: Session, doctor_id: int, patient_id: int) -> tuple[Patient, datetime]:
+    assigned_at = datetime.now(timezone.utc)
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    patient.doctor_id = doctor_id
+    patient.updated_at = assigned_at
+    try:
+        db.commit()
+        db.refresh(patient)
+    except Exception:
+        db.rollback()
+        raise
+    return patient, assigned_at
