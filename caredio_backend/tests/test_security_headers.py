@@ -35,7 +35,7 @@ os.environ.setdefault("KEYCLOAK_ANDROID_CLIENT_ID", "oceansbio-android")
 from fastapi.testclient import TestClient
 
 from fast_api.api.dependencies import get_current_user
-from fast_api.main import app, _API_SECURITY_HEADERS
+from fast_api.main import app, _API_CACHE_HEADERS
 from packages.core.auth_user import AuthUser
 
 
@@ -64,37 +64,9 @@ def authenticated_client():
     app.dependency_overrides.clear()
 
 
-# ── 401 응답 (인증 없음) ────────────────────────────────────────
-
-
-def test_api_401_response_has_x_content_type_options(client):
-    response = client.get("/api/v1/auth/me")
-
-    assert response.status_code == 401
-    assert response.headers["X-Content-Type-Options"] == "nosniff"
-
-
-def test_api_401_response_has_x_frame_options(client):
-    response = client.get("/api/v1/auth/me")
-
-    assert response.status_code == 401
-    assert response.headers["X-Frame-Options"] == "DENY"
-
-
-def test_api_401_response_has_referrer_policy(client):
-    response = client.get("/api/v1/auth/me")
-
-    assert response.status_code == 401
-    assert response.headers["Referrer-Policy"] == "no-referrer"
-
-
-def test_api_401_response_has_permissions_policy(client):
-    response = client.get("/api/v1/auth/me")
-
-    assert response.status_code == 401
-    assert response.headers["Permissions-Policy"] == (
-        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-    )
+# ── /api/* cache-control 헤더 존재 확인 ─────────────────────────
+# API 응답(클레임·세션·ECG 데이터 포함 가능)의 캐시 방지는
+# Nginx에 없으므로 FastAPI에서 책임진다.
 
 
 def test_api_401_response_has_cache_control(client):
@@ -118,29 +90,18 @@ def test_api_401_response_has_expires(client):
     assert response.headers["Expires"] == "0"
 
 
-def test_api_401_response_has_content_security_policy(client):
-    response = client.get("/api/v1/auth/me")
-
-    assert response.status_code == 401
-    assert response.headers["Content-Security-Policy"] == (
-        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    )
-
-
-# ── 200 응답 (인증 성공) ────────────────────────────────────────
-
-
-def test_api_200_response_has_all_security_headers(authenticated_client):
+def test_api_200_response_has_cache_control_headers(authenticated_client):
     response = authenticated_client.get("/api/v1/auth/me")
 
     assert response.status_code == 200
-    for header, expected_value in _API_SECURITY_HEADERS.items():
+    for header, expected_value in _API_CACHE_HEADERS.items():
         assert response.headers[header] == expected_value, (
             f"Missing or wrong value for header {header!r}"
         )
 
 
-# ── HSTS 미포함 확인 ────────────────────────────────────────────
+# ── HSTS: FastAPI에서 설정하지 않음 ─────────────────────────────
+# HSTS와 TLS 종단은 Nginx에서 처리한다.
 
 
 def test_api_response_does_not_have_hsts(client):
@@ -149,19 +110,36 @@ def test_api_response_does_not_have_hsts(client):
     assert "Strict-Transport-Security" not in response.headers
 
 
-# ── /docs 경로 CSP 미적용 확인 ─────────────────────────────────
+# ── Nginx 담당 헤더: FastAPI에서 설정하지 않음 ──────────────────
+# 아래 헤더는 운영 Nginx에서 이미 적용 중이므로 FastAPI에서
+# 중복 설정하지 않는다. 이 테스트는 그 분리를 문서화한다.
+
+_NGINX_MANAGED_HEADERS = [
+    "X-Frame-Options",
+    "Content-Security-Policy",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+]
 
 
-def test_docs_path_does_not_have_restrictive_csp(client):
-    response = client.get("/docs")
+def test_api_response_does_not_set_nginx_managed_headers(client):
+    response = client.get("/api/v1/auth/me")
 
-    assert "Content-Security-Policy" not in response.headers or (
-        "default-src 'none'" not in response.headers.get("Content-Security-Policy", "")
-    )
+    for header in _NGINX_MANAGED_HEADERS:
+        assert header not in response.headers, (
+            f"FastAPI should not set {header!r} — this is Nginx's responsibility"
+        )
 
 
-def test_docs_path_does_not_have_api_security_headers(client):
-    response = client.get("/docs")
+# ── 비-API 경로: cache-control 헤더 미적용 확인 ─────────────────
+# /docs, /redoc, /openapi.json, /에는 API cache-control을 적용하지 않는다.
 
-    assert response.headers.get("X-Frame-Options") != "DENY"
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/"])
+def test_non_api_paths_do_not_have_cache_control_headers(client, path):
+    response = client.get(path)
+
     assert response.headers.get("Cache-Control") != "no-store"
+    assert "Pragma" not in response.headers
+    assert "Expires" not in response.headers
