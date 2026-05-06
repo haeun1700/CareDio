@@ -1,8 +1,8 @@
-import logging
 import time
 from typing import Any
 
 import jwt
+import structlog
 from fastapi import HTTPException, status
 from jwt import PyJWKClient
 from jwt.exceptions import (
@@ -17,7 +17,7 @@ from jwt.exceptions import (
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 
-logger = logging.getLogger(__name__)
+log = structlog.get_logger("security")
 
 _jwk_client: PyJWKClient | None = None
 _jwk_client_expires_at: float = 0
@@ -54,6 +54,7 @@ def _allowed_client_ids() -> set[str]:
 def _validate_authorized_party(payload: dict[str, Any]) -> None:
     allowed_clients = _allowed_client_ids()
     if not allowed_clients:
+        log.error("token_verification_failed", reason="ALLOWED_CLIENTS_NOT_CONFIGURED")
         raise _auth_exception(
             "ALLOWED_CLIENTS_NOT_CONFIGURED",
             "Allowed Keycloak client IDs are not configured",
@@ -61,6 +62,7 @@ def _validate_authorized_party(payload: dict[str, Any]) -> None:
 
     client_id = payload.get("azp")
     if client_id not in allowed_clients:
+        log.warning("token_verification_failed", reason="INVALID_CLIENT", azp=client_id)
         raise _auth_exception(
             "INVALID_CLIENT",
             "Token authorized party is not allowed",
@@ -91,26 +93,33 @@ async def verify_token(token: str) -> dict[str, Any]:
             # by the outer except blocks below, avoiding an infinite retry loop.
             return _decode_token(token, force_refresh_jwks=True)
     except ExpiredSignatureError:
+        log.warning("token_verification_failed", reason="TOKEN_EXPIRED")
         raise _auth_exception("TOKEN_EXPIRED", "Token has expired")
     except InvalidIssuerError:
+        log.warning("token_verification_failed", reason="INVALID_ISSUER")
         raise _auth_exception("INVALID_ISSUER", "Token issuer is invalid")
     except InvalidAudienceError:
+        log.warning("token_verification_failed", reason="INVALID_AUDIENCE")
         raise _auth_exception("INVALID_AUDIENCE", "Token audience is invalid")
     except PyJWKClientError:
+        log.warning("token_verification_failed", reason="JWKS_FETCH_FAILED")
         raise _auth_exception("TOKEN_VERIFICATION_FAILED", "Token signing key verification failed")
     except InvalidTokenError:
+        log.warning("token_verification_failed", reason="INVALID_TOKEN")
         raise _auth_exception("INVALID_TOKEN", "Token is invalid")
 
     except HTTPException:
+        # _validate_authorized_party 등에서 던진 예외는 이미 로그 남김
         raise
-    except Exception:
-        logger.exception("token_verification_failed")
+    except Exception as ex:
+        log.exception("token_verification_failed", reason="UNEXPECTED_ERROR", error=str(ex))
         raise _auth_exception("TOKEN_VERIFICATION_FAILED", "Token verification failed")
 
 # claims를 AuthUser로 변환
 def claims_to_auth_user(claims: dict[str, Any]) -> AuthUser:
     subject = claims.get("sub")
     if not subject:
+        log.warning("token_verification_failed", reason="INVALID_TOKEN_CLAIMS")
         raise _auth_exception("INVALID_TOKEN_CLAIMS", "Token subject is missing")
     
     realm_access = claims.get("realm_access") or {}
