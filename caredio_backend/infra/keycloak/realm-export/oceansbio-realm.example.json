@@ -477,7 +477,7 @@
   "webAuthnPolicyPasswordlessExtraOrigins": [],
   "users": [
     {
-      "id": "bb59ccc7-5a5e-4ec0-af16-4a51bfd388df",
+      "id": "2d356182-08d2-4dbc-84ef-e142d5be93e6",
       "username": "doctor_test",
       "firstName": "Doctor",
       "lastName": "Test",
@@ -496,7 +496,7 @@
       "groups": []
     },
     {
-      "id": "b87f66a6-d37d-4c37-95b6-aa0899c43f41",
+      "id": "0bc374f8-4e2c-40a6-b721-41fa7a49264b",
       "username": "patient_test",
       "firstName": "Patient",
       "lastName": "Test",
