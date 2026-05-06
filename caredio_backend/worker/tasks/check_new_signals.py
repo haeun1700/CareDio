@@ -17,7 +17,8 @@ from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segmen
 from worker.pipeline.signal import push_to_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
-from packages.db.crud.caredio import create_batch, create_preprocessing, update_signal_status, bulk_update_signal_status
+from packages.db.models.recording import Batch, Signal
+from packages.db.crud.caredio import create_batch, create_preprocessing, create_lost_signal, update_signal_status, bulk_update_signal_status
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
@@ -46,8 +47,8 @@ def _set_last_seq(session_id: str, seq_no: int) -> None:
 
 # ── 유실 처리 ─────────────────────────────────────────────────────
 
-def _handle_lost(session_id: str, missing_seq_no: int) -> None:
-    """순서 유실: Redis signals/features 비우고 DB 상태 DROPPED."""
+def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None = None) -> None:
+    """순서 유실: window/features 초기화, LOST placeholder 생성, pending segment 복원."""
     window_signal_ids = [
         pickle.loads(raw)["signal_id"]
         for raw in get_window(session_id)
@@ -59,16 +60,66 @@ def _handle_lost(session_id: str, missing_seq_no: int) -> None:
 
     db = SessionLocal()
     try:
-        update_signal_status(db, missing_seq_no, "LOST")
+        batch = (
+            db.query(Batch)
+            .filter(Batch.session_id == int(session_id))
+            .order_by(Batch.id.desc())
+            .first()
+        )
+        if batch:
+            create_lost_signal(db, batch.id, missing_seq_no)
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
+
+    # last_seq 갱신 → 늦게 도착한 missing_seq_no 재수신 방지
+    _set_last_seq(session_id, missing_seq_no)
+
+    # out-of-order로 보류된 segment를 buffer 앞에 복원 → 3번부터 이어서 처리
+    if pending_raw:
+        push_segment_front(session_id, pending_raw)
 
     log.warning(
         "signal_lost",
         session_id=session_id,
         missing_seq_no=missing_seq_no,
         dropped_signal_ids=window_signal_ids,
+    )
+
+
+# ── 지연 수신 처리 ───────────────────────────────────────────────────
+
+def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
+    """LOST 확정 후 뒤늦게 도착한 신호 → DELAYED 처리, window 미포함.
+
+    LOST placeholder(데이터 없음)를 삭제하고 실제 신호(signal_id)를 DELAYED로 마킹.
+    """
+    db = SessionLocal()
+    try:
+        # LOST placeholder 삭제 (같은 session + seq_no)
+        lost = (
+            db.query(Signal)
+            .join(Batch, Signal.batch_id == Batch.id)
+            .filter(
+                Batch.session_id == int(session_id),
+                Signal.seq_no == seq_no,
+                Signal.status == "LOST",
+            )
+            .first()
+        )
+        if lost:
+            db.delete(lost)
+            db.flush()
+
+        update_signal_status(db, signal_id, "DELAYED")
+    finally:
+        db.close()
+
+    log.warning(
+        "signal_delayed",
+        session_id=session_id,
+        signal_id=signal_id,
+        seq_no=seq_no,
     )
 
 
@@ -115,6 +166,11 @@ def _process_session(session_id: str, config) -> None:
         expected_seq = gap_info["expected_seq"]
         wait_since   = gap_info["wait_since"]
 
+        # 타임아웃 먼저 확인 → 초과 시 pop 없이 즉시 LOST 처리
+        if time.time() - wait_since > GAP_TIMEOUT_SEC:
+            _handle_lost(session_id, expected_seq, gap_info.get("pending_raw"))
+            return
+
         segment_raw = pop_segment(session_id)
         if segment_raw is not None:
             segment = pickle.loads(segment_raw)
@@ -132,15 +188,12 @@ def _process_session(session_id: str, config) -> None:
                 # 여전히 기대하는 seq_no가 아님 — 되돌리기
                 push_segment_front(session_id, segment_raw)
 
-        if time.time() - wait_since > GAP_TIMEOUT_SEC:
-            _handle_lost(session_id, expected_seq)
-        else:
-            log.info(
-                "gap_waiting",
-                session_id=session_id,
-                expected_seq=expected_seq,
-                elapsed_sec=round(time.time() - wait_since, 2),
-            )
+        log.info(
+            "gap_waiting",
+            session_id=session_id,
+            expected_seq=expected_seq,
+            elapsed_sec=round(time.time() - wait_since, 2),
+        )
         return
 
     # 일반 처리
@@ -154,20 +207,26 @@ def _process_session(session_id: str, config) -> None:
 
     # seq_no 순차 검증
     last_seq = _get_last_seq(session_id)
-    if last_seq is not None and seq_no != last_seq + 1:
-        gap_info = pickle.dumps({
-            "expected_seq": last_seq + 1,
-            "wait_since":   time.time(),
-            "pending_raw":  segment_raw,
-        })
-        redis_buffer.set(_gap_wait_key(session_id), gap_info)
-        log.warning(
-            "seq_gap_detected",
-            session_id=session_id,
-            expected=last_seq + 1,
-            got=seq_no,
-        )
-        return
+    if last_seq is not None:
+        if seq_no <= last_seq:
+            # LOST 확정 후 뒤늦게 도착한 신호 → DELAYED, window 미포함
+            _handle_delayed(session_id, signal_id, seq_no)
+            return
+        if seq_no != last_seq + 1:
+            # 순서 불일치 → gap 대기
+            gap_info = pickle.dumps({
+                "expected_seq": last_seq + 1,
+                "wait_since":   time.time(),
+                "pending_raw":  segment_raw,
+            })
+            redis_buffer.set(_gap_wait_key(session_id), gap_info)
+            log.warning(
+                "seq_gap_detected",
+                session_id=session_id,
+                expected=last_seq + 1,
+                got=seq_no,
+            )
+            return
 
     _push_to_signals(session_id, signal_id, seq_no, segment_raw, config)
 
