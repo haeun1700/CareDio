@@ -148,8 +148,7 @@ async def send_record(
                 detail="First seq_no must be 0.",
             )
 
-        # 3. CSV 파일 읽기 및 저장
-        # TODO: NFS 마운트 경로로 교체 (현재는 로컬 폴더에 임시 저장)
+        # 3. CSV 파일 읽기 및 NFS 저장
         raw_bytes = await file.read()
         segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(session_id)
         segment_dir.mkdir(parents=True, exist_ok=True)
@@ -273,7 +272,6 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
             final_seq_no=body.final_seq_no,
         )
 
-        # TODO: finalize_analysis 태스크 트리거
         complete_session.delay(body.session_id)
 
         log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
