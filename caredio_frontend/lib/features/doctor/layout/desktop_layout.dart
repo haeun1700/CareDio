@@ -1,6 +1,8 @@
 import 'dart:ui';
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:caredio_frontend/features/auth/auth_service.dart';
 
 class DesktopLayout extends StatelessWidget {
   final Widget child;
@@ -84,9 +86,10 @@ class DesktopLayout extends StatelessWidget {
                     width: double.infinity,
                     height: 40,
                     child: ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
+                        await logout();
                         Navigator.of(context).pop();
-                        context.go('/');
+                        if (context.mounted) context.go('/');
                       },
                       style: ButtonStyle(
                         backgroundColor: WidgetStateProperty.all(Colors.red),
