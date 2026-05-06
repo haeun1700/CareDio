@@ -228,7 +228,6 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
 
 def create_signal(
     db: Session,
-    batch_id: int,
     seq_no: int,
     duration: int,
     start_at: Optional[datetime] = None,
@@ -238,7 +237,6 @@ def create_signal(
     send_at: Optional[datetime] = None,
 ) -> Signal:
     obj = Signal(
-        batch_id=batch_id,
         seq_no=seq_no,
         duration=duration,
         start_at=start_at,

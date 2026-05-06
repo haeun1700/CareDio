@@ -24,7 +24,6 @@ from packages.db.crud.caredio import (
     update_session,
     create_batch,
     create_preprocessing,
-    get_preprocessing_by_session,
     get_last_signal,
     create_signal,
 )
@@ -193,17 +192,12 @@ async def send_record(
                 detail="Hash mismatch."
             )
 
-        # 5. preprocessing 조회 후 signal DB 기록
-        preprocessing = get_preprocessing_by_session(db, session_id)
-        if not preprocessing:
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Preprocessing record not found.")
-
+        # 5. signal DB 기록 — batch 매핑은 후속 단계(슬라이딩 윈도우 로직)에서 batch_signal 로 처리
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
         signal = create_signal(
             db,
-            batch_id=preprocessing.id,
             seq_no=seq_no,
             duration=duration,
             start_at=start_at,

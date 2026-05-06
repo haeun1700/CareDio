@@ -3,7 +3,7 @@
 
 from .session import Base
 from .models.user import Doctor, Patient
-from .models.recording import RecordSession, Batch, Preprocessing, Signal
+from .models.recording import RecordSession, Batch, Preprocessing, Signal, BatchSignal
 from .models.analysis import AIModel, Feature, PredictResult, PredictFeature
 from .models.clinical import SeizureDiary, MedicationDiary, HrvBookmark, EmergencyContact
 from .models.alert import Alert
@@ -12,7 +12,7 @@ from .models.system import Config, Audit, EnumCodeGroup, EnumCodeDetail
 __all__ = [
     "Base",
     "Doctor", "Patient",
-    "RecordSession", "Batch", "Preprocessing", "Signal",
+    "RecordSession", "Batch", "Preprocessing", "Signal", "BatchSignal",
     "AIModel", "Feature", "PredictResult", "PredictFeature",
     "SeizureDiary", "MedicationDiary", "HrvBookmark", "EmergencyContact",
     "Alert",

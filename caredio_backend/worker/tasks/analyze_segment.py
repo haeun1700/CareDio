@@ -44,11 +44,11 @@ log = structlog.get_logger("worker.tasks.analyze_segment")
 # ── NFS 저장 ──────────────────────────────────────────────────────
 
 def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) -> str:
-    """cleaned signal 을 NFS(=ECG_MERGE_DIR) 에 .csv 로 저장하고 경로 반환."""
-    base = Path(settings.ECG_MERGE_DIR) / str(session_id)
+    """cleaned signal 을 NFS(=ECG_PREPROCESS_DIR) 에 .npy 로 저장하고 경로 반환."""
+    base = Path(settings.ECG_PREPROCESS_DIR) / str(session_id)
     base.mkdir(parents=True, exist_ok=True)
-    file_path = base / f"{batch_id}.csv"
-    np.savetxt(file_path, cleaned, delimiter=",")
+    file_path = base / f"{batch_id}.npy"
+    np.save(file_path, cleaned)
     return str(file_path)
 
 
