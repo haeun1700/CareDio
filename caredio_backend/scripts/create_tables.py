@@ -45,6 +45,19 @@ def migrate_columns():
     print("마이그레이션 완료.\n")
 
 
+def migrate_seizure_diary():
+    """seizure_diary 테이블에 deleted_at 컬럼 및 patient_id 인덱스 추가."""
+    statements = [
+        "ALTER TABLE seizure_diary ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;",
+        "CREATE INDEX IF NOT EXISTS ix_seizure_diary_patient_id ON seizure_diary(patient_id);",
+    ]
+    with engine.begin() as conn:
+        for sql in statements:
+            print(f"  실행: {sql}")
+            conn.execute(text(sql))
+    print("seizure_diary 마이그레이션 완료.\n")
+
+
 def migrate_sliding_window():
     """슬라이딩 윈도우 도입에 따른 signal ↔ batch 관계 재편.
 
@@ -97,6 +110,8 @@ if __name__ == "__main__":
         migrate_columns()
     elif "--migrate-window" in sys.argv:
         migrate_sliding_window()
+    elif "--migrate-seizure-diary" in sys.argv:
+        migrate_seizure_diary()
     else:
         create_tables()
     show_tables()
