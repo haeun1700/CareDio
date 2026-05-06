@@ -1,6 +1,7 @@
 # packages/core/log_helper.py
 
 import time
+import uuid
 import functools
 import asyncio
 import structlog
@@ -28,7 +29,7 @@ def access_log(action_success: str, action_failure: str, task_name: str):
                 input_data = _extract_input(kwargs)
                 keycloak_id = _extract_keycloak_id(kwargs)
                 session_id = kwargs.get("session_id") or input_data.get("session_id")
-                task_id = str(kwargs.get("task_id") or input_data.get("task_id", ""))
+                task_id = str(kwargs.get("task_id") or input_data.get("task_id") or uuid.uuid4())
                 start_time = time.perf_counter()
                 created_at = datetime.now(timezone.utc)
 
@@ -60,7 +61,7 @@ def access_log(action_success: str, action_failure: str, task_name: str):
                 input_data = _extract_input(kwargs)
                 keycloak_id = _extract_keycloak_id(kwargs)
                 session_id = kwargs.get("session_id") or input_data.get("session_id")
-                task_id = str(kwargs.get("task_id") or input_data.get("task_id", ""))
+                task_id = str(kwargs.get("task_id") or input_data.get("task_id") or uuid.uuid4())
                 start_time = time.perf_counter()
                 created_at = datetime.now(timezone.utc)
 
