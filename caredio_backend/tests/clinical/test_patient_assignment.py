@@ -615,3 +615,149 @@ def test_get_patient_detail_openapi_schema_is_object():
         path_schema = node
 
     assert path_schema.get("type") == "object"
+
+
+def test_unassign_patient_returns_200_and_clears_doctor_id():
+    doctor = _make_doctor()
+    patient = _make_detail_patient(doctor_id=doctor.id)
+
+    def _unassign_side_effect(db, *, patient):
+        patient.doctor_id = None
+        patient.updated_at = datetime.now(timezone.utc)
+        return patient
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        patch(f"{_CRUD_MODULE}.unassign_patient_from_doctor", side_effect=_unassign_side_effect) as mock_unassign,
+        TestClient(app) as client,
+    ):
+        response = client.delete(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "배정 해제 완료"}
+    assert patient.doctor_id is None
+    mock_unassign.assert_called_once_with(ANY, patient=patient)
+
+
+def test_unassign_patient_returns_404_when_patient_not_found():
+    doctor = _make_doctor()
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.get_patient_by_id", return_value=None),
+        TestClient(app) as client,
+    ):
+        response = client.delete(f"{_API_PATH}/999")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_FOUND"
+
+
+def test_unassign_patient_returns_403_when_assigned_to_other_doctor():
+    doctor = _make_doctor(doctor_id=3)
+    patient = _make_detail_patient(doctor_id=99)
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        TestClient(app) as client,
+    ):
+        response = client.delete(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_ASSIGNED_TO_DOCTOR"
+
+
+def test_unassign_patient_returns_403_when_patient_not_assigned():
+    doctor = _make_doctor()
+    patient = _make_detail_patient(doctor_id=None)
+
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=doctor),
+        patch(f"{_CRUD_MODULE}.get_patient_by_id", return_value=patient),
+        TestClient(app) as client,
+    ):
+        response = client.delete(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "PATIENT_NOT_ASSIGNED_TO_DOCTOR"
+
+
+def test_unassign_patient_returns_403_without_doctor_role():
+    patient_auth_user = AuthUser(
+        sub="patient-sub",
+        username="patient_test",
+        email="patient_test@example.com",
+        roles=["patient"],
+        client_id="oceansbio-windows",
+    )
+
+    async def _patient_override() -> AuthUser:
+        return patient_auth_user
+
+    app.dependency_overrides[get_current_user] = _patient_override
+
+    with TestClient(app) as client:
+        response = client.delete(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+
+
+def test_unassign_patient_returns_404_when_doctor_not_found():
+    app.dependency_overrides[require_doctor] = _doctor_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_doctor_by_keycloak_id", return_value=None),
+        TestClient(app) as client,
+    ):
+        response = client.delete(f"{_API_PATH}/12")
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "DOCTOR_NOT_FOUND"
+
+
+def test_unassign_patient_openapi_schema_is_object():
+    with TestClient(app) as client:
+        schema = client.get("/openapi.json").json()
+
+    detail_path = f"{_API_PATH}/{{patient_id}}"
+    path_schema = (
+        schema["paths"][detail_path]["delete"]
+        ["responses"]["200"]
+        ["content"]["application/json"]
+        ["schema"]
+    )
+    if "$ref" in path_schema:
+        ref = path_schema["$ref"].lstrip("#/").split("/")
+        node = schema
+        for part in ref:
+            node = node[part]
+        path_schema = node
+
+    assert path_schema.get("type") == "object"

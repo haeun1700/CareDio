@@ -28,6 +28,18 @@ def assign_patient_to_doctor(db: Session, doctor_id: int, patient_id: int) -> tu
     return patient, assigned_at
 
 
+def unassign_patient_from_doctor(db: Session, *, patient: Patient) -> Patient:
+    patient.doctor_id = None
+    patient.updated_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+        db.refresh(patient)
+    except Exception:
+        db.rollback()
+        raise
+    return patient
+
+
 def get_patient_by_id(db: Session, patient_id: int) -> Optional[Patient]:
     return (
         db.query(Patient)
