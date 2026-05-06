@@ -65,8 +65,33 @@ class _LoginDesktopState extends State<LoginDesktop> {
       final codeChallenge = generateCodeChallenge(codeVerifier);
 
       // 2. Loopback 서버 먼저 시작 (브라우저 열기 전에!)
-      final codeFuture = _waitForCode();
+      if (Platform.isWindows) {
+        final codeFuture = _waitForCode();
 
+        final code = await codeFuture.timeout(
+          const Duration(minutes: 2),
+          onTimeout: () => null,
+        );
+
+        if (code == null) {
+          throw Exception('로그인 시간이 초과되었거나 코드를 받지 못했습니다.');
+        }
+        debugPrint('Authorization code received');
+
+        // 5. Keycloak token endpoint 직접 호출
+        final tokens = await exchangeToken(code, codeVerifier);
+        if (tokens == null) {
+          throw Exception('토큰 발급에 실패했습니다.');
+        }
+
+        final accessToken = tokens['access_token'] as String;
+        final refreshToken = tokens['refresh_token'] as String;
+
+        AuthToken.instance.setTokens(
+          access: accessToken,
+          refresh: refreshToken,
+        );
+      }
       // 3. Keycloak 로그인 URL 생성 & 브라우저 열기
       final authUri = Uri.parse('${AuthConstants.keycloakBase}/auth').replace(
         queryParameters: {
@@ -86,27 +111,6 @@ class _LoginDesktopState extends State<LoginDesktop> {
         throw Exception('브라우저를 열 수 없습니다.');
       }
 
-      // 4. authorization code 수신 대기 (타임아웃 2분)
-      final code = await codeFuture.timeout(
-        const Duration(minutes: 2),
-        onTimeout: () => null,
-      );
-
-      if (code == null) {
-        throw Exception('로그인 시간이 초과되었거나 코드를 받지 못했습니다.');
-      }
-      debugPrint('Authorization code received');
-
-      // 5. Keycloak token endpoint 직접 호출
-      final tokens = await exchangeToken(code, codeVerifier);
-      if (tokens == null) {
-        throw Exception('토큰 발급에 실패했습니다.');
-      }
-
-      final accessToken = tokens['access_token'] as String;
-      final refreshToken = tokens['refresh_token'] as String;
-
-      AuthToken.instance.setTokens(access: accessToken, refresh: refreshToken);
       context.go('/patients');
     } catch (e) {
       debugPrint('Login error: $e');
