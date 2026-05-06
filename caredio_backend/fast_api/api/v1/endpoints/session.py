@@ -54,7 +54,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     session = None
     try:
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
-        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="stream")
+        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="STREAM")
 
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
