@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:dio/dio.dart';
 
 class CustomInterceptor extends Interceptor {
@@ -8,9 +9,7 @@ class CustomInterceptor extends Interceptor {
   ) async {
     print('[REQ] ${options.method} ${options.path}');
 
-    //TODO: 실제로는 저장된 토큰을 가져와야 함
-
-    final token = 'ACCESS_TOKEN';
+    final token = AuthToken.instance.accessToken;
 
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
