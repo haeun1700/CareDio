@@ -14,6 +14,9 @@ class MobileLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: child, bottomNavigationBar: bottomNavigationBar);
+    return Scaffold(
+      body: Padding(padding: const EdgeInsets.only(top: 40), child: child),
+      bottomNavigationBar: bottomNavigationBar,
+    );
   }
 }

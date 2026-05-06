@@ -24,7 +24,6 @@ from packages.db.crud.caredio import (
     update_session,
     create_batch,
     create_preprocessing,
-    get_preprocessing_by_session,
     get_last_signal,
     create_signal,
 )
@@ -54,7 +53,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     session = None
     try:
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
-        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="stream")
+        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="STREAM")
 
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
@@ -108,7 +107,7 @@ async def send_record(
     signal_file: Path | None = None
     try:
         # 1. 세션 유효성 검사
-        # RECORDING 또는 TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
+        # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
         # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
         session = get_session(db, session_id)
         if not session:
@@ -124,19 +123,28 @@ async def send_record(
         # 2. seq_no 연속성 검증 + 60초 갭 검사
         last_signal = get_last_signal(db, session_id)
 
-        # 직전 send 후 60초 이상 경과 → status TERMINATED_BY_TIMEOUT 마킹 (요청은 정상 수신)
+        # 진입 시점 status 스냅샷 — update_session 후 SQLAlchemy identity map에 의해
+        # session.status 가 즉시 갱신되므로, 같은 요청 안에서 RECORDING→TIMEOUT→TIMEOUT_PROCESSING
+        # 연쇄 전이가 발생하지 않도록 분기 기준은 entry_status로 고정한다.
+        entry_status = session.status
+
+        # 직전 send 후 60초 이상 경과 → RECORDING이었던 세션을 TIMEOUT으로 마킹 (요청은 정상 수신)
         if (
-            last_signal is not None
+            entry_status == "RECORDING"
+            and last_signal is not None
             and last_signal.send_at is not None
-            and session.status == "RECORDING"
             and (datetime.now(timezone.utc) - last_signal.send_at).total_seconds() >= 60
         ):
-            update_session(db, session_id, status="TERMINATED_BY_TIMEOUT")
+            update_session(db, session_id, status="TIMEOUT")
             log.warning(
                 "session_marked_timeout_on_send",
                 session_id=session_id,
                 gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
             )
+        # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
+        elif entry_status == "TIMEOUT":
+            update_session(db, session_id, status="TIMEOUT_PROCESSING")
+            log.info("session_timeout_processing", session_id=session_id)
 
         if last_signal is not None:
             expected = last_signal.seq_no + 1
@@ -153,8 +161,7 @@ async def send_record(
                 detail="First seq_no must be 0.",
             )
 
-        # 3. CSV 파일 읽기 및 저장
-        # TODO: NFS 마운트 경로로 교체 (현재는 로컬 폴더에 임시 저장)
+        # 3. CSV 파일 읽기 및 NFS 저장
         raw_bytes = await file.read()
         segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(session_id)
         segment_dir.mkdir(parents=True, exist_ok=True)
@@ -203,7 +210,6 @@ async def send_record(
         )
         signal = create_signal(
             db,
-            batch_id=preprocessing.id,
             seq_no=seq_no,
             duration=duration,
             start_at=start_at,
@@ -275,24 +281,25 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
                 received=body.final_seq_no,
             )
 
-        # 3. 세션 완료 처리
+        # 3. 세션 완료 처리 — TIMEOUT_PROCESSING에서 끝났다면 COMPLETED_WITH_TIMEOUT 으로 종료
+        new_status = "COMPLETED_WITH_TIMEOUT" if session.status == "TIMEOUT_PROCESSING" else "COMPLETING"
+
         update_session(
             db,
             body.session_id,
-            status="COMPLETING",
+            status=new_status,
             end_at=datetime.now(timezone.utc),
             final_seq_no=body.final_seq_no,
         )
 
-        # TODO: finalize_analysis 태스크 트리거
         complete_session.delay(body.session_id)
 
-        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no)
+        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no, status=new_status)
 
         return FinishRecordResponse(
             session_id=body.session_id,
             final_seq_no=body.final_seq_no,
-            status="COMPLETING",
+            status=new_status,
             message="Recording finishing.",
         )
 

@@ -1,7 +1,9 @@
 """
 테이블 생성 및 확인 스크립트.
-프로젝트 루트에서 실행: python scripts/create_tables.py
-마이그레이션:          python scripts/create_tables.py --migrate
+프로젝트 루트에서 실행:
+  python scripts/create_tables.py                  # 신규 부트스트랩 (Base.metadata.create_all)
+  python scripts/create_tables.py --migrate        # 컬럼명 일회성 마이그레이션
+  python scripts/create_tables.py --migrate-window # signal/batch_signal 슬라이딩 윈도우 전환
 """
 import sys
 from sqlalchemy import inspect, text
@@ -48,6 +50,44 @@ def migrate_columns():
     print("마이그레이션 완료.\n")
 
 
+def migrate_sliding_window():
+    """슬라이딩 윈도우 도입에 따른 signal ↔ batch 관계 재편.
+
+    - signal.batch_id 컬럼 + ix_signal_batch_seq 인덱스 제거
+    - ix_signal_seq 인덱스 신설
+    - batch_signal junction 테이블 + ix_batch_signal_batch_seq 인덱스 생성
+
+    ⚠️ 기존 signal.batch_id 데이터를 batch_signal 로 옮기는 데이터 마이그레이션은
+       이 함수에 포함돼 있지 않다. 운영 데이터가 있다면 DROP 전에 별도 백필이 필요하다.
+    """
+    statements = [
+        # signal: batch_id 제거 (FK / 인덱스 / 컬럼)
+        "ALTER TABLE signal DROP CONSTRAINT IF EXISTS signal_batch_id_fkey;",
+        "DROP INDEX IF EXISTS ix_signal_batch_seq;",
+        "ALTER TABLE signal DROP COLUMN IF EXISTS batch_id;",
+        "CREATE INDEX IF NOT EXISTS ix_signal_seq ON signal(seq_no);",
+
+        # batch_signal junction
+        """
+        CREATE TABLE IF NOT EXISTS batch_signal (
+            signal_id  INTEGER     NOT NULL REFERENCES signal(id),
+            batch_id   INTEGER     NOT NULL REFERENCES batch(id),
+            seq_no     INTEGER     NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (signal_id, batch_id)
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_batch_signal_batch_seq ON batch_signal(batch_id, seq_no);",
+    ]
+
+    with engine.begin() as conn:
+        for sql in statements:
+            print(f"  실행: {sql.strip()}")
+            conn.execute(text(sql))
+
+    print("슬라이딩 윈도우 마이그레이션 완료.\n")
+
+
 def show_tables():
     for label, eng in (("APP_DB", engine), ("AUDIT_DB", audit_engine)):
         inspector = inspect(eng)
@@ -62,6 +102,8 @@ def show_tables():
 if __name__ == "__main__":
     if "--migrate" in sys.argv:
         migrate_columns()
+    elif "--migrate-window" in sys.argv:
+        migrate_sliding_window()
     else:
         create_tables()
     show_tables()

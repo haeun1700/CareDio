@@ -35,8 +35,9 @@ class Settings(BaseSettings):
     REDIS_CACHE_EXPIRATION_SECONDS: int = 3600    # 1시간으로 설정
 
     # 4. Celery 메시지 큐 설정
-    ECG_SEGMENT_DIR: str
-    ECG_MERGE_DIR: str
+    ECG_SEGMENT_DIR: str        # 10초 단위 raw 세그먼트 (.csv)
+    ECG_PREPROCESS_DIR: str     # 전처리(cleaned) 결과 (.npy)
+    ECG_MERGE_DIR: str          # 병합(merged) 결과 전용
 
     # 5. Keycloak 설정
     KEYCLOAK_BASE_URL: str = ""

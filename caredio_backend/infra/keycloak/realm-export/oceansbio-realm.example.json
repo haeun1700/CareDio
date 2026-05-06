@@ -321,6 +321,7 @@
       "security-admin-console": [],
       "admin-cli": [],
       "oceansbio-windows": [],
+      "oceansbio-android": [],
       "account-console": [],
       "broker": [
         {
@@ -476,7 +477,7 @@
   "webAuthnPolicyPasswordlessExtraOrigins": [],
   "users": [
     {
-      "id": "bb59ccc7-5a5e-4ec0-af16-4a51bfd388df",
+      "id": "2d356182-08d2-4dbc-84ef-e142d5be93e6",
       "username": "doctor_test",
       "firstName": "Doctor",
       "lastName": "Test",
@@ -495,7 +496,7 @@
       "groups": []
     },
     {
-      "id": "b87f66a6-d37d-4c37-95b6-aa0899c43f41",
+      "id": "0bc374f8-4e2c-40a6-b721-41fa7a49264b",
       "username": "patient_test",
       "firstName": "Patient",
       "lastName": "Test",
@@ -814,6 +815,80 @@
         {
           "id": "50c5d7f9-ec0c-465a-9024-0fa7d3f8b81f",
           "name": "aud-oceansbio-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "oceansbio-backend",
+            "id.token.claim": "false",
+            "lightweight.claim": "false",
+            "introspection.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt"
+      ]
+    },
+    {
+      "id": "c0a66164-2b43-4863-8a25-e0bb4bc1a8d7",
+      "clientId": "oceansbio-android",
+      "name": "oceansbio-android",
+      "description": "",
+      "rootUrl": "",
+      "adminUrl": "",
+      "baseUrl": "",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "redirectUris": [
+        "com.oceansbio.android://callback"
+      ],
+      "webOrigins": [],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "publicClient": true,
+      "frontchannelLogout": true,
+      "protocol": "openid-connect",
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "use.refresh.tokens": "true",
+        "oidc.ciba.grant.enabled": "false",
+        "client.use.lightweight.access.token.enabled": "false",
+        "backchannel.logout.session.required": "true",
+        "client_credentials.use_refresh_token": "false",
+        "acr.loa.map": "{}",
+        "require.pushed.authorization.requests": "false",
+        "tls.client.certificate.bound.access.tokens": "false",
+        "display.on.consent.screen": "false",
+        "pkce.code.challenge.method": "S256",
+        "token.response.type.bearer.lower-case": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "protocolMappers": [
+        {
+          "id": "7c4592ea-25d9-4a15-9228-f56ae1d6ca3a",
+          "name": "audience-oceansbio-backend",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
