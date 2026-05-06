@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import 'dart:io';
 import 'login_mobile.dart';
 import 'login_desktop.dart';
 
@@ -8,7 +8,7 @@ class LoginScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).size.width > 600) {
+    if (Platform.isWindows) {
       return const LoginDesktop();
     } else {
       return const LoginMobile();

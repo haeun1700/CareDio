@@ -6,6 +6,16 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 
+String? _codeVerifier;
+
+void saveCodeVerifier(String verifier) {
+  _codeVerifier = verifier;
+}
+
+String? getStoredCodeVerifier() {
+  return _codeVerifier;
+}
+
 // ── PKCE 유틸 ─────────────────────────────────────────────────────────────
 String generateCodeVerifier() {
   final random = Random.secure();
