@@ -64,3 +64,8 @@ class AssignedPatientDetailResponse(BaseModel):
     status: str = Field(..., examples=["success"])
     message: str = Field(..., examples=["조회 성공"])
     data: AssignedPatientDetailData
+
+
+class PatientUnassignResponse(BaseModel):
+    status: str = Field(..., examples=["success"])
+    message: str = Field(..., examples=["배정 해제 완료"])

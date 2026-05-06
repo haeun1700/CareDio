@@ -11,6 +11,7 @@ from packages.db.crud.clinical.patient_assignment import (
     get_patient,
     get_patient_by_id,
     assign_patient_to_doctor,
+    unassign_patient_from_doctor,
     count_patients_assigned_to_doctor,
     list_patients_assigned_to_doctor,
 )
@@ -23,6 +24,7 @@ from packages.schemas.clinical.patient_assignment import (
     AssignedPatientListResponse,
     AssignedPatientDetailData,
     AssignedPatientDetailResponse,
+    PatientUnassignResponse,
 )
 
 log = structlog.get_logger("patient_assignment")
@@ -168,5 +170,50 @@ def get_assigned_patient_detail(
     except Exception as ex:
         log.exception("get_assigned_patient_detail_failed", error=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="환자 상세 조회에 실패했습니다.")
+    finally:
+        structlog.contextvars.clear_contextvars()
+
+
+@router.delete("/{patient_id}", response_model=PatientUnassignResponse)
+def unassign_patient(
+    patient_id: int,
+    current_user: AuthUser = Depends(require_doctor),
+    db: Session = Depends(get_db),
+):
+    structlog.contextvars.bind_contextvars(patient_id=patient_id)
+    try:
+        doctor = get_doctor_by_keycloak_id(db, current_user.sub)
+        if not doctor:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "DOCTOR_NOT_FOUND", "message": "Doctor not found."},
+            )
+
+        patient = get_patient_by_id(db, patient_id)
+        if not patient:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "PATIENT_NOT_FOUND", "message": "Patient not found."},
+            )
+
+        if patient.doctor_id != doctor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "PATIENT_NOT_ASSIGNED_TO_DOCTOR",
+                    "message": "본인의 담당 환자만 해제할 수 있습니다.",
+                },
+            )
+
+        unassign_patient_from_doctor(db, patient=patient)
+        log.info("patient_unassigned", doctor_id=doctor.id, patient_id=patient_id)
+
+        return PatientUnassignResponse(status="success", message="배정 해제 완료")
+
+    except HTTPException:
+        raise
+    except Exception as ex:
+        log.exception("patient_unassignment_failed", error=str(ex))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="환자 배정 해제에 실패했습니다.")
     finally:
         structlog.contextvars.clear_contextvars()
