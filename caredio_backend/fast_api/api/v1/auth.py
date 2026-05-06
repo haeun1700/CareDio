@@ -9,7 +9,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.get("/me")
-@access_log(action_success="me_success", action_failure="me_failed", task_name="me")
 async def get_me(
     current_user: AuthUser = Depends(get_current_user),
 ):
