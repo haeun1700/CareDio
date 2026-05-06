@@ -5,28 +5,41 @@ import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'dart:async';
+
+Completer<String?>? _codeCompleter;
 
 // ── Loopback 서버: authorization code 수신 ────────────────────────────────
 Future<String?> _waitForCode() async {
   HttpServer? server;
+  _codeCompleter = Completer<String?>();
   try {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 49152);
-    final request = await server.first; // 첫 번째 요청만 기다림
-    final code = request.uri.queryParameters['code'];
 
-    // 브라우저에 완료 메시지 표시
-    request.response
-      ..statusCode = 200
-      ..headers.contentType = ContentType.html
-      ..write('<h2>로그인 완료! 앱으로 돌아가세요.</h2>')
-      ..close();
+    server.listen((request) async {
+      if (request.uri.path == '/callback') {
+        final code = request.uri.queryParameters['code'];
+        request.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.html
+          ..write(
+            '<html><body><h2>로그인 완료! 앱으로 돌아가세요.</h2><script>window.close();</script></body></html>',
+          )
+          ..close();
 
-    return code;
+        if (!_codeCompleter!.isCompleted) {
+          _codeCompleter!.complete(code);
+        }
+      }
+    });
+
+    return await _codeCompleter!.future;
   } catch (e) {
     debugPrint('Loopback server error: $e');
     return null;
   } finally {
     await server?.close();
+    _codeCompleter = null;
   }
 }
 
@@ -40,12 +53,10 @@ class LoginDesktop extends StatefulWidget {
 
 class _LoginDesktopState extends State<LoginDesktop> {
   bool _isLoading = false;
-  String? _errorMessage;
 
   Future<void> _login() async {
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
     });
 
     try {
@@ -99,14 +110,20 @@ class _LoginDesktopState extends State<LoginDesktop> {
       context.go('/patients');
     } catch (e) {
       debugPrint('Login error: $e');
-      if (mounted) {
-        setState(() => _errorMessage = e.toString());
-      }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  void _cancelLogin() {
+    if (_codeCompleter != null && !_codeCompleter!.isCompleted) {
+      _codeCompleter!.complete(null);
+    }
+    setState(() {
+      _isLoading = false;
+    });
   }
 
   @override
@@ -138,21 +155,7 @@ class _LoginDesktopState extends State<LoginDesktop> {
                 ).textTheme.headlineLarge?.copyWith(color: Colors.black),
               ),
               const SizedBox(height: 32),
-              if (_errorMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red[50],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: const TextStyle(color: Colors.red),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
+
               SizedBox(
                 width: 300,
                 height: 48,
@@ -184,6 +187,12 @@ class _LoginDesktopState extends State<LoginDesktop> {
                   ),
                 ),
               ),
+              // 로그인 중일 때 취소 버튼 추가
+              if (_isLoading)
+                TextButton(
+                  onPressed: _cancelLogin,
+                  child: const Text('취소', style: TextStyle(color: Colors.grey)),
+                ),
             ],
           ),
         ),
