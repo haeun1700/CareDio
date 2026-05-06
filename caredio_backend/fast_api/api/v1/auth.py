@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import get_current_user, require_role
 from packages.core.auth_user import AuthUser
+from packages.core.log_helper import access_log
 from packages.core.keycloak_client import (
     build_authorization_url,
     exchange_authorization_code,
@@ -138,6 +139,7 @@ def _build_login_data(token_response: dict, claims: dict, db: Session) -> LoginD
 
 
 @router.post("/login", response_model=LoginResponse, response_model_exclude_none=True)
+@access_log(action_success="login_success", action_failure="login_failed", task_name="login")
 async def login(body: LoginRequest, db: Session = Depends(get_db)):
     try:
         token_response = await exchange_authorization_code(
@@ -159,6 +161,7 @@ async def login(body: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=RefreshResponse, response_model_exclude_none=True)
+@access_log(action_success="refresh_success", action_failure="refresh_failed", task_name="refresh")
 async def refresh_access_token(body: RefreshTokenRequest):
     try:
         token_response = await refresh_token(body.refresh_token)
@@ -173,6 +176,7 @@ async def refresh_access_token(body: RefreshTokenRequest):
 
 
 @router.post("/logout", response_model=LogoutResponse)
+@access_log(action_success="logout_success", action_failure="logout_failed", task_name="logout")
 async def logout(body: LogoutRequest):
     try:
         await logout_token(body.refresh_token)
@@ -183,6 +187,7 @@ async def logout(body: LogoutRequest):
 
 
 @router.get("/me")
+@access_log(action_success="me_success", action_failure="me_failed", task_name="me")
 async def get_me(
     current_user: AuthUser = Depends(get_current_user),
 ):
