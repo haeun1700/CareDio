@@ -26,3 +26,34 @@ def assign_patient_to_doctor(db: Session, doctor_id: int, patient_id: int) -> tu
         db.rollback()
         raise
     return patient, assigned_at
+
+
+def count_patients_assigned_to_doctor(db: Session, doctor_id: int) -> int:
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.doctor_id == doctor_id,
+            Patient.deleted_at.is_(None),
+        )
+        .count()
+    )
+
+
+def list_patients_assigned_to_doctor(
+    db: Session,
+    doctor_id: int,
+    *,
+    offset: int,
+    limit: int,
+) -> list[Patient]:
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.doctor_id == doctor_id,
+            Patient.deleted_at.is_(None),
+        )
+        .order_by(Patient.id.asc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )

@@ -1,7 +1,9 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
+
+# ── 271: POST /api/v1/clinical/patient-assignments ───────────────
 
 class PatientAssignmentRequest(BaseModel):
     patient_id: int = Field(..., gt=0, examples=[12], description="배정할 환자 ID")
@@ -19,3 +21,27 @@ class PatientAssignmentResponse(BaseModel):
     status: str = Field(..., examples=["success"])
     message: str = Field(..., examples=["환자 배정 완료"])
     data: PatientAssignmentData
+
+
+# ── 272: GET /api/v1/clinical/patient-assignments ────────────────
+
+class AssignedPatientItem(BaseModel):
+    patient_id: int = Field(..., examples=[12])
+    name: str = Field(..., examples=["홍길동"])
+    gender: str | None = Field(None, examples=["M"])
+    birthday: date | None = Field(None, examples=["1990-05-15"])
+    phone_number: str | None = Field(None, examples=["010-1234-5678"])
+    created_at: datetime = Field(..., examples=["2026-04-20T10:00:00Z"])
+
+
+class AssignedPatientListData(BaseModel):
+    total: int = Field(..., examples=[15])
+    page: int = Field(..., examples=[1])
+    size: int = Field(..., examples=[20])
+    items: list[AssignedPatientItem]
+
+
+class AssignedPatientListResponse(BaseModel):
+    status: str = Field(..., examples=["success"])
+    message: str = Field(..., examples=["조회 성공"])
+    data: AssignedPatientListData
