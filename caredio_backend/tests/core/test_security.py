@@ -35,7 +35,10 @@ os.environ.setdefault("KEYCLOAK_WINDOWS_CLIENT_ID", "oceansbio-windows")
 os.environ.setdefault("KEYCLOAK_ANDROID_CLIENT_ID", "oceansbio-android")
 
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from starlette.requests import Request
 
+from fast_api.api import dependencies as api_dependencies
 from packages.core.auth_user import AuthUser
 from packages.core.dependencies import require_role
 from packages.core import security
@@ -104,7 +107,30 @@ def auth_user_with_roles(roles: list[str]) -> AuthUser:
 
 def run_role_guard(required_role: str, roles: list[str]) -> AuthUser:
     role_dependency = require_role(required_role)
-    return asyncio.run(role_dependency(current_user=auth_user_with_roles(roles)))
+    return asyncio.run(role_dependency(request=make_request(), current_user=auth_user_with_roles(roles)))
+
+
+def make_request(
+    *,
+    path: str = "/api/v1/auth/me",
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+) -> Request:
+    raw_headers = [
+        (name.lower().encode("latin-1"), value.encode("latin-1"))
+        for name, value in (headers or {}).items()
+    ]
+    return Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": raw_headers,
+            "client": ("127.0.0.1", 12345),
+            "server": ("testserver", 80),
+            "scheme": "http",
+        }
+    )
 
 
 def test_validate_authorized_party_fails_when_allowed_clients_not_configured(monkeypatch):
@@ -258,3 +284,89 @@ def test_keycloak_default_roles_do_not_satisfy_doctor_or_patient_guards():
         run_role_guard("patient", default_roles)
 
     assert_forbidden_role_error(patient_exc_info, "patient")
+
+
+def test_missing_authorization_header_keeps_401_and_records_audit(monkeypatch):
+    audit_calls = []
+    monkeypatch.setattr(api_dependencies, "record_auth_audit_event", lambda **kwargs: audit_calls.append(kwargs))
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(api_dependencies.get_current_user(request=make_request(), credentials=None))
+
+    assert_auth_error(exc_info, "AUTHORIZATION_HEADER_MISSING")
+    assert len(audit_calls) == 1
+    assert audit_calls[0]["action"] == "AUTH_FAILED"
+    assert audit_calls[0]["code"] == "AUTHORIZATION_HEADER_MISSING"
+
+
+def test_invalid_token_keeps_401_and_records_audit(monkeypatch):
+    async def fake_verify_token(token: str):
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "INVALID_TOKEN", "message": "Token is invalid"},
+        )
+
+    audit_calls = []
+    monkeypatch.setattr(api_dependencies, "verify_token", fake_verify_token)
+    monkeypatch.setattr(api_dependencies, "record_auth_audit_event", lambda **kwargs: audit_calls.append(kwargs))
+
+    request = make_request(headers={"Authorization": "Bearer invalid-token"})
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="invalid-token")
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(api_dependencies.get_current_user(request=request, credentials=credentials))
+
+    assert_auth_error(exc_info, "INVALID_TOKEN")
+    assert len(audit_calls) == 1
+    assert audit_calls[0]["action"] == "AUTH_FAILED"
+    assert audit_calls[0]["code"] == "INVALID_TOKEN"
+
+
+def test_auth_audit_failure_does_not_change_401(monkeypatch):
+    def fail_audit(**kwargs):
+        raise RuntimeError("audit db down")
+
+    monkeypatch.setattr(api_dependencies, "record_auth_audit_event", fail_audit)
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(api_dependencies.get_current_user(request=make_request(), credentials=None))
+
+    assert_auth_error(exc_info, "AUTHORIZATION_HEADER_MISSING")
+
+
+def test_patient_doctor_guard_keeps_403_and_records_audit(monkeypatch):
+    audit_calls = []
+    monkeypatch.setattr(api_dependencies, "record_auth_audit_event", lambda **kwargs: audit_calls.append(kwargs))
+
+    role_dependency = require_role("doctor")
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(
+            role_dependency(
+                request=make_request(path="/api/v1/auth/doctor-only"),
+                current_user=auth_user_with_roles(["patient"]),
+            )
+        )
+
+    assert_forbidden_role_error(exc_info, "doctor")
+    assert len(audit_calls) == 1
+    assert audit_calls[0]["action"] == "AUTH_FORBIDDEN"
+    assert audit_calls[0]["code"] == "INSUFFICIENT_ROLE"
+    assert audit_calls[0]["required_role"] == "doctor"
+
+
+def test_role_audit_failure_does_not_change_403(monkeypatch):
+    def fail_audit(**kwargs):
+        raise RuntimeError("audit db down")
+
+    monkeypatch.setattr(api_dependencies, "record_auth_audit_event", fail_audit)
+
+    role_dependency = require_role("doctor")
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(
+            role_dependency(
+                request=make_request(path="/api/v1/auth/doctor-only"),
+                current_user=auth_user_with_roles(["patient"]),
+            )
+        )
+
+    assert_forbidden_role_error(exc_info, "doctor")
