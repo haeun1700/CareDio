@@ -1,5 +1,6 @@
 CLAUDE.md
 dev_log/
+.claude/settings.local.json
 
 celerybeat-schedule*
 *.bak
@@ -59,5 +60,4 @@ alembic/versions/*.pyc
 infra/keycloak/realm-export/*.json
 !infra/keycloak/realm-export/*.example.json
 
-# Claude Code 개인 로컬 설정 (팀 공유 X)
-.claude/settings.local.json
+
