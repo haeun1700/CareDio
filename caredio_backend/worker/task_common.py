@@ -26,9 +26,10 @@ redis_signal  = _conn(3)
 redis_feature = _conn(4)
 
 # Key 패턴: {prefix}:{session_id}
-BUFFER_KEY_PREFIX  = "buffers:"
-SIGNAL_KEY_PREFIX  = "signals:"
-FEATURE_KEY_PREFIX = "features:"
+BUFFER_KEY_PREFIX       = "buffers:"
+SIGNAL_KEY_PREFIX       = "signals:"
+FEATURE_KEY_PREFIX      = "features:"
+BATCH_WINDOW_KEY_PREFIX = "batch_window:"
 
 # ECG 수신 주기 고정값
 SEGMENT_SECONDS = 10
