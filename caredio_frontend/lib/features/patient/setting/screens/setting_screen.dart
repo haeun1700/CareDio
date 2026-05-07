@@ -27,11 +27,13 @@ class _SettingScreenState extends State<SettingScreen> {
       final res = await dio.get('/api/v1/auth/me');
       final userData = res.data;
       final name = userData['username'];
+      if (!mounted) return;
       setState(() {
         _username = name;
       });
     } catch (e) {
       print("데이터 로드 실패: $e");
+      if (!mounted) return;
       setState(() {
         _username = "정보를 불러올 수 없음";
       });
