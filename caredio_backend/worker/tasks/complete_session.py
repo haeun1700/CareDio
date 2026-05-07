@@ -10,7 +10,7 @@ from worker.pipeline.feature import clear_features
 from worker.task_common import redis_buffer
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, Batch, BatchSignal
+from packages.db.models.recording import Signal, Batch, BatchSignal, RecordSession
 from packages.db.crud.caredio import update_session
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
@@ -41,21 +41,33 @@ def complete_session(self, session_id: int):
         )
         raise self.retry(countdown=RETRY_COUNTDOWN)
 
-    # 2. LOST / DROPPED signal 존재 여부로 최종 상태 결정
+    # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
     try:
+        session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
+        session_status = session.status if session else None
+
+        # LOST는 항상 BatchSignal 레코드를 가짐 (create_lost_signal 보장)
+        # DROPPED는 window 완성 전 gap 시 BatchSignal 없을 수 있어 제외
         has_gap = (
             db.query(Signal)
             .join(BatchSignal, Signal.id == BatchSignal.signal_id)
             .join(Batch, BatchSignal.batch_id == Batch.id)
             .filter(
                 Batch.session_id == session_id,
-                Signal.status.in_(["LOST", "DROPPED"]),
+                Signal.status == "LOST",
             )
             .first()
             is not None
         )
-        final_status = "COMPLETED_WITH_GAP" if has_gap else "COMPLETED"
+
+        if session_status == "TIMEOUT_PROCESSING":
+            final_status = "COMPLETED_WITH_TIMEOUT"
+        elif has_gap:
+            final_status = "COMPLETED_WITH_GAP"
+        else:
+            final_status = "COMPLETED"
+
         update_session(db, session_id, status=final_status)
         log.info("session_completed", session_id=session_id, status=final_status)
     finally:

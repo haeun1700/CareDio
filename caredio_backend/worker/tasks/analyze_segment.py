@@ -23,17 +23,15 @@ import structlog
 
 from packages.core.config import settings
 from packages.db.session import SessionLocal
-from packages.db.models.recording import RecordSession, Signal
+from packages.db.models.recording import RecordSession
 from packages.db.crud.caredio import (
-    bulk_update_signal_status,
     get_or_create_preprocessing,
     update_preprocessing,
     create_feature,
 )
 
 from worker.celery_app import celery_app
-from worker.task_common import get_config
-from worker.pipeline.signal import get_window, trim_window
+from worker.task_common import get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
@@ -55,16 +53,22 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
 # ── Celery 태스크 ─────────────────────────────────────────────────
 
 @celery_app.task(name="worker.tasks.analyze_segment")
-def analyze_segment(session_id: str):
+def analyze_segment(session_id: str, batch_id: int):
     config = get_config()
     max_count = config.redis_signals_max_count
 
-    # 1. Redis_signals window 회수 (처음 N 개만 처리 → trim 과 일치)
-    window_raw = get_window(session_id)
-    if len(window_raw) < max_count:
-        log.warning("window_not_full", session_id=session_id, window_len=len(window_raw))
+    # 1. check_new_signals이 저장한 window 스냅샷 로드 (prefork 환경에서 window가 밀려도 안전)
+    snapshot_key = f"{BATCH_WINDOW_KEY_PREFIX}{batch_id}"
+    snapshot_bytes = redis_signal.get(snapshot_key)
+    if not snapshot_bytes:
+        log.warning("batch_window_missing", session_id=session_id, batch_id=batch_id)
         return
-    window_raw = window_raw[:max_count]
+    window_raw = pickle.loads(snapshot_bytes)
+    redis_signal.delete(snapshot_key)
+
+    if len(window_raw) < max_count:
+        log.warning("window_not_full", session_id=session_id, batch_id=batch_id, window_len=len(window_raw))
+        return
 
     segments = [pickle.loads(raw) for raw in window_raw]
     signal_ids = [s["signal_id"] for s in segments]
@@ -82,13 +86,6 @@ def analyze_segment(session_id: str):
 
     db = SessionLocal()
     try:
-        # batch 식별: window 의 첫 signal_id 로 batch_id 조회
-        first_signal = db.query(Signal).filter(Signal.id == signal_ids[0]).first()
-        if not first_signal:
-            log.error("analyze_first_signal_missing", session_id=session_id, signal_id=signal_ids[0])
-            return
-        batch_id = first_signal.batch_id
-
         import neurokit2 as nk
 
         # 3. fs ≠ TARGET_FS 인 경우 리샘플링 (병합 후, 전처리 전)
@@ -173,9 +170,6 @@ def analyze_segment(session_id: str):
             "n_peaks": result.n_cleaned,
         }))
 
-        # 8. window 신호 상태 DONE
-        bulk_update_signal_status(db, signal_ids, "DONE")
-
         log.info(
             "analyze_complete",
             session_id=session_id, batch_id=batch_id,
@@ -185,16 +179,10 @@ def analyze_segment(session_id: str):
     finally:
         db.close()
 
-    # 9. 처리한 N개만 제거 (텀블링 — 그 사이 쌓인 segment 는 유지)
-    trim_window(session_id, max_count)
+    # 신호 상태(DONE)는 check_new_signals에서 pop 시점에 관리
+    # window trim/재트리거도 check_new_signals의 슬라이딩 pop이 담당
 
-    # 10. finalize_analysis 트리거 (redis_features가 max_count 이상일 때만)
+    # finalize_analysis 트리거 (redis_features가 max_count 이상일 때만)
     if feature_len >= config.redis_features_max_count:
         celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
         log.info("finalize_triggered", session_id=session_id)
-
-    # 11. trim 후에도 window에 충분한 segment가 쌓여있으면 즉시 재트리거
-    remaining = get_window(session_id)
-    if len(remaining) >= max_count:
-        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
-        log.info("analyze_retriggered", session_id=session_id, remaining=len(remaining))

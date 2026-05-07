@@ -12,13 +12,16 @@ import time
 import pickle
 import structlog
 from worker.celery_app import celery_app
-from worker.task_common import get_config, redis_buffer, SEGMENT_SECONDS
+from worker.task_common import get_config, redis_buffer, redis_signal, SEGMENT_SECONDS, BATCH_WINDOW_KEY_PREFIX
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
-from worker.pipeline.signal import push_to_window, get_window, clear_window
+from worker.pipeline.signal import push_to_window, pop_from_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Batch, Signal
-from packages.db.crud.caredio import create_batch, create_preprocessing, create_lost_signal, update_signal_status, bulk_update_signal_status
+from packages.db.models.recording import Batch, BatchSignal, Signal
+from packages.db.crud.caredio import (
+    create_batch, create_preprocessing, create_lost_signal,
+    update_signal_status, bulk_update_signal_status, bulk_create_batch_signals,
+)
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
@@ -96,10 +99,11 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
     """
     db = SessionLocal()
     try:
-        # LOST placeholder 삭제 (같은 session + seq_no)
+        # LOST placeholder 삭제 (BatchSignal 경유로 session 범위 한정)
         lost = (
             db.query(Signal)
-            .join(Batch, Signal.batch_id == Batch.id)
+            .join(BatchSignal, Signal.id == BatchSignal.signal_id)
+            .join(Batch, BatchSignal.batch_id == Batch.id)
             .filter(
                 Batch.session_id == int(session_id),
                 Signal.seq_no == seq_no,
@@ -108,8 +112,8 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
             .first()
         )
         if lost:
+            db.query(BatchSignal).filter(BatchSignal.signal_id == lost.id).delete()
             db.delete(lost)
-            db.flush()
 
         update_signal_status(db, signal_id, "DELAYED")
     finally:
@@ -126,8 +130,17 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
 # ── window push ───────────────────────────────────────────────────
 
 def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: bytes, config) -> None:
+    N = config.redis_signals_max_count
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
+
+    # 슬라이딩: window가 N 초과하면 가장 오래된 1개 pop → DONE
+    popped_signal_id = None
+    if current_len > N:
+        popped_raw = pop_from_window(session_id)
+        if popped_raw:
+            popped_signal_id = pickle.loads(popped_raw)["signal_id"]
+        current_len = N
 
     log.info(
         "segment_to_window",
@@ -135,25 +148,43 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
         signal_id=signal_id,
         seq_no=seq_no,
         window_len=current_len,
-        window_max=config.redis_signals_max_count,
+        window_max=N,
     )
 
-    if current_len == config.redis_signals_max_count:
-        # window 완성 시점에 Batch/Preprocessing 생성 + 전체 signal QUEUED bulk update
-        window_signal_ids = [
-            pickle.loads(raw)["signal_id"]
-            for raw in get_window(session_id)
-        ]
-        db = SessionLocal()
-        try:
-            batch = create_batch(db, int(session_id), config.redis_signals_max_count * SEGMENT_SECONDS)
-            create_preprocessing(db, batch.id)  # status=WAITING
-            bulk_update_signal_status(db, window_signal_ids, "QUEUED")
-        finally:
-            db.close()
+    batch_id = None
+    window_snapshot = None
 
-        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id])
-        log.info("analyze_triggered", session_id=session_id)
+    db = SessionLocal()
+    try:
+        # 새로 들어온 신호 QUEUED, 슬라이드 아웃된 신호 DONE
+        update_signal_status(db, signal_id, "QUEUED")
+        if popped_signal_id:
+            update_signal_status(db, popped_signal_id, "DONE")
+
+        if current_len == N:
+            window_raw = get_window(session_id)
+            segments = [pickle.loads(raw) for raw in window_raw]
+            window_snapshot = window_raw
+
+            batch = create_batch(db, int(session_id), N * SEGMENT_SECONDS)
+            create_preprocessing(db, batch.id)
+            bulk_create_batch_signals(db, batch.id, [
+                {"signal_id": s["signal_id"], "seq_no": s["seq_no"]}
+                for s in segments
+            ])
+            batch_id = batch.id
+    finally:
+        db.close()
+
+    if batch_id is not None:
+        # analyze_segment가 async 실행될 때 window가 이미 밀려있을 수 있으므로 스냅샷 보관
+        redis_signal.set(
+            f"{BATCH_WINDOW_KEY_PREFIX}{batch_id}",
+            pickle.dumps(window_snapshot),
+            ex=3600,
+        )
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id])
+        log.info("analyze_triggered", session_id=session_id, batch_id=batch_id)
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────

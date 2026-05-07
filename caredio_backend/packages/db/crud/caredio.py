@@ -3,7 +3,7 @@ from typing import Optional, Any
 
 from sqlalchemy.orm import Session
 
-from ..models.recording import RecordSession, Batch, Preprocessing, Signal
+from ..models.recording import RecordSession, Batch, Preprocessing, Signal, BatchSignal
 from ..models.analysis import Feature, PredictResult, PredictFeature
 from ..models.alert import Alert
 from ..models.user import Patient
@@ -98,17 +98,14 @@ def get_preprocessing_by_session(db: Session, session_id: int) -> Optional[Prepr
 
 def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
     """seq_no 연속성 검증용: 해당 세션의 마지막 signal 반환."""
-    batch = (
-        db.query(Batch)
+    subq = (
+        db.query(BatchSignal.signal_id)
+        .join(Batch, BatchSignal.batch_id == Batch.id)
         .filter(Batch.session_id == session_id)
-        .order_by(Batch.id.desc())
-        .first()
     )
-    if not batch:
-        return None
     return (
         db.query(Signal)
-        .filter(Signal.batch_id == batch.id)
+        .filter(Signal.id.in_(subq))
         .order_by(Signal.seq_no.desc())
         .first()
     )
@@ -203,15 +200,34 @@ def create_alert(
 
 
 def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
-    """누락 seq_no에 대한 LOST placeholder Signal 생성."""
-    obj = Signal(
+    """누락 seq_no에 대한 LOST placeholder Signal + BatchSignal 생성."""
+    obj = Signal(seq_no=seq_no, duration=segment_seconds, status="LOST")
+    db.add(obj)
+    db.flush()  # obj.id 확보
+    bs = BatchSignal(
+        signal_id=obj.id,
         batch_id=batch_id,
         seq_no=seq_no,
-        duration=segment_seconds,
-        status="LOST",
+        created_at=datetime.now(timezone.utc),
     )
-    return _commit(db, obj)
+    db.add(bs)
+    db.commit()
+    db.refresh(obj)
+    return obj
 
+
+
+def bulk_create_batch_signals(db: Session, batch_id: int, signals: list[dict]) -> None:
+    """슬라이딩 윈도우 완성 시 batch_signal 레코드 bulk INSERT.
+
+    signals: [{"signal_id": int, "seq_no": int}, ...]
+    """
+    now = datetime.now(timezone.utc)
+    db.add_all([
+        BatchSignal(signal_id=s["signal_id"], batch_id=batch_id, seq_no=s["seq_no"], created_at=now)
+        for s in signals
+    ])
+    db.commit()
 
 
 def update_signal_status(db: Session, signal_id: int, status: str) -> None:

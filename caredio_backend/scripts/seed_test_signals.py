@@ -19,7 +19,7 @@ from sqlalchemy import func
 from packages.core.config import settings
 from packages.db.session import SessionLocal
 from packages.db.models.user import Patient
-from packages.db.models.recording import RecordSession, Batch, Signal
+from packages.db.models.recording import RecordSession, BatchSignal, Batch, Signal
 from worker.task_common import redis_buffer, BUFFER_KEY_PREFIX, SEGMENT_SECONDS
 
 SAMPLES = settings.TARGET_FS * SEGMENT_SECONDS  # 250 * 10 = 2500
@@ -27,26 +27,21 @@ BATCH_WAIT_SEC = 3  # worker 처리 대기 시간
 
 
 def _get_last_seq(db, session_id: int) -> int | None:
-    return db.query(func.max(Signal.seq_no)).join(Batch, Signal.batch_id == Batch.id).filter(Batch.session_id == session_id).scalar()
+    subq = (
+        db.query(BatchSignal.signal_id)
+        .join(Batch, BatchSignal.batch_id == Batch.id)
+        .filter(Batch.session_id == session_id)
+    )
+    return db.query(func.max(Signal.seq_no)).filter(Signal.id.in_(subq)).scalar()
 
 
 def seed_once(db, session_id: int, count: int) -> int:
-    """12개 signal을 buffer에 push. start_seq를 반환."""
-    batch = Batch(
-        session_id=session_id,
-        batch_duration=0,
-        created_at=datetime.now(timezone.utc),
-    )
-    db.add(batch)
-    db.commit()
-    db.refresh(batch)
-
+    """count개 signal을 buffer에 push. start_seq를 반환."""
     last_seq = _get_last_seq(db, session_id)
     start_seq = (last_seq + 1) if last_seq is not None else 1
 
     for seq_no in range(start_seq, start_seq + count):
         signal = Signal(
-            batch_id=batch.id,
             seq_no=seq_no,
             duration=SEGMENT_SECONDS,
             start_at=datetime.now(timezone.utc),
@@ -66,7 +61,7 @@ def seed_once(db, session_id: int, count: int) -> int:
         })
         redis_buffer.rpush(f"{BUFFER_KEY_PREFIX}{session_id}", payload)
 
-    print(f"  [push] seq {start_seq}~{start_seq + count - 1} → buffer (batch_id={batch.id})")
+    print(f"  [push] seq {start_seq}~{start_seq + count - 1} → buffer")
     return start_seq
 
 
