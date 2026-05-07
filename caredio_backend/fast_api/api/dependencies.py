@@ -11,6 +11,13 @@ from packages.core.auth_audit import (
     extract_unverified_token_claims,
     record_auth_audit_event,
 )
+from packages.core.auth_error_codes import (
+    AUTH_ERROR_MESSAGES,
+    AUTHORIZATION_HEADER_MISSING,
+    INSUFFICIENT_ROLE,
+    INVALID_AUTH_SCHEME,
+    INVALID_TOKEN,
+)
 from packages.core.auth_user import AuthUser
 from packages.core.security import claims_to_auth_user, verify_token
 
@@ -66,23 +73,23 @@ async def get_current_user(
 
     if not authorization:
         _raise_auth_exception(
-            code="AUTHORIZATION_HEADER_MISSING",
-            message="Authorization header is required",
+            code=AUTHORIZATION_HEADER_MISSING,
+            message=AUTH_ERROR_MESSAGES[AUTHORIZATION_HEADER_MISSING],
             request=request,
         )
 
     scheme = authorization.split(" ", 1)[0]
     if scheme.lower() != "bearer":
         _raise_auth_exception(
-            code="INVALID_AUTH_SCHEME",
-            message="Authorization scheme must be Bearer",
+            code=INVALID_AUTH_SCHEME,
+            message=AUTH_ERROR_MESSAGES[INVALID_AUTH_SCHEME],
             request=request,
         )
 
     if credentials is None or not credentials.credentials:
         _raise_auth_exception(
-            code="INVALID_TOKEN",
-            message="Bearer token is required",
+            code=INVALID_TOKEN,
+            message=AUTH_ERROR_MESSAGES[INVALID_TOKEN],
             request=request,
         )
 
@@ -113,7 +120,7 @@ def require_role(required_role: str) -> Callable[..., Any]:
         if required_role not in current_user.roles:
             _record_auth_audit_event(
                 action=AUTH_FORBIDDEN,
-                code="INSUFFICIENT_ROLE",
+                code=INSUFFICIENT_ROLE,
                 message=f"{required_role} role is required",
                 request=request,
                 user=current_user,
@@ -123,7 +130,7 @@ def require_role(required_role: str) -> Callable[..., Any]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
-                    "code": "INSUFFICIENT_ROLE",
+                    "code": INSUFFICIENT_ROLE,
                     "message": f"{required_role} role is required",
                 },
             )
