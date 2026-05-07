@@ -71,9 +71,11 @@ CREATE TABLE preprocessing (
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- signal: 원본 신호 1건. batch 와는 batch_signal junction 으로 M:N 매핑(슬라이딩 윈도우).
+-- signal: 원본 신호 1건. session 과는 1:N (signal.session_id 로 직접 참조).
+-- batch 와는 batch_signal junction 으로 M:N 매핑(슬라이딩 윈도우, 워커가 채움).
 CREATE TABLE signal (
     id         SERIAL PRIMARY KEY,
+    session_id INTEGER     NOT NULL REFERENCES session(id),
     seq_no     INTEGER     NOT NULL,
     start_at   TIMESTAMPTZ,
     end_at     TIMESTAMPTZ,
@@ -85,7 +87,7 @@ CREATE TABLE signal (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX ix_signal_seq ON signal(seq_no);
+CREATE INDEX ix_signal_session_seq ON signal(session_id, seq_no);
 
 -- batch_signal: batch ↔ signal 다대다 junction.
 -- 한 signal 이 여러 window(batch) 에 속할 수 있고, batch 내부 순서는 seq_no 로 유지.
