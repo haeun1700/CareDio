@@ -40,8 +40,9 @@ def get_result_list(
     
     - doctor role만 접근 가능
     - 완료된 세션만 반환 (COMPLETED, COMPLETED_WITH_GAP, TERMINATED_BY_TIMEOUT)
-    """
+   
     # 의료진이 담당 환자인지 확인
+    """
     doctor = db.query(Doctor).filter(
         Doctor.keycloak_id == current_user.sub
     ).first()
@@ -107,6 +108,7 @@ def get_result_detail(
       - feature 시계열 (HRV 값들 - CSV 형태와 동일한 데이터)
       - predict score 시계열
       - signal 상태 구간 (POOR/UNRELIABLE/LOST/DROPPED/DELAYED)
+    
     """
     # 세션 존재 확인
     session = db.query(RecordSession).filter(
@@ -117,6 +119,7 @@ def get_result_detail(
         log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
         raise HTTPException(status_code=404, detail="Recording not found")
 
+
     # 의료진 권한 확인
     doctor = db.query(Doctor).filter(
         Doctor.keycloak_id == current_user.sub
@@ -125,6 +128,7 @@ def get_result_detail(
     if not doctor:
         log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub, session_id=session_id)
         raise HTTPException(status_code=404, detail="Doctor not found")
+
 
     patient = db.query(Patient).filter(
         Patient.id == session.patient_id,
@@ -137,6 +141,7 @@ def get_result_detail(
             status_code=403,
             detail="해당 Recording에 대한 접근 권한이 없습니다"
         )
+  
 
     # RECORDING 중인 세션은 조회 불가
     if session.status == "RECORDING":
@@ -161,10 +166,8 @@ def get_result_detail(
     ).order_by(PredictResult.measured_at).all()
 
     # signal 상태 구간 조회
-    signals = db.query(Signal).join(
-        Batch, Signal.batch_id == Batch.id
-    ).filter(
-        Batch.session_id == session_id,
+    signals = db.query(Signal).filter(
+        Signal.session_id == session_id
     ).order_by(Signal.seq_no).all()
 
     return {
@@ -263,4 +266,3 @@ async def realtime_session(
     except WebSocketDisconnect:
         pubsub.unsubscribe(channel)
         pubsub.close()
-        log.info("ws_disconnected", session_id=session_id)

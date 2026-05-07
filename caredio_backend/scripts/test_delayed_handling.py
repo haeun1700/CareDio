@@ -43,8 +43,9 @@ def _make_ecg_payload(signal_id: int, seq_no: int) -> bytes:
     })
 
 
-def _create_signal(db, seq_no: int) -> Signal:
+def _create_signal(db, session_id: int, seq_no: int) -> Signal:
     signal = Signal(
+        session_id=session_id,
         seq_no=seq_no,
         duration=SEGMENT_SECONDS,
         start_at=datetime.now(timezone.utc),
@@ -146,13 +147,13 @@ def run(session_id: int | None):
         # 1. seq 0,1,2 정상 생성 + push
         print("\n[step 1] seq 0,1,2 정상 push")
         for seq in range(3):
-            sig = _create_signal(db, seq)
+            sig = _create_signal(db, session_id, seq)
             pushed_signal_ids.append(sig.id)
             _push(session_id, sig.id, seq)
 
         # 2. seq 3 건너뜀, seq 4 push → gap 유발
         print("\n[step 2] seq 3 skip → seq 4 push (gap 유발)")
-        sig4 = _create_signal(db, 4)
+        sig4 = _create_signal(db, session_id, 4)
         pushed_signal_ids.append(sig4.id)
         _push(session_id, sig4.id, 4)
 
@@ -163,7 +164,7 @@ def run(session_id: int | None):
 
         # 4. seq 3을 뒤늦게 생성 + push → DELAYED 기대
         print("\n[step 4] seq 3 뒤늦게 push (DELAYED 기대)")
-        sig3_late = _create_signal(db, 3)
+        sig3_late = _create_signal(db, session_id, 3)
         pushed_signal_ids.append(sig3_late.id)
         _push(session_id, sig3_late.id, 3)
 

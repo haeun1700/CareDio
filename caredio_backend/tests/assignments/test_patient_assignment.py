@@ -116,7 +116,6 @@ def _make_patient(
 def _make_list_patient(
     patient_id: int = 12,
     name: str = "patient-name",
-    gender: str | None = "M",
     birthday: date | None = date(1990, 5, 15),
     phone_number: str | None = "010-1234-5678",
     created_at: datetime = _ASSIGNED_AT,
@@ -124,7 +123,6 @@ def _make_list_patient(
     p = MagicMock()
     p.id = patient_id
     p.name = name
-    p.gender = gender
     p.birthday = birthday
     p.phone_number = phone_number
     p.created_at = created_at
@@ -300,7 +298,7 @@ def test_list_assigned_patients_returns_200_with_envelope():
     assert len(data["items"]) == 2
     assert data["items"][0]["patient_id"] == 1
     assert data["items"][0]["name"] == "patient-one"
-    assert "gender" in data["items"][0]
+    assert "gender" not in data["items"][0]
     assert "birthday" in data["items"][0]
     assert "phone_number" in data["items"][0]
     assert "created_at" in data["items"][0]
@@ -431,8 +429,8 @@ def test_list_assigned_patients_openapi_schema_is_object():
 def test_list_unassigned_patients_returns_200_with_envelope():
     doctor = _make_doctor()
     patients = [
-        _make_list_patient(patient_id=8, name="김환자", gender="F", birthday=date(1985, 3, 20), phone_number="010-9876-5432"),
-        _make_list_patient(patient_id=9, name="박환자", gender="M"),
+        _make_list_patient(patient_id=8, name="김환자", birthday=date(1985, 3, 20), phone_number="010-9876-5432"),
+        _make_list_patient(patient_id=9, name="박환자"),
     ]
 
     app.dependency_overrides[require_doctor] = _doctor_override()
@@ -458,7 +456,7 @@ def test_list_unassigned_patients_returns_200_with_envelope():
     assert len(body["data"]["items"]) == 2
     assert body["data"]["items"][0]["patient_id"] == 8
     assert body["data"]["items"][0]["name"] == "김환자"
-    assert body["data"]["items"][0]["gender"] == "F"
+    assert "gender" not in body["data"]["items"][0]
     assert body["data"]["items"][0]["birthday"] == "1985-03-20"
     assert body["data"]["items"][0]["phone_number"] == "010-9876-5432"
     assert "created_at" in body["data"]["items"][0]
@@ -649,7 +647,6 @@ _DETAIL_CRUD_MODULE = "fast_api.api.v1.endpoints.assignments.patient_assignment"
 def _make_detail_patient(
     patient_id: int = 12,
     name: str = "patient-name",
-    gender: str | None = "M",
     birthday=date(1990, 5, 15),
     phone_number: str | None = "010-1234-5678",
     doctor_id: int | None = 3,
@@ -658,7 +655,6 @@ def _make_detail_patient(
     p = MagicMock()
     p.id = patient_id
     p.name = name
-    p.gender = gender
     p.birthday = birthday
     p.phone_number = phone_number
     p.doctor_id = doctor_id
@@ -693,7 +689,7 @@ def test_get_patient_detail_returns_200_with_full_body():
     data = body["data"]
     assert data["patient_id"] == patient.id
     assert data["name"] == patient.name
-    assert "gender" in data
+    assert "gender" not in data
     assert "birthday" in data
     assert "phone_number" in data
     assert data["doctor_id"] == doctor.id

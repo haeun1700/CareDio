@@ -159,7 +159,6 @@ def list_assigned_patients(
             AssignedPatientItem(
                 patient_id=p.id,
                 name=p.name,
-                gender=p.gender,
                 birthday=p.birthday,
                 phone_number=p.phone_number,
                 created_at=p.created_at,
@@ -209,7 +208,6 @@ def list_unassigned_patient_candidates(
             UnassignedPatientItem(
                 patient_id=p.id,
                 name=p.name,
-                gender=p.gender,
                 birthday=p.birthday,
                 phone_number=p.phone_number,
                 created_at=p.created_at,
@@ -264,7 +262,6 @@ def get_assigned_patient_detail(
             data=AssignedPatientDetailData(
                 patient_id=patient.id,
                 name=patient.name,
-                gender=patient.gender,
                 birthday=patient.birthday,
                 phone_number=patient.phone_number,
                 doctor_id=doctor.id,

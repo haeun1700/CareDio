@@ -112,6 +112,39 @@ def show_tables():
         print()
 
 
+def migrate_signal_session_id():
+    """signal.session_id 컬럼 신설 + (session_id, seq_no) 인덱스.
+
+    seq_no 연속성 검증을 batch_signal junction 의존에서 분리해 즉시 가능하게 한다.
+     기존 signal 행에는 session_id 가 없으므로 dev 데이터를 비운 뒤 NOT NULL 적용.
+    """
+    statements = [
+        "DELETE FROM batch_signal;",
+        "DELETE FROM signal;",
+        "ALTER TABLE signal ADD COLUMN IF NOT EXISTS session_id INTEGER;",
+        "ALTER TABLE signal ALTER COLUMN session_id SET NOT NULL;",
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'signal_session_id_fkey'
+            ) THEN
+                ALTER TABLE signal
+                    ADD CONSTRAINT signal_session_id_fkey
+                    FOREIGN KEY (session_id) REFERENCES session(id);
+            END IF;
+        END $$;
+        """,
+        "DROP INDEX IF EXISTS ix_signal_seq;",
+        "CREATE INDEX IF NOT EXISTS ix_signal_session_seq ON signal(session_id, seq_no);",
+    ]
+    with engine.begin() as conn:
+        for sql in statements:
+            print(f"  실행: {sql.strip()}")
+            conn.execute(text(sql))
+    print("signal.session_id 마이그레이션 완료.\n")
+
+
 if __name__ == "__main__":
     if "--migrate" in sys.argv:
         migrate_columns()
@@ -119,6 +152,8 @@ if __name__ == "__main__":
         migrate_sliding_window()
     elif "--migrate-seizure-diary" in sys.argv:
         migrate_seizure_diary()
+    elif "--migrate-signal-session" in sys.argv:
+        migrate_signal_session_id()
     else:
         create_tables()
     show_tables()
