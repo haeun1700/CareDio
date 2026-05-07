@@ -27,12 +27,7 @@ BATCH_WAIT_SEC = 3  # worker 처리 대기 시간
 
 
 def _get_last_seq(db, session_id: int) -> int | None:
-    subq = (
-        db.query(BatchSignal.signal_id)
-        .join(Batch, BatchSignal.batch_id == Batch.id)
-        .filter(Batch.session_id == session_id)
-    )
-    return db.query(func.max(Signal.seq_no)).filter(Signal.id.in_(subq)).scalar()
+    return db.query(func.max(Signal.seq_no)).filter(Signal.session_id == session_id).scalar()
 
 
 def seed_once(db, session_id: int, count: int) -> int:
@@ -42,6 +37,7 @@ def seed_once(db, session_id: int, count: int) -> int:
 
     for seq_no in range(start_seq, start_seq + count):
         signal = Signal(
+            session_id=session_id,
             seq_no=seq_no,
             duration=SEGMENT_SECONDS,
             start_at=datetime.now(timezone.utc),
@@ -55,9 +51,10 @@ def seed_once(db, session_id: int, count: int) -> int:
         data = nk.ecg_simulate(duration=SEGMENT_SECONDS, sampling_rate=settings.TARGET_FS).astype(np.float64).tobytes()
         payload = pickle.dumps({
             "signal_id": signal.id,
-            "seq_no": seq_no,
-            "data": data,
-            "start_at": datetime.now(timezone.utc).isoformat(),
+            "batch_id":  None,
+            "seq_no":    seq_no,
+            "data":      data,
+            "start_at":  datetime.now(timezone.utc).isoformat(),
         })
         redis_buffer.rpush(f"{BUFFER_KEY_PREFIX}{session_id}", payload)
 
