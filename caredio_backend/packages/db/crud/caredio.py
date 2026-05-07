@@ -237,6 +237,46 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
     db.commit()
 
 
+def create_signal_with_batch(
+    db: Session,
+    session_id: int,
+    seq_no: int,
+    duration: int,
+    batch_duration: int,
+    start_at: Optional[datetime] = None,
+    end_at: Optional[datetime] = None,
+    file_path: Optional[str] = None,
+    hash_value: Optional[str] = None,
+    send_at: Optional[datetime] = None,
+) -> tuple[Signal, Batch]:
+    signal = Signal(
+        session_id=session_id,
+        seq_no=seq_no,
+        duration=duration,
+        start_at=start_at,
+        end_at=end_at,
+        file_path=file_path,
+        hash=hash_value,
+        send_at=send_at,
+        status="BUFFERED",
+    )
+    batch = Batch(
+        session_id=session_id,
+        batch_duration=batch_duration,
+        created_at=datetime.now(timezone.utc),
+    )
+    try:
+        db.add(signal)
+        db.add(batch)
+        db.commit()
+        db.refresh(signal)
+        db.refresh(batch)
+        return signal, batch
+    except Exception:
+        db.rollback()
+        raise
+
+
 def create_signal(
     db: Session,
     session_id: int,
