@@ -39,6 +39,15 @@ from fastapi.security import HTTPAuthorizationCredentials
 from starlette.requests import Request
 
 from fast_api.api import dependencies as api_dependencies
+from packages.core.auth_error_codes import (
+    ALLOWED_CLIENTS_NOT_CONFIGURED,
+    AUTHORIZATION_HEADER_MISSING,
+    INSUFFICIENT_ROLE,
+    INVALID_AUDIENCE,
+    INVALID_CLIENT,
+    INVALID_ISSUER,
+    INVALID_TOKEN,
+)
 from packages.core.auth_user import AuthUser
 from packages.core.dependencies import require_role
 from packages.core import security
@@ -91,7 +100,7 @@ def assert_auth_error(exc_info: pytest.ExceptionInfo, code: str) -> None:
 def assert_forbidden_role_error(exc_info: pytest.ExceptionInfo, required_role: str) -> None:
     exc = exc_info.value
     assert exc.status_code == 403
-    assert exc.detail["code"] == "INSUFFICIENT_ROLE"
+    assert exc.detail["code"] == INSUFFICIENT_ROLE
     assert exc.detail["message"] == f"{required_role} role is required"
 
 
@@ -139,7 +148,7 @@ def test_validate_authorized_party_fails_when_allowed_clients_not_configured(mon
     with pytest.raises(HTTPException) as exc_info:
         security._validate_authorized_party({"azp": "oceansbio-windows"})
 
-    assert_auth_error(exc_info, "ALLOWED_CLIENTS_NOT_CONFIGURED")
+    assert_auth_error(exc_info, ALLOWED_CLIENTS_NOT_CONFIGURED)
 
 
 def test_validate_authorized_party_fails_when_azp_missing(monkeypatch):
@@ -148,7 +157,7 @@ def test_validate_authorized_party_fails_when_azp_missing(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         security._validate_authorized_party({})
 
-    assert_auth_error(exc_info, "INVALID_CLIENT")
+    assert_auth_error(exc_info, INVALID_CLIENT)
 
 
 def test_validate_authorized_party_fails_when_azp_is_not_allowed(monkeypatch):
@@ -157,7 +166,7 @@ def test_validate_authorized_party_fails_when_azp_is_not_allowed(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         security._validate_authorized_party({"azp": "unknown-client"})
 
-    assert_auth_error(exc_info, "INVALID_CLIENT")
+    assert_auth_error(exc_info, INVALID_CLIENT)
 
 
 def test_validate_authorized_party_allows_windows_client(monkeypatch):
@@ -186,7 +195,7 @@ def test_verify_token_fails_when_issuer_mismatches(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(security.verify_token("token"))
 
-    assert_auth_error(exc_info, "INVALID_ISSUER")
+    assert_auth_error(exc_info, INVALID_ISSUER)
 
 
 def test_verify_token_fails_when_audience_mismatches(monkeypatch):
@@ -203,7 +212,7 @@ def test_verify_token_fails_when_audience_mismatches(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(security.verify_token("token"))
 
-    assert_auth_error(exc_info, "INVALID_AUDIENCE")
+    assert_auth_error(exc_info, INVALID_AUDIENCE)
 
 
 def test_verify_token_allows_string_audience(monkeypatch):
@@ -293,17 +302,17 @@ def test_missing_authorization_header_keeps_401_and_records_audit(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(api_dependencies.get_current_user(request=make_request(), credentials=None))
 
-    assert_auth_error(exc_info, "AUTHORIZATION_HEADER_MISSING")
+    assert_auth_error(exc_info, AUTHORIZATION_HEADER_MISSING)
     assert len(audit_calls) == 1
     assert audit_calls[0]["action"] == "AUTH_FAILED"
-    assert audit_calls[0]["code"] == "AUTHORIZATION_HEADER_MISSING"
+    assert audit_calls[0]["code"] == AUTHORIZATION_HEADER_MISSING
 
 
 def test_invalid_token_keeps_401_and_records_audit(monkeypatch):
     async def fake_verify_token(token: str):
         raise HTTPException(
             status_code=401,
-            detail={"code": "INVALID_TOKEN", "message": "Token is invalid"},
+            detail={"code": INVALID_TOKEN, "message": "Token is invalid"},
         )
 
     audit_calls = []
@@ -316,10 +325,10 @@ def test_invalid_token_keeps_401_and_records_audit(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(api_dependencies.get_current_user(request=request, credentials=credentials))
 
-    assert_auth_error(exc_info, "INVALID_TOKEN")
+    assert_auth_error(exc_info, INVALID_TOKEN)
     assert len(audit_calls) == 1
     assert audit_calls[0]["action"] == "AUTH_FAILED"
-    assert audit_calls[0]["code"] == "INVALID_TOKEN"
+    assert audit_calls[0]["code"] == INVALID_TOKEN
 
 
 def test_auth_audit_failure_does_not_change_401(monkeypatch):
@@ -331,7 +340,7 @@ def test_auth_audit_failure_does_not_change_401(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(api_dependencies.get_current_user(request=make_request(), credentials=None))
 
-    assert_auth_error(exc_info, "AUTHORIZATION_HEADER_MISSING")
+    assert_auth_error(exc_info, AUTHORIZATION_HEADER_MISSING)
 
 
 def test_patient_doctor_guard_keeps_403_and_records_audit(monkeypatch):
@@ -350,7 +359,7 @@ def test_patient_doctor_guard_keeps_403_and_records_audit(monkeypatch):
     assert_forbidden_role_error(exc_info, "doctor")
     assert len(audit_calls) == 1
     assert audit_calls[0]["action"] == "AUTH_FORBIDDEN"
-    assert audit_calls[0]["code"] == "INSUFFICIENT_ROLE"
+    assert audit_calls[0]["code"] == INSUFFICIENT_ROLE
     assert audit_calls[0]["required_role"] == "doctor"
 
 
