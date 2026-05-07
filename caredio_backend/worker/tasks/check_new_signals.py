@@ -3,6 +3,7 @@
 # FastAPI에서 Redis buffer에 push하는 segment payload 형식 (pickle):
 # {
 #     "signal_id" : int,   # DB Signal.id (FastAPI가 생성)
+#     "batch_id"  : int,   # DB Batch.id (FastAPI가 signal과 1:1로 생성)
 #     "seq_no"    : int,
 #     "data"      : bytes, # numpy array (250Hz * 10s = 2500 samples)
 #     "start_at"  : str,   # ISO 8601
@@ -18,18 +19,21 @@ from worker.pipeline.signal import push_to_window, pop_from_window, get_window, 
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Batch, BatchSignal, Signal
+from sqlalchemy import text
 from packages.db.crud.caredio import (
-    create_batch, create_preprocessing, create_lost_signal,
-    update_signal_status, bulk_update_signal_status, bulk_create_batch_signals,
+    create_lost_signal,
+    update_signal_status, bulk_update_signal_status,
 )
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
-LOCK_KEY        = "processing_lock"
-LOCK_TTL        = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
-LAST_SEQ_PREFIX = "last_seq:"
-GAP_WAIT_PREFIX = "gap_wait:"
-GAP_TIMEOUT_SEC = 2.0   # gap 발생 후 대기 시간(초)
+LOCK_KEY            = "processing_lock"
+LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
+LAST_SEQ_PREFIX     = "last_seq:"
+GAP_WAIT_PREFIX     = "gap_wait:"
+GAP_TIMEOUT_SEC     = 2.0   # gap 발생 후 대기 시간(초)
+TIMEOUT_TASK_PREFIX = "timeout_task:"
+SESSION_TIMEOUT_SEC = 3600  # 신호 무수신 시 세션 강제 종료 기준(초)
 
 
 # ── Redis 헬퍼 ────────────────────────────────────────────────────
@@ -70,7 +74,7 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
             .first()
         )
         if batch:
-            create_lost_signal(db, batch.id, missing_seq_no)
+            create_lost_signal(db, batch.id, missing_seq_no, session_id=int(session_id))
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
@@ -99,13 +103,10 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
     """
     db = SessionLocal()
     try:
-        # LOST placeholder 삭제 (BatchSignal 경유로 session 범위 한정)
         lost = (
             db.query(Signal)
-            .join(BatchSignal, Signal.id == BatchSignal.signal_id)
-            .join(Batch, BatchSignal.batch_id == Batch.id)
             .filter(
-                Batch.session_id == int(session_id),
+                Signal.session_id == int(session_id),
                 Signal.seq_no == seq_no,
                 Signal.status == "LOST",
             )
@@ -134,14 +135,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
 
-    # 슬라이딩: window가 N 초과하면 가장 오래된 1개 pop → DONE
-    popped_signal_id = None
-    if current_len > N:
-        popped_raw = pop_from_window(session_id)
-        if popped_raw:
-            popped_signal_id = pickle.loads(popped_raw)["signal_id"]
-        current_len = N
-
     log.info(
         "segment_to_window",
         session_id=session_id,
@@ -156,25 +149,41 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
 
     db = SessionLocal()
     try:
-        # 새로 들어온 신호 QUEUED, 슬라이드 아웃된 신호 DONE
         update_signal_status(db, signal_id, "QUEUED")
-        if popped_signal_id:
-            update_signal_status(db, popped_signal_id, "DONE")
 
         if current_len == N:
             window_raw = get_window(session_id)
             segments = [pickle.loads(raw) for raw in window_raw]
             window_snapshot = window_raw
 
-            batch = create_batch(db, int(session_id), N * SEGMENT_SECONDS)
-            create_preprocessing(db, batch.id)
-            bulk_create_batch_signals(db, batch.id, [
-                {"signal_id": s["signal_id"], "seq_no": s["seq_no"]}
-                for s in segments
-            ])
-            batch_id = batch.id
+            # SP: BatchSignal + Preprocessing 원자적 생성
+            newest_batch_id = segments[-1]["batch_id"]
+            db.execute(text("CALL create_window_result(:session_id, :batch_id, :window_size)"), {
+                "session_id":  int(session_id),
+                "batch_id":    newest_batch_id,
+                "window_size": N,
+            })
+            db.commit()
+            batch_id = newest_batch_id
+
+            # 분석 트리거 후 가장 오래된 신호 pop → DONE (feature 1개 = DONE 1개)
+            popped_raw = pop_from_window(session_id)
+            if popped_raw:
+                popped_signal_id = pickle.loads(popped_raw)["signal_id"]
+                update_signal_status(db, popped_signal_id, "DONE")
     finally:
         db.close()
+
+    # 신호 수신마다 timeout task 리셋 (기존 취소 → 새로 예약)
+    old_task_id = redis_buffer.get(f"{TIMEOUT_TASK_PREFIX}{session_id}")
+    if old_task_id:
+        celery_app.control.revoke(old_task_id.decode())
+    result = celery_app.send_task(
+        "worker.tasks.terminate_session_by_timeout",
+        args=[int(session_id)],
+        countdown=SESSION_TIMEOUT_SEC,
+    )
+    redis_buffer.set(f"{TIMEOUT_TASK_PREFIX}{session_id}", result.id, ex=SESSION_TIMEOUT_SEC + 60)
 
     if batch_id is not None:
         # analyze_segment가 async 실행될 때 window가 이미 밀려있을 수 있으므로 스냅샷 보관

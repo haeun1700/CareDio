@@ -16,7 +16,7 @@ from starlette import status
 
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
-from fast_api.celery_client import complete_session
+from fast_api.celery_client import complete_session, terminate_session_by_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
 from packages.db.crud.caredio import (
@@ -71,6 +71,8 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
         # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
         batch = create_batch(db, session_id=session.id, batch_duration=300)
         create_preprocessing(db, batch_id=batch.id)
+
+        terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
         log.info("session_started", session_id=session.id, patient_id=body.patient_id)
 
@@ -214,6 +216,7 @@ async def send_record(
         arr = np.genfromtxt(io.BytesIO(raw_bytes), delimiter=",")
         entry = pickle.dumps({
             "signal_id": signal.id,
+            "batch_id": batch.id,
             "seq_no": seq_no,
             "data": arr.tobytes(),
             "start_at": start_at.isoformat(),
