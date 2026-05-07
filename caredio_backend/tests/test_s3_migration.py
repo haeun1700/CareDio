@@ -1,19 +1,19 @@
 # scripts/test_s3.py
-
 import os
 import sys
 
+sys.path.append(os.path.abspath("."))
+
 from packages.db.crud.s3_migration import migrate_file_to_s3
-sys.path.append(".")  # 프로젝트 루트에서 실행
-
 from packages.core.hash_util import compute_sha256_from_file
+from packages.core.storage import read_file_bytes
 
 
-def run_s3_test():
+def test_s3_upload():
     print("=== S3 이관(NFS → S3) 테스트 시작 ===")
 
     # 1. 테스트 파일 생성
-    dummy_file_path = "test_nfs_dummy.csv"
+    dummy_file_path = "nfs_dummy.csv"
     with open(dummy_file_path, "w") as f:
         f.write("0.12,0.34\n0.56,0.78")
 

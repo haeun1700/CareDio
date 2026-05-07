@@ -70,11 +70,7 @@ def _check_ownership(diary, patient_id: int, action: str):
 
 # ── POST /api/v1/seizure-diaries ─────────────────────────────
 @router.post("", response_model=SeizureDiaryCreateEnvelope, status_code=status.HTTP_201_CREATED)
-@access_log(
-    action_success="seizure_diary_create_success",
-    action_failure="seizure_diary_create_failed",
-    task_name="seizure_diary.create",
-)
+@access_log(task_name="seizure_diary.create")
 async def create_diary(
     body: SeizureDiaryCreate,
     current_user: AuthUser = Depends(require_patient),
@@ -115,11 +111,7 @@ async def create_diary(
 
 # ── GET /api/v1/seizure-diaries ──────────────────────────────
 @router.get("", response_model=SeizureDiaryListEnvelope)
-@access_log(
-    action_success="seizure_diary_list_success",
-    action_failure="seizure_diary_list_failed",
-    task_name="seizure_diary.list",
-)
+@access_log(task_name="seizure_diary.list")
 async def list_diaries(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -159,11 +151,7 @@ async def list_diaries(
 
 # ── GET /api/v1/seizure-diaries/{diary_id} ───────────────────
 @router.get("/{diary_id}", response_model=SeizureDiaryDetailEnvelope)
-@access_log(
-    action_success="seizure_diary_get_success",
-    action_failure="seizure_diary_get_failed",
-    task_name="seizure_diary.get",
-)
+@access_log(task_name="seizure_diary.get")
 async def get_diary(
     diary_id: int,
     current_user: AuthUser = Depends(require_patient),
@@ -181,11 +169,7 @@ async def get_diary(
 
 # ── PATCH /api/v1/seizure-diaries/{diary_id} ─────────────────
 @router.patch("/{diary_id}", response_model=SeizureDiaryUpdateEnvelope)
-@access_log(
-    action_success="seizure_diary_update_success",
-    action_failure="seizure_diary_update_failed",
-    task_name="seizure_diary.update",
-)
+@access_log(task_name="seizure_diary.update")
 async def update_diary(
     diary_id: int,
     body: SeizureDiaryUpdate,
@@ -207,11 +191,7 @@ async def update_diary(
 
 # ── DELETE /api/v1/seizure-diaries/{diary_id} ────────────────
 @router.delete("/{diary_id}", response_model=SeizureDiaryDeleteEnvelope)
-@access_log(
-    action_success="seizure_diary_delete_success",
-    action_failure="seizure_diary_delete_failed",
-    task_name="seizure_diary.delete",
-)
+@access_log(task_name="seizure_diary.delete")
 async def delete_diary(
     diary_id: int,
     current_user: AuthUser = Depends(require_patient),

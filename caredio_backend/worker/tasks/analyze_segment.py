@@ -32,6 +32,7 @@ from packages.db.crud.caredio import (
 
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX
+from packages.core.log_helper import task_audit_log
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
@@ -53,6 +54,7 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
 # ── Celery 태스크 ─────────────────────────────────────────────────
 
 @celery_app.task(name="worker.tasks.analyze_segment")
+@task_audit_log(task_name="celery.analyze_segment")
 def analyze_segment(session_id: str, batch_id: int):
     config = get_config()
     max_count = config.redis_signals_max_count
