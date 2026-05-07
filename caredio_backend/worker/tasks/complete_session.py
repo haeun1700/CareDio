@@ -79,6 +79,12 @@ def complete_session(self, session_id: int):
     redis_buffer.delete(f"last_seq:{sid}")
     redis_buffer.delete(f"gap_wait:{sid}")
 
+    # timeout task 취소 (정상 종료 시 불필요한 강제 종료 방지)
+    timeout_task_id = redis_buffer.get(f"timeout_task:{sid}")
+    if timeout_task_id:
+        celery_app.control.revoke(timeout_task_id.decode())
+        redis_buffer.delete(f"timeout_task:{sid}")
+
     # 4. NFS → S3 이관 (세션 완전 종료 후 단 한 번)
     db = SessionLocal()
     try:

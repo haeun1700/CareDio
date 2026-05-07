@@ -25,11 +25,13 @@ from packages.db.crud.caredio import (
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
 
-LOCK_KEY        = "processing_lock"
-LOCK_TTL        = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
-LAST_SEQ_PREFIX = "last_seq:"
-GAP_WAIT_PREFIX = "gap_wait:"
-GAP_TIMEOUT_SEC = 2.0   # gap 발생 후 대기 시간(초)
+LOCK_KEY            = "processing_lock"
+LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
+LAST_SEQ_PREFIX     = "last_seq:"
+GAP_WAIT_PREFIX     = "gap_wait:"
+GAP_TIMEOUT_SEC     = 2.0   # gap 발생 후 대기 시간(초)
+TIMEOUT_TASK_PREFIX = "timeout_task:"
+SESSION_TIMEOUT_SEC = 3600  # 신호 무수신 시 세션 강제 종료 기준(초)
 
 
 # ── Redis 헬퍼 ────────────────────────────────────────────────────
@@ -175,6 +177,17 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             batch_id = batch.id
     finally:
         db.close()
+
+    # 신호 수신마다 timeout task 리셋 (기존 취소 → 새로 예약)
+    old_task_id = redis_buffer.get(f"{TIMEOUT_TASK_PREFIX}{session_id}")
+    if old_task_id:
+        celery_app.control.revoke(old_task_id.decode())
+    result = celery_app.send_task(
+        "worker.tasks.terminate_session_by_timeout",
+        args=[int(session_id)],
+        countdown=SESSION_TIMEOUT_SEC,
+    )
+    redis_buffer.set(f"{TIMEOUT_TASK_PREFIX}{session_id}", result.id, ex=SESSION_TIMEOUT_SEC + 60)
 
     if batch_id is not None:
         # analyze_segment가 async 실행될 때 window가 이미 밀려있을 수 있으므로 스냅샷 보관
