@@ -23,13 +23,13 @@ import numpy as np
 from packages.core.config import settings
 from packages.db.session import SessionLocal
 from packages.db.models.user import Patient
-from packages.db.models.recording import RecordSession, Batch, Signal
+from packages.db.models.recording import RecordSession, Batch, BatchSignal, Signal
 from worker.task_common import redis_buffer, BUFFER_KEY_PREFIX, SEGMENT_SECONDS
 
 GAP_TIMEOUT_SEC = 2.0
 WORKER_TICK_SEC = 0.2
-WAIT_AFTER_LOST = GAP_TIMEOUT_SEC + 1.5   # LOST 확정까지 여유
-WAIT_AFTER_DELAYED = 1.5                   # DELAYED 처리까지 여유
+WAIT_AFTER_LOST = GAP_TIMEOUT_SEC + 1.5
+WAIT_AFTER_DELAYED = 1.5
 
 
 def _make_ecg_payload(signal_id: int, seq_no: int) -> bytes:
@@ -43,9 +43,8 @@ def _make_ecg_payload(signal_id: int, seq_no: int) -> bytes:
     })
 
 
-def _create_signal(db, batch_id: int, seq_no: int) -> Signal:
+def _create_signal(db, seq_no: int) -> Signal:
     signal = Signal(
-        batch_id=batch_id,
         seq_no=seq_no,
         duration=SEGMENT_SECONDS,
         start_at=datetime.now(timezone.utc),
@@ -63,34 +62,42 @@ def _push(session_id: int, signal_id: int, seq_no: int) -> None:
     print(f"  push  seq={seq_no}, signal_id={signal_id}")
 
 
-def _verify(db, session_id: int, lost_seq: int, delayed_signal_id: int):
+def _verify(db, session_id: int, pushed_signal_ids: list[int], lost_seq: int, delayed_signal_id: int):
     print("\n──── 검증 결과 ────────────────────────────────")
     db.expire_all()
 
-    signals = (
+    # 직접 push한 신호들은 ID로 조회
+    pushed_signals = (
         db.query(Signal)
-        .join(Batch, Signal.batch_id == Batch.id)
-        .filter(Batch.session_id == session_id)
+        .filter(Signal.id.in_(pushed_signal_ids))
         .order_by(Signal.seq_no)
         .all()
     )
 
-    for s in signals:
+    # LOST 신호는 worker가 생성 (BatchSignal 경유로 session 범위 한정)
+    lost_signals = (
+        db.query(Signal)
+        .join(BatchSignal, Signal.id == BatchSignal.signal_id)
+        .join(Batch, BatchSignal.batch_id == Batch.id)
+        .filter(Batch.session_id == session_id, Signal.status == "LOST")
+        .all()
+    )
+
+    all_signals = sorted(pushed_signals + lost_signals, key=lambda s: s.seq_no)
+    for s in all_signals:
         print(f"  seq={s.seq_no:3d}  id={s.id:4d}  status={s.status}")
 
-    delayed_signals = [s for s in signals if s.status == "DELAYED"]
-    lost_signals    = [s for s in signals if s.status == "LOST"]
+    delayed_signals = [s for s in all_signals if s.status == "DELAYED"]
+    remaining_lost  = [s for s in all_signals if s.status == "LOST"]
 
     print()
-    # DELAYED 처리 확인
     if any(s.id == delayed_signal_id for s in delayed_signals):
         print(f"[PASS] signal_id={delayed_signal_id} → DELAYED 처리됨")
     else:
-        print(f"[FAIL] signal_id={delayed_signal_id} → DELAYED 미처리 (현재 상태: "
-              f"{next((s.status for s in signals if s.id == delayed_signal_id), '없음')})")
+        current = next((s.status for s in all_signals if s.id == delayed_signal_id), "없음")
+        print(f"[FAIL] signal_id={delayed_signal_id} → DELAYED 미처리 (현재: {current})")
 
-    # LOST placeholder 삭제 확인 (DELAYED 수신 시 삭제되어야 함)
-    if any(s.seq_no == lost_seq for s in lost_signals):
+    if any(s.seq_no == lost_seq for s in remaining_lost):
         print(f"[FAIL] seq {lost_seq} LOST placeholder가 삭제되지 않음")
     else:
         print(f"[PASS] seq {lost_seq} LOST placeholder → 삭제됨 (DELAYED로 대체)")
@@ -124,6 +131,7 @@ def run(session_id: int | None):
             session_id = session.id
             print(f"[OK] session 생성: id={session_id}")
 
+        # _handle_lost가 LOST placeholder를 BatchSignal로 연결할 batch 필요
         batch = Batch(
             session_id=session_id,
             batch_duration=0,
@@ -133,15 +141,19 @@ def run(session_id: int | None):
         db.commit()
         db.refresh(batch)
 
+        pushed_signal_ids = []
+
         # 1. seq 0,1,2 정상 생성 + push
         print("\n[step 1] seq 0,1,2 정상 push")
         for seq in range(3):
-            sig = _create_signal(db, batch.id, seq)
+            sig = _create_signal(db, seq)
+            pushed_signal_ids.append(sig.id)
             _push(session_id, sig.id, seq)
 
         # 2. seq 3 건너뜀, seq 4 push → gap 유발
         print("\n[step 2] seq 3 skip → seq 4 push (gap 유발)")
-        sig4 = _create_signal(db, batch.id, 4)
+        sig4 = _create_signal(db, 4)
+        pushed_signal_ids.append(sig4.id)
         _push(session_id, sig4.id, 4)
 
         # 3. GAP_TIMEOUT 초과 대기
@@ -151,13 +163,14 @@ def run(session_id: int | None):
 
         # 4. seq 3을 뒤늦게 생성 + push → DELAYED 기대
         print("\n[step 4] seq 3 뒤늦게 push (DELAYED 기대)")
-        sig3_late = _create_signal(db, batch.id, 3)
+        sig3_late = _create_signal(db, 3)
+        pushed_signal_ids.append(sig3_late.id)
         _push(session_id, sig3_late.id, 3)
 
         print(f"\nworker 처리 대기 중... ({WAIT_AFTER_DELAYED:.1f}s)")
         time.sleep(WAIT_AFTER_DELAYED)
 
-        _verify(db, session_id, lost_seq=3, delayed_signal_id=sig3_late.id)
+        _verify(db, session_id, pushed_signal_ids, lost_seq=3, delayed_signal_id=sig3_late.id)
 
     finally:
         db.close()

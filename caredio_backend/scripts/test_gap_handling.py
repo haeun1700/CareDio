@@ -20,17 +20,16 @@ import numpy as np
 from packages.core.config import settings
 from packages.db.session import SessionLocal
 from packages.db.models.user import Patient
-from packages.db.models.recording import RecordSession, Batch, Signal
+from packages.db.models.recording import RecordSession, Batch, BatchSignal, Signal
 from worker.task_common import redis_buffer, BUFFER_KEY_PREFIX, SEGMENT_SECONDS
 
 SAMPLES = settings.TARGET_FS * SEGMENT_SECONDS
 WAIT_FOR_WORKER = 5  # gap timeout(2s) + worker 처리 여유
 
 
-def _push_signal(db, session_id: int, batch_id: int, seq_no: int) -> int:
+def _push_signal(db, session_id: int, seq_no: int) -> int:
     import neurokit2 as nk
     signal = Signal(
-        batch_id=batch_id,
         seq_no=seq_no,
         duration=SEGMENT_SECONDS,
         start_at=datetime.now(timezone.utc),
@@ -51,22 +50,33 @@ def _push_signal(db, session_id: int, batch_id: int, seq_no: int) -> int:
     return signal.id
 
 
-def _verify(db, session_id: int, skip_seq: int):
+def _verify(db, session_id: int, pushed_signal_ids: list[int], skip_seq: int):
     print("\n──── 검증 결과 ────────────────────────────────")
 
-    signals = (
+    # 직접 push한 신호들은 ID로 조회
+    pushed_signals = (
         db.query(Signal)
-        .join(Batch, Signal.batch_id == Batch.id)
-        .filter(Batch.session_id == session_id)
+        .filter(Signal.id.in_(pushed_signal_ids))
         .order_by(Signal.seq_no)
         .all()
     )
 
-    lost = [s for s in signals if s.status == "LOST"]
-    dropped = [s for s in signals if s.status == "DROPPED"]
-    queued = [s for s in signals if s.status == "QUEUED"]
-    done = [s for s in signals if s.status == "DONE"]
-    buffered = [s for s in signals if s.status == "BUFFERED"]
+    # LOST 신호는 worker가 생성 (BatchSignal 경유로 session 범위 한정)
+    lost_signals = (
+        db.query(Signal)
+        .join(BatchSignal, Signal.id == BatchSignal.signal_id)
+        .join(Batch, BatchSignal.batch_id == Batch.id)
+        .filter(Batch.session_id == session_id, Signal.status == "LOST")
+        .all()
+    )
+
+    all_signals = sorted(pushed_signals + lost_signals, key=lambda s: s.seq_no)
+
+    lost    = [s for s in all_signals if s.status == "LOST"]
+    dropped = [s for s in all_signals if s.status == "DROPPED"]
+    queued  = [s for s in all_signals if s.status == "QUEUED"]
+    done    = [s for s in all_signals if s.status == "DONE"]
+    buffered = [s for s in all_signals if s.status == "BUFFERED"]
 
     print(f"LOST    ({len(lost)}):    {[s.seq_no for s in lost]}")
     print(f"DROPPED ({len(dropped)}): {[s.seq_no for s in dropped]}")
@@ -74,14 +84,11 @@ def _verify(db, session_id: int, skip_seq: int):
     print(f"DONE    ({len(done)}):    {[s.seq_no for s in done]}")
     print(f"BUFFERED({len(buffered)}): {[s.seq_no for s in buffered]}")
 
-    # 판정
-    lost_seqs = [s.seq_no for s in lost]
     ok = True
-
-    if skip_seq in lost_seqs:
+    if any(s.seq_no == skip_seq for s in lost):
         print(f"\n[PASS] seq {skip_seq} → LOST 처리됨")
     else:
-        print(f"\n[FAIL] seq {skip_seq} → LOST 미처리 (현재 없음)")
+        print(f"\n[FAIL] seq {skip_seq} → LOST 미처리")
         ok = False
 
     if dropped:
@@ -123,6 +130,7 @@ def run(count: int, skip_seq_offset: int, session_id: int | None):
             session_id = session.id
             print(f"[OK] session 생성: id={session_id}")
 
+        # _handle_lost가 LOST placeholder를 BatchSignal로 연결할 batch 필요
         batch = Batch(
             session_id=session_id,
             batch_duration=0,
@@ -135,21 +143,21 @@ def run(count: int, skip_seq_offset: int, session_id: int | None):
         skip_seq = skip_seq_offset
         print(f"\n[push] {count}개 push, seq {skip_seq} 건너뜀")
 
-        pushed = []
+        pushed_signal_ids = []
         for i in range(count):
             seq_no = i
             if seq_no == skip_seq:
                 print(f"  skip  seq={seq_no} ← gap 유발")
                 continue
-            signal_id = _push_signal(db, session_id, batch.id, seq_no)
-            pushed.append(seq_no)
+            signal_id = _push_signal(db, session_id, seq_no)
+            pushed_signal_ids.append(signal_id)
             print(f"  push  seq={seq_no}, signal_id={signal_id}")
 
         print(f"\ngap timeout({2}s) + worker 처리 대기 중... ({WAIT_FOR_WORKER}s)")
         time.sleep(WAIT_FOR_WORKER)
 
         db.expire_all()
-        _verify(db, session_id, skip_seq)
+        _verify(db, session_id, pushed_signal_ids, skip_seq)
 
     finally:
         db.close()
