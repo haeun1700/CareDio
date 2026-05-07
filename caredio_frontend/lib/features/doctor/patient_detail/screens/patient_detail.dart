@@ -327,6 +327,10 @@ class _FilterBarState extends State<FilterBar> {
                               print(
                                 "Selected Session ID: ${rec['session_id']}",
                               );
+                              final res = await dio.get(
+                                '/api/v1/results/${rec['session_id']}',
+                              );
+                              print(res);
                             },
                           );
                         }).toList(),
