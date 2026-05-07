@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -24,8 +24,6 @@ class PatientAssignmentResponse(BaseModel):
 class AssignedPatientItem(BaseModel):
     patient_id: int = Field(..., examples=[12])
     name: str = Field(..., examples=["\ud64d\uae38\ub3d9"])
-    birthday: date | None = Field(None, examples=["1990-05-15"])
-    phone_number: str | None = Field(None, examples=["010-1234-5678"])
     created_at: datetime = Field(..., examples=["2026-04-20T10:00:00Z"])
 
 
@@ -45,8 +43,6 @@ class AssignedPatientListResponse(BaseModel):
 class AssignedPatientDetailData(BaseModel):
     patient_id: int = Field(..., examples=[12])
     name: str = Field(..., examples=["\ud64d\uae38\ub3d9"])
-    birthday: date | None = Field(None, examples=["1990-05-15"])
-    phone_number: str | None = Field(None, examples=["010-1234-5678"])
     doctor_id: int = Field(..., examples=[3])
     doctor_name: str = Field(..., examples=["\uae40\uc758\uc0ac"])
     created_at: datetime = Field(..., examples=["2026-04-20T10:00:00Z"])
@@ -66,8 +62,6 @@ class PatientUnassignResponse(BaseModel):
 class UnassignedPatientItem(BaseModel):
     patient_id: int = Field(..., examples=[8])
     name: str = Field(..., examples=["\uae40\ud658\uc790"])
-    birthday: date | None = Field(None, examples=["1985-03-20"])
-    phone_number: str | None = Field(None, examples=["010-9876-5432"])
     created_at: datetime = Field(..., examples=["2026-04-15T08:00:00Z"])
 
 

@@ -1,4 +1,3 @@
-from datetime import date
 from pathlib import Path
 import os
 import sys
@@ -59,7 +58,6 @@ def seed():
                     name=patient_name,
                     keycloak_id=patient_kc_id,
                     doctor_id=doctor.id,
-                    birthday=date(2000, 1, 1),
                     phone_number="010-0000-0000",
                 )
                 db.add(patient)

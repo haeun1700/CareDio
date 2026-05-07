@@ -1,6 +1,6 @@
 ﻿import os
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
@@ -116,15 +116,11 @@ def _make_patient(
 def _make_list_patient(
     patient_id: int = 12,
     name: str = "patient-name",
-    birthday: date | None = date(1990, 5, 15),
-    phone_number: str | None = "010-1234-5678",
     created_at: datetime = _ASSIGNED_AT,
 ) -> MagicMock:
     p = MagicMock()
     p.id = patient_id
     p.name = name
-    p.birthday = birthday
-    p.phone_number = phone_number
     p.created_at = created_at
     return p
 
@@ -299,8 +295,8 @@ def test_list_assigned_patients_returns_200_with_envelope():
     assert data["items"][0]["patient_id"] == 1
     assert data["items"][0]["name"] == "patient-one"
     assert "gender" not in data["items"][0]
-    assert "birthday" in data["items"][0]
-    assert "phone_number" in data["items"][0]
+    assert "birthday" not in data["items"][0]
+    assert "phone_number" not in data["items"][0]
     assert "created_at" in data["items"][0]
 
 
@@ -429,7 +425,7 @@ def test_list_assigned_patients_openapi_schema_is_object():
 def test_list_unassigned_patients_returns_200_with_envelope():
     doctor = _make_doctor()
     patients = [
-        _make_list_patient(patient_id=8, name="김환자", birthday=date(1985, 3, 20), phone_number="010-9876-5432"),
+        _make_list_patient(patient_id=8, name="김환자"),
         _make_list_patient(patient_id=9, name="박환자"),
     ]
 
@@ -457,8 +453,8 @@ def test_list_unassigned_patients_returns_200_with_envelope():
     assert body["data"]["items"][0]["patient_id"] == 8
     assert body["data"]["items"][0]["name"] == "김환자"
     assert "gender" not in body["data"]["items"][0]
-    assert body["data"]["items"][0]["birthday"] == "1985-03-20"
-    assert body["data"]["items"][0]["phone_number"] == "010-9876-5432"
+    assert "birthday" not in body["data"]["items"][0]
+    assert "phone_number" not in body["data"]["items"][0]
     assert "created_at" in body["data"]["items"][0]
 
 
@@ -647,16 +643,12 @@ _DETAIL_CRUD_MODULE = "fast_api.api.v1.endpoints.assignments.patient_assignment"
 def _make_detail_patient(
     patient_id: int = 12,
     name: str = "patient-name",
-    birthday=date(1990, 5, 15),
-    phone_number: str | None = "010-1234-5678",
     doctor_id: int | None = 3,
     created_at: datetime = _ASSIGNED_AT,
 ) -> MagicMock:
     p = MagicMock()
     p.id = patient_id
     p.name = name
-    p.birthday = birthday
-    p.phone_number = phone_number
     p.doctor_id = doctor_id
     p.created_at = created_at
     p.deleted_at = None
@@ -690,8 +682,8 @@ def test_get_patient_detail_returns_200_with_full_body():
     assert data["patient_id"] == patient.id
     assert data["name"] == patient.name
     assert "gender" not in data
-    assert "birthday" in data
-    assert "phone_number" in data
+    assert "birthday" not in data
+    assert "phone_number" not in data
     assert data["doctor_id"] == doctor.id
     assert data["doctor_name"] == doctor.name
     assert "created_at" in data

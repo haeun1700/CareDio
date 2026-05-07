@@ -26,8 +26,9 @@ from packages.db.crud.caredio import (
     create_batch,
     create_preprocessing,
     get_last_signal,
-    create_signal,
+    create_signal_with_batch,
 )
+from packages.db.crud.system import get_latest_config
 from packages.schemas.session import (
     StartRecordRequest, StartRecordResponse,
     SendRecordResponse,
@@ -38,16 +39,23 @@ log = structlog.get_logger("session")
 router = APIRouter()
 
 
+def _get_signal_window_count(db: Session) -> int:
+    config = get_latest_config(db)
+    if config is None or not config.redis_signals_max_count:
+        log.error("analysis_config_missing", field="redis_signals_max_count")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Analysis config is not configured.",
+        )
+    return config.redis_signals_max_count
+
+
 # ──────────────────────────────────────────────────────────────
 # POST /api/v1/session/start
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/start", response_model=StartRecordResponse)
-@access_log(
-    action_success="SESSION_START_SUCCESS",
-    action_failure="SESSION_START_FAILED",
-    task_name="SESSION_START"
-)
+@access_log(task_name="session.start")
 def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
 
@@ -89,11 +97,6 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
-@access_log(
-    action_success="SIGNAL_SEND_SUCCESS",
-    action_failure="SIGNAL_SEND_FAILED",
-    task_name="SIGNAL_SEND"
-)
 async def send_record(
     session_id: int = Form(...),
     seq_no: int = Form(...),
@@ -117,7 +120,7 @@ async def send_record(
         if session.end_at is not None:
             log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TERMINATED_BY_TIMEOUT"):
+        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"):
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
@@ -192,11 +195,12 @@ async def send_record(
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
-        signal = create_signal(
+        signal, batch = create_signal_with_batch(
             db,
             session_id=session_id,
             seq_no=seq_no,
             duration=duration,
+            batch_duration=duration * _get_signal_window_count(db),
             start_at=start_at,
             end_at=end_at,
             file_path=str(signal_file),
@@ -216,7 +220,13 @@ async def send_record(
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
 
-        log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
+        log.info(
+            "signal_received",
+            session_id=session_id,
+            seq_no=seq_no,
+            signal_id=signal.id,
+            batch_id=batch.id,
+        )
 
         return SendRecordResponse(
             session_id=session_id,
@@ -242,7 +252,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(action_success="SESSION_FINISH_SUCCESS", action_failure="SESSION_FINISH_FAILED", task_name="SESSION_FINISH")
+@access_log(task_name="session.finish")
 def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(session_id=body.session_id)
 

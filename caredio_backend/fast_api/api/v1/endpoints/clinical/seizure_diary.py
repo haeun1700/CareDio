@@ -1,6 +1,5 @@
-import uuid
 import structlog
-from datetime import datetime, timezone, date
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,8 +8,6 @@ from starlette import status
 
 from fast_api.api.dependencies import require_patient
 from packages.core.auth_user import AuthUser
-from packages.core.audit_log import insert_audit_log
-from packages.core.log_helper import access_log, get_today_log_filename
 from packages.db.session import get_db
 from packages.db.crud.clinical.seizure_diary import (
     get_patient_by_keycloak_id,
@@ -70,11 +67,6 @@ def _check_ownership(diary, patient_id: int, action: str):
 
 # ── POST /api/v1/seizure-diaries ─────────────────────────────
 @router.post("", response_model=SeizureDiaryCreateEnvelope, status_code=status.HTTP_201_CREATED)
-@access_log(
-    action_success="seizure_diary_create_success",
-    action_failure="seizure_diary_create_failed",
-    task_name="seizure_diary.create",
-)
 async def create_diary(
     body: SeizureDiaryCreate,
     current_user: AuthUser = Depends(require_patient),
@@ -95,17 +87,6 @@ async def create_diary(
         content=body.content,
         note=body.note,
     )
-    if body.is_warning:
-        insert_audit_log(
-            keycloak_id=current_user.sub,
-            task_id=str(uuid.uuid4()),
-            session_id=None,
-            task_name="seizure_diary.warning",
-            action="seizure_diary_warning_created",
-            content={"diary_id": diary.id, "patient_id": patient.id},
-            access_log_path=get_today_log_filename(),
-            created_at=datetime.now(timezone.utc),
-        )
     return SeizureDiaryCreateEnvelope(
         status="success",
         message="등록 완료",
@@ -115,11 +96,6 @@ async def create_diary(
 
 # ── GET /api/v1/seizure-diaries ──────────────────────────────
 @router.get("", response_model=SeizureDiaryListEnvelope)
-@access_log(
-    action_success="seizure_diary_list_success",
-    action_failure="seizure_diary_list_failed",
-    task_name="seizure_diary.list",
-)
 async def list_diaries(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -159,11 +135,6 @@ async def list_diaries(
 
 # ── GET /api/v1/seizure-diaries/{diary_id} ───────────────────
 @router.get("/{diary_id}", response_model=SeizureDiaryDetailEnvelope)
-@access_log(
-    action_success="seizure_diary_get_success",
-    action_failure="seizure_diary_get_failed",
-    task_name="seizure_diary.get",
-)
 async def get_diary(
     diary_id: int,
     current_user: AuthUser = Depends(require_patient),
@@ -181,11 +152,6 @@ async def get_diary(
 
 # ── PATCH /api/v1/seizure-diaries/{diary_id} ─────────────────
 @router.patch("/{diary_id}", response_model=SeizureDiaryUpdateEnvelope)
-@access_log(
-    action_success="seizure_diary_update_success",
-    action_failure="seizure_diary_update_failed",
-    task_name="seizure_diary.update",
-)
 async def update_diary(
     diary_id: int,
     body: SeizureDiaryUpdate,
@@ -207,11 +173,6 @@ async def update_diary(
 
 # ── DELETE /api/v1/seizure-diaries/{diary_id} ────────────────
 @router.delete("/{diary_id}", response_model=SeizureDiaryDeleteEnvelope)
-@access_log(
-    action_success="seizure_diary_delete_success",
-    action_failure="seizure_diary_delete_failed",
-    task_name="seizure_diary.delete",
-)
 async def delete_diary(
     diary_id: int,
     current_user: AuthUser = Depends(require_patient),
@@ -222,20 +183,6 @@ async def delete_diary(
     _check_ownership(diary, patient.id, "삭제")
     soft_delete_seizure_diary(db, diary)
     deleted_at = diary.deleted_at
-    insert_audit_log(
-        keycloak_id=current_user.sub,
-        task_id=str(uuid.uuid4()),
-        session_id=None,
-        task_name="seizure_diary.delete",
-        action="seizure_diary_deleted",
-        content={
-            "diary_id": diary.id,
-            "patient_id": patient.id,
-            "deleted_at": deleted_at.isoformat(),
-        },
-        access_log_path=get_today_log_filename(),
-        created_at=datetime.now(timezone.utc),
-    )
     return SeizureDiaryDeleteEnvelope(
         status="success",
         message="삭제 완료",

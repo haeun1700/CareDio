@@ -7,6 +7,7 @@ import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:flutter/material.dart';
 import 'routes/app_router.dart';
 import '/shared/theme/app_theme.dart';
+import 'package:flutter/services.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +29,7 @@ void main() async {
       titleBarStyle: TitleBarStyle.normal,
     );
 
-    windowManager.setMinimumSize(const Size(800, 600));
+    windowManager.setMinimumSize(const Size(950, 600));
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       await windowManager.show();
@@ -38,6 +39,15 @@ void main() async {
 
   if (Platform.isAndroid) {
     DeepLinkService.init(onCodeReceived: AuthController.handleLoginCode);
+    // 상태바 설정을 위해 먼저 초기화를 보장해야 합니다.
+    WidgetsFlutterBinding.ensureInitialized();
+
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent, // 안드로이드: 상태바 배경색을 투명하게
+        statusBarIconBrightness: Brightness.dark, // 안드로이드: 아이콘을 검정색으로 (밝은 배경용)
+      ),
+    );
   }
 
   runApp(const MyApp());
@@ -67,13 +77,6 @@ class AuthController {
       access: tokens['access_token'],
       refresh: tokens['refresh_token'],
     );
-
-    // API 호출
-    try {
-      await dio.get('/api/v1/auth/me');
-    } catch (e) {
-      debugPrint('API 실패: $e');
-    }
 
     // 라우팅 (여기서만)
     appRouter.go('/patient-root-tab');
