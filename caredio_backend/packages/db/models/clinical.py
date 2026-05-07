@@ -29,7 +29,7 @@ class SeizureDiary(Base):
     __tablename__ = "seizure_diary"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    patient_id = Column(Integer, ForeignKey("patient.id"), nullable=False)
+    patient_id = Column(Integer, ForeignKey("patient.id"), nullable=False, index=True)
     content = Column(String(1000), nullable=True)
     start_at = Column(TIMESTAMP(timezone=True), nullable=False)
     duration_sec = Column(Integer, nullable=False)
@@ -41,6 +41,7 @@ class SeizureDiary(Base):
     location = Column(String(200), nullable=True)
     is_warning = Column(Boolean, nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    deleted_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class MedicationDiary(Base):
