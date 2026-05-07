@@ -18,6 +18,7 @@ from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
 from fast_api.celery_client import complete_session
 from packages.db.session import get_db
+from packages.db.models.recording import Signal
 from packages.db.crud.caredio import (
     create_session,
     get_session,
@@ -146,35 +147,23 @@ async def send_record(
             update_session(db, session_id, status="TIMEOUT_PROCESSING")
             log.info("session_timeout_processing", session_id=session_id)
 
-        if last_signal is not None:
-            expected = last_signal.seq_no + 1
-            if seq_no != expected:
-                log.warning("validation_failed", reason="SEQ_NO_MISMATCH", expected=expected, got=seq_no, session_id=session_id)
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"seq_no mismatch: expected {expected}, got {seq_no}",
-                )
-        elif seq_no != 0:
-            log.warning("validation_failed", reason="FIRST_SEQ_NO_NOT_ZERO", got=seq_no, session_id=session_id)
+        # 중복 검사: 같은 session_id + seq_no 가 이미 있으면 차단. 갭/역순/시작값은 허용.
+        duplicate = (
+            db.query(Signal)
+            .filter(Signal.session_id == session_id, Signal.seq_no == seq_no)
+            .first()
+        )
+        if duplicate is not None:
+            log.warning("validation_failed", reason="DUPLICATE_SEQ_NO", seq_no=seq_no, session_id=session_id)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="First seq_no must be 0.",
+                detail=f"Duplicate seq_no={seq_no} for session {session_id}.",
             )
 
         # 3. CSV 파일 읽기 및 NFS 저장
         raw_bytes = await file.read()
         segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(session_id)
         segment_dir.mkdir(parents=True, exist_ok=True)
-
-        # 파일 시스템 레벨 seq_no 순서 검증: 이전 파일이 반드시 존재해야 함
-        if seq_no > 0:
-            prev_file = segment_dir / f"{seq_no - 1}.csv"
-            if not prev_file.exists():
-                log.warning("validation_failed", reason="PREVIOUS_FILE_MISSING", missing_seq_no=seq_no-1, session_id=session_id)
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"Previous segment file (seq_no={seq_no - 1}) not found. Files must arrive in order.",
-                )
 
         signal_file = segment_dir / f"{seq_no}.csv"
         signal_file.write_bytes(raw_bytes)
@@ -199,17 +188,13 @@ async def send_record(
                 detail="Hash mismatch."
             )
 
-        # 5. preprocessing 조회 후 signal DB 기록
-        preprocessing = get_preprocessing_by_session(db, session_id)
-        if not preprocessing:
-            log.warning("validation_failed", reason="PREPROCESSING_NOT_FOUND", session_id=session_id)
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Preprocessing record not found.")
-
+        # 5. signal DB 기록 — batch 매핑은 후속 단계(슬라이딩 윈도우 로직)에서 batch_signal 로 처리
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
         signal = create_signal(
             db,
+            session_id=session_id,
             seq_no=seq_no,
             duration=duration,
             start_at=start_at,
