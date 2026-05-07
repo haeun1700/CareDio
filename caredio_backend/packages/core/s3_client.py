@@ -8,12 +8,18 @@ _s3_client = None
 
 
 def get_s3_client():
-    """S3 클라이언트 싱글톤"""
+    """S3 클라이언트 싱글톤. 커스텀 endpoint는 반드시 https:// 사용."""
     global _s3_client
-    
+
     if _s3_client is None:
         endpoint_url = settings.S3_ENDPOINT_URL or None
-        
+
+        if endpoint_url and not endpoint_url.startswith("https://"):
+            raise ValueError(
+                f"S3_ENDPOINT_URL must use https:// for TLS (got: {endpoint_url!r}). "
+                "Set S3_ENDPOINT_URL=https://... or leave empty for AWS S3."
+            )
+
         _s3_client = boto3.client(
             "s3",
             endpoint_url=endpoint_url,

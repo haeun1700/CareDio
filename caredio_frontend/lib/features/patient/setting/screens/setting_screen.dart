@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'dart:ui';
 import 'package:go_router/go_router.dart';
 import '/theme/app_colors.dart';
+import 'package:caredio_frontend/features/auth/auth_service.dart';
 
 class SettingScreen extends StatelessWidget {
   const SettingScreen({super.key});
@@ -92,8 +93,8 @@ class SettingScreen extends StatelessWidget {
                 ),
               ),
               TextButton(
-                onPressed: () {
-                  // TODO: 토큰 삭제 등 로그아웃 로직
+                onPressed: () async {
+                  await logout();
                   Navigator.of(context).pop();
                   context.go('/');
                 },
