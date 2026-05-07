@@ -26,7 +26,7 @@ from packages.db.crud.caredio import (
     create_batch,
     create_preprocessing,
     get_last_signal,
-    create_signal,
+    create_signal_with_batch,
 )
 from packages.schemas.session import (
     StartRecordRequest, StartRecordResponse,
@@ -36,6 +36,8 @@ from packages.schemas.session import (
 
 log = structlog.get_logger("session")
 router = APIRouter()
+
+SLIDING_BATCH_SEGMENT_COUNT = 12
 
 
 # ──────────────────────────────────────────────────────────────
@@ -183,11 +185,12 @@ async def send_record(
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
-        signal = create_signal(
+        signal, batch = create_signal_with_batch(
             db,
             session_id=session_id,
             seq_no=seq_no,
             duration=duration,
+            batch_duration=duration * SLIDING_BATCH_SEGMENT_COUNT,
             start_at=start_at,
             end_at=end_at,
             file_path=str(signal_file),
@@ -207,7 +210,13 @@ async def send_record(
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
 
-        log.info("signal_received", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
+        log.info(
+            "signal_received",
+            session_id=session_id,
+            seq_no=seq_no,
+            signal_id=signal.id,
+            batch_id=batch.id,
+        )
 
         return SendRecordResponse(
             session_id=session_id,

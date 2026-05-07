@@ -1065,10 +1065,13 @@ class TestSignalTraceability:
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
-             patch(f"{_SESSION_MOD}.create_signal", return_value=mock_signal), \
+             patch(f"{_SESSION_MOD}.create_signal_with_batch") as mock_create_signal_with_batch, \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=expected_hash):
 
+            mock_batch = MagicMock()
+            mock_batch.id = 99
+            mock_create_signal_with_batch.return_value = (mock_signal, mock_batch)
             mock_rb.return_value = MagicMock()
             resp = client.post(
                 "/api/v1/session/send",
@@ -1099,16 +1102,18 @@ class TestSignalTraceability:
 
         captured = {}
 
-        def fake_create_signal(db, **kwargs):
+        def fake_create_signal_with_batch(db, **kwargs):
             captured["hash_value"] = kwargs.get("hash_value")
-            return mock_signal
+            mock_batch = MagicMock()
+            mock_batch.id = 99
+            return mock_signal, mock_batch
 
         expected_hash = CSV_HASH
 
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
-             patch(f"{_SESSION_MOD}.create_signal", side_effect=fake_create_signal), \
+             patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_signal_with_batch), \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=expected_hash):
 
@@ -1128,6 +1133,48 @@ class TestSignalTraceability:
         assert resp.status_code == 200, resp.text
         assert captured.get("hash_value") == expected_hash, \
             "DB에 저장된 hash가 SHA-256(파일 내용)과 불일치"
+
+    def test_signal_upload_creates_sliding_batch(self, client):
+        """send_record success creates a new batch candidate for the incoming signal."""
+        mock_session_obj = self._make_recording_session()
+        mock_signal = MagicMock()
+        mock_signal.id = 11
+        mock_batch = MagicMock()
+        mock_batch.id = 22
+
+        with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
+             patch(f"{_SESSION_MOD}.update_session"), \
+             patch(f"{_SESSION_MOD}.create_signal_with_batch", return_value=(mock_signal, mock_batch)) as mock_create_signal_with_batch, \
+             patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
+             patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=CSV_HASH):
+
+            mock_rb.return_value = MagicMock()
+            resp = client.post(
+                "/api/v1/session/send",
+                data={
+                    "session_id": SESSION_ID,
+                    "seq_no": 0,
+                    "start_at": "2026-05-07T12:00:00Z",
+                    "duration": 10,
+                    "hash": CSV_HASH,
+                },
+                files={"file": ("0.csv", CSV_DATA, "text/csv")},
+            )
+
+        assert resp.status_code == 200, resp.text
+        mock_create_signal_with_batch.assert_called_once_with(
+            ANY,
+            session_id=SESSION_ID,
+            seq_no=0,
+            duration=10,
+            batch_duration=120,
+            start_at=ANY,
+            end_at=ANY,
+            file_path=ANY,
+            hash_value=CSV_HASH,
+            send_at=ANY,
+        )
 
     def test_signal_upload_access_log_contains_identifiers(self, client):
         """send_record 성공 시 structlog에 session_id, seq_no, signal_id 포함."""
@@ -1263,16 +1310,18 @@ class TestSignalTraceability:
 
         stored = {}
 
-        def fake_create(db, **kwargs):
+        def fake_create_with_batch(db, **kwargs):
             stored["hash_value"] = kwargs.get("hash_value")
             stored["seq_no"] = kwargs.get("seq_no")
-            return mock_signal
+            mock_batch = MagicMock()
+            mock_batch.id = 99
+            return mock_signal, mock_batch
 
         with structlog.testing.capture_logs() as logs, \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
-             patch(f"{_SESSION_MOD}.create_signal", side_effect=fake_create), \
+             patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_with_batch), \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload",
                    return_value=expected_hash):

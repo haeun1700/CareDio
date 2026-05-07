@@ -28,7 +28,7 @@ void main() async {
       titleBarStyle: TitleBarStyle.normal,
     );
 
-    windowManager.setMinimumSize(const Size(800, 600));
+    windowManager.setMinimumSize(const Size(950, 600));
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       await windowManager.show();
