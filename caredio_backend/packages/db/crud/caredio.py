@@ -98,14 +98,9 @@ def get_preprocessing_by_session(db: Session, session_id: int) -> Optional[Prepr
 
 def get_last_signal(db: Session, session_id: int) -> Optional[Signal]:
     """seq_no 연속성 검증용: 해당 세션의 마지막 signal 반환."""
-    subq = (
-        db.query(BatchSignal.signal_id)
-        .join(Batch, BatchSignal.batch_id == Batch.id)
-        .filter(Batch.session_id == session_id)
-    )
     return (
         db.query(Signal)
-        .filter(Signal.id.in_(subq))
+        .filter(Signal.session_id == session_id)
         .order_by(Signal.seq_no.desc())
         .first()
     )
@@ -244,6 +239,7 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
 
 def create_signal(
     db: Session,
+    session_id: int,
     seq_no: int,
     duration: int,
     start_at: Optional[datetime] = None,
@@ -253,6 +249,7 @@ def create_signal(
     send_at: Optional[datetime] = None,
 ) -> Signal:
     obj = Signal(
+        session_id=session_id,
         seq_no=seq_no,
         duration=duration,
         start_at=start_at,

@@ -1,5 +1,5 @@
 import 'dart:io';
-
+import 'package:window_manager/window_manager.dart';
 import 'package:caredio_frontend/core/deeplink/deeplink_service.dart';
 import 'package:caredio_frontend/features/auth/auth_service.dart';
 import 'package:caredio_frontend/features/auth/auth_token.dart';
@@ -11,10 +11,30 @@ import '/shared/theme/app_theme.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // if (Platform.isWindows) {
-  //   await windowManager.ensureInitialized();
-  //   await windowManager.setFullScreen(true);
-  // }
+  if (Platform.isWindows) {
+    await windowManager.ensureInitialized();
+    // 1. 바인딩 초기화 필수
+    WidgetsFlutterBinding.ensureInitialized();
+
+    // 2. window_manager 초기화
+    await windowManager.ensureInitialized();
+
+    // 3. (선택) 초기 창 설정 - 이 부분이 누락되면 setSize 시 에러가 날 수 있습니다.
+    WindowOptions windowOptions = const WindowOptions(
+      size: Size(1280, 800),
+      center: true,
+      backgroundColor: Colors.transparent,
+      skipTaskbar: false,
+      titleBarStyle: TitleBarStyle.normal,
+    );
+
+    windowManager.setMinimumSize(const Size(800, 600));
+
+    windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
 
   if (Platform.isAndroid) {
     DeepLinkService.init(onCodeReceived: AuthController.handleLoginCode);
