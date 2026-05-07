@@ -40,6 +40,13 @@ class SettingScreen extends StatelessWidget {
                     const Text('앱 정보', style: TextStyle(fontSize: 16)),
 
                     SettingInfoBox(child: const Text('버전 1.0.0 / 최신 버전입니다.')),
+
+                    const SizedBox(height: 20),
+                    SettingInfoBox(
+                      onTap: () => context.push('/history'),
+                      child: const Text('전송 이력 확인하기'),
+                    ),
+
                     const SizedBox(height: 80),
                     SizedBox(
                       height: 52,
