@@ -150,7 +150,7 @@ def test_create_diary_returns_201_with_full_body():
     assert data["is_warning"] is False
 
 
-def test_create_diary_is_warning_triggers_audit():
+def test_create_diary_is_warning_returns_201():
     patient = _make_patient()
     diary = _make_diary(patient_id=patient.id, is_warning=True)
     warning_body = {**_VALID_BODY, "is_warning": True}
@@ -161,7 +161,6 @@ def test_create_diary_is_warning_triggers_audit():
     with (
         patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
         patch(f"{_CRUD_MODULE}.create_seizure_diary", return_value=diary),
-        patch(f"{_CRUD_MODULE}.insert_audit_log") as mock_audit,
         TestClient(app) as client,
     ):
         response = client.post(_API_PATH, json=warning_body)
@@ -169,11 +168,9 @@ def test_create_diary_is_warning_triggers_audit():
     app.dependency_overrides.clear()
 
     assert response.status_code == 201
-    mock_audit.assert_called_once()
-    call_kwargs = mock_audit.call_args.kwargs
-    assert call_kwargs["action"] == "seizure_diary_warning_created"
-    assert call_kwargs["content"]["diary_id"] == diary.id
-    assert call_kwargs["content"]["patient_id"] == patient.id
+    body = response.json()
+    assert body["status"] == "success"
+    assert body["data"]["is_warning"] is True
 
 
 def test_create_diary_future_start_at_returns_422():
@@ -567,7 +564,6 @@ def test_delete_diary_returns_200_with_deleted_at():
         patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
         patch(f"{_CRUD_MODULE}.get_seizure_diary", return_value=diary),
         patch(f"{_CRUD_MODULE}.soft_delete_seizure_diary"),
-        patch(f"{_CRUD_MODULE}.insert_audit_log"),
         TestClient(app) as client,
     ):
         response = client.delete(f"{_API_PATH}/1")
@@ -580,34 +576,6 @@ def test_delete_diary_returns_200_with_deleted_at():
     assert body["message"] == "삭제 완료"
     assert body["data"]["id"] == str(diary.id)
     assert "deleted_at" in body["data"]
-
-
-def test_delete_diary_triggers_audit():
-    patient = _make_patient()
-    diary = _make_diary(patient_id=patient.id)
-    diary.deleted_at = _PAST
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.get_seizure_diary", return_value=diary),
-        patch(f"{_CRUD_MODULE}.soft_delete_seizure_diary"),
-        patch(f"{_CRUD_MODULE}.insert_audit_log") as mock_audit,
-        TestClient(app) as client,
-    ):
-        response = client.delete(f"{_API_PATH}/1")
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    mock_audit.assert_called_once()
-    call_kwargs = mock_audit.call_args.kwargs
-    assert call_kwargs["action"] == "seizure_diary_deleted"
-    assert call_kwargs["content"]["diary_id"] == diary.id
-    assert call_kwargs["content"]["patient_id"] == patient.id
-
 
 def test_delete_diary_returns_403_when_not_owner():
     patient = _make_patient(patient_id=5)

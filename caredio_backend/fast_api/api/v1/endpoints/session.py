@@ -28,6 +28,7 @@ from packages.db.crud.caredio import (
     get_last_signal,
     create_signal_with_batch,
 )
+from packages.db.crud.system import get_latest_config
 from packages.schemas.session import (
     StartRecordRequest, StartRecordResponse,
     SendRecordResponse,
@@ -37,7 +38,16 @@ from packages.schemas.session import (
 log = structlog.get_logger("session")
 router = APIRouter()
 
-SLIDING_BATCH_SEGMENT_COUNT = 12
+
+def _get_signal_window_count(db: Session) -> int:
+    config = get_latest_config(db)
+    if config is None or not config.redis_signals_max_count:
+        log.error("analysis_config_missing", field="redis_signals_max_count")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Analysis config is not configured.",
+        )
+    return config.redis_signals_max_count
 
 
 # ──────────────────────────────────────────────────────────────
@@ -190,7 +200,7 @@ async def send_record(
             session_id=session_id,
             seq_no=seq_no,
             duration=duration,
-            batch_duration=duration * SLIDING_BATCH_SEGMENT_COUNT,
+            batch_duration=duration * _get_signal_window_count(db),
             start_at=start_at,
             end_at=end_at,
             file_path=str(signal_file),

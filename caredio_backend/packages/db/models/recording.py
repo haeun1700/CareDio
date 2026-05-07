@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Index
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from ..session import Base
@@ -102,6 +102,7 @@ class BatchSignal(Base):
     """
     __tablename__ = "batch_signal"
     __table_args__ = (
+        UniqueConstraint("batch_id", "seq_no", name="uq_batch_signal_batch_seq"),
         Index("ix_batch_signal_batch_seq", "batch_id", "seq_no"),
     )
 

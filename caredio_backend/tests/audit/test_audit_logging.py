@@ -1066,12 +1066,14 @@ class TestSignalTraceability:
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch") as mock_create_signal_with_batch, \
+             patch(f"{_SESSION_MOD}.get_latest_config") as mock_get_config, \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=expected_hash):
 
             mock_batch = MagicMock()
             mock_batch.id = 99
             mock_create_signal_with_batch.return_value = (mock_signal, mock_batch)
+            mock_get_config.return_value.redis_signals_max_count = 30
             mock_rb.return_value = MagicMock()
             resp = client.post(
                 "/api/v1/session/send",
@@ -1114,9 +1116,11 @@ class TestSignalTraceability:
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_signal_with_batch), \
+             patch(f"{_SESSION_MOD}.get_latest_config") as mock_get_config, \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=expected_hash):
 
+            mock_get_config.return_value.redis_signals_max_count = 30
             mock_rb.return_value = MagicMock()
             resp = client.post(
                 "/api/v1/session/send",
@@ -1146,9 +1150,11 @@ class TestSignalTraceability:
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", return_value=(mock_signal, mock_batch)) as mock_create_signal_with_batch, \
+             patch(f"{_SESSION_MOD}.get_latest_config") as mock_get_config, \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=CSV_HASH):
 
+            mock_get_config.return_value.redis_signals_max_count = 30
             mock_rb.return_value = MagicMock()
             resp = client.post(
                 "/api/v1/session/send",
@@ -1168,7 +1174,7 @@ class TestSignalTraceability:
             session_id=SESSION_ID,
             seq_no=0,
             duration=10,
-            batch_duration=120,
+            batch_duration=300,
             start_at=ANY,
             end_at=ANY,
             file_path=ANY,
@@ -1322,10 +1328,12 @@ class TestSignalTraceability:
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_with_batch), \
+             patch(f"{_SESSION_MOD}.get_latest_config") as mock_get_config, \
              patch(f"{_SESSION_MOD}.get_redis_buffer") as mock_rb, \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload",
                    return_value=expected_hash):
 
+            mock_get_config.return_value.redis_signals_max_count = 12
             mock_rb.return_value = MagicMock()
             resp = client.post(
                 "/api/v1/session/send",
