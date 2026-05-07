@@ -78,13 +78,6 @@ class AuthController {
       refresh: tokens['refresh_token'],
     );
 
-    // API 호출
-    try {
-      await dio.get('/api/v1/auth/me');
-    } catch (e) {
-      debugPrint('API 실패: $e');
-    }
-
     // 라우팅 (여기서만)
     appRouter.go('/patient-root-tab');
   }
