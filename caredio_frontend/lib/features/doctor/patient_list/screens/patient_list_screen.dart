@@ -24,18 +24,31 @@ class PatientListScreen extends StatefulWidget {
 
 class _PatientListScreenState extends State<PatientListScreen> {
   String query = '';
+  List<dynamic> serverPatients = [];
+  bool isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    // 3. 화면에 진입하자마자 딱 한 번 실행됩니다.
+    // 화면에 진입하자마자 딱 한 번 실행
     _loadData();
   }
 
   void _loadData() async {
-    print('데이터 로딩 시작...');
+    setState(() => isLoading = true);
+
     final result = await fetchPatientLists();
-    print('디버그 결과 확인: $result');
+
+    if (result != null && result['status'] == 'success') {
+      setState(() {
+        // API 구조에 따라 data -> items 리스트를 추출합니다.
+        serverPatients = result['data']['items'];
+        isLoading = false;
+      });
+    } else {
+      setState(() => isLoading = false);
+      print('데이터를 불러오는데 실패했습니다.');
+    }
   }
 
   @override
@@ -49,147 +62,179 @@ class _PatientListScreenState extends State<PatientListScreen> {
       (i) => {'id': 'c$i', 'name': '중요환자${i + 1}'},
     );
 
-    final normalPatients = List.generate(
-      200,
-      (i) => {'id': 'n$i', 'name': '환자${i + 1}'},
-    );
-
     final filteredCritical = criticalPatients
         .where((p) => (p['name'] as String).contains(query))
         .toList();
 
-    final filteredNormal = normalPatients
-        .where((p) => (p['name'] as String).contains(query))
+    final filteredNormal = serverPatients
+        .where((p) {
+          final name = p['name']?.toString().toLowerCase() ?? '';
+          return name.contains(query.toLowerCase());
+        })
+        .map(
+          (p) => {
+            'id': p['patient_id'].toString(),
+            'name': p['name'].toString(),
+          },
+        )
         .toList();
-
-    final hasCritical = filteredCritical.isNotEmpty;
-    final hasNormal = filteredNormal.isNotEmpty;
 
     return DesktopLayout(
       child: Container(
         color: const Color(0xFFF9F9F9),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              physics:
-                  const AlwaysScrollableScrollPhysics(), // 내용이 적어도 스크롤 가능하게(선택)
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  // 최소 높이를 화면 전체 높이로 설정하여 배경색을 끝까지 채웁니다.
-                  minHeight: constraints.maxHeight,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 20,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: const [
-                              Text(
-                                'Patient Overview',
-                                style: TextStyle(
-                                  fontSize: 40,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                'Priority status monitoring',
-                                style: TextStyle(color: Colors.grey),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        if (hasCritical) ...[
-                          Row(
-                            children: [
-                              Icon(Icons.priority_high, color: Colors.red),
-                              SizedBox(width: 6),
-                              Text(
-                                'Important Patients',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.red,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 12),
-                          _PatientGrid(
-                            patients: filteredCritical,
-                            isCritical: true,
-                          ),
-                          const SizedBox(height: 32),
-                        ],
-
-                        if (hasNormal) ...[
-                          const SizedBox(height: 20),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      // [변경 포인트 1] Center 대신 Align을 사용하여 상단 중앙에 배치
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxWidth),
+                          child: Padding(
+                            // 상단 여백을 주어 너무 붙지 않게 조절
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Column(
+                              // [변경 포인트 2] 위에서부터 쌓이도록 설정
+                              mainAxisAlignment: MainAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Row(
-                                  children: [
-                                    Icon(Icons.groups),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'All Patients',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
+                                // 타이틀 섹션
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: const [
+                                      Text(
+                                        'Patient Overview',
+                                        style: TextStyle(
+                                          fontSize: 40,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-
-                                SizedBox(
-                                  width: 250,
-                                  height: 40,
-                                  child: TextField(
-                                    decoration: InputDecoration(
-                                      hintText: 'Search patients...',
-                                      prefixIcon: const Icon(Icons.search),
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            vertical: 0,
-                                          ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(8),
+                                      Text(
+                                        'Priority status monitoring',
+                                        style: TextStyle(color: Colors.grey),
                                       ),
-                                    ),
+                                    ],
                                   ),
                                 ),
+
+                                const SizedBox(height: 40),
+
+                                if (filteredCritical.isNotEmpty) ...[
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.priority_high,
+                                        color: Colors.red,
+                                      ),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Important Patients',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.red,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+
+                                  const SizedBox(height: 12),
+                                  _PatientGrid(
+                                    patients: filteredCritical,
+                                    isCritical: true,
+                                  ),
+                                  const SizedBox(height: 32),
+                                ] else if (!isLoading) // 로딩 중이 아닌데 데이터가 없는 경우만 표시
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: 100,
+                                    ), // 적절한 여백
+                                    child: _EmptyView(),
+                                  ),
+                                const SizedBox(height: 20),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(Icons.groups),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'All Patients',
+                                            style: TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+
+                                      SizedBox(
+                                        width: 250,
+                                        height: 40,
+                                        child: TextField(
+                                          decoration: InputDecoration(
+                                            hintText: 'Search patients...',
+                                            prefixIcon: const Icon(
+                                              Icons.search,
+                                            ),
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                  vertical: 0,
+                                                ),
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                const SizedBox(height: 10),
+                                const Divider(),
+                                const SizedBox(height: 20),
+
+                                // 2. 환자 목록 또는 EmptyView 표시
+                                if (filteredNormal.isNotEmpty)
+                                  _PatientGrid(patients: filteredNormal)
+                                else if (!isLoading) // 로딩 중이 아닌데 데이터가 없는 경우만 표시
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: 100,
+                                    ), // 적절한 여백
+                                    child: _EmptyView(),
+                                  ),
+
+                                const SizedBox(height: 50),
                               ],
                             ),
                           ),
-
-                          const SizedBox(height: 20),
-
-                          const Divider(),
-
-                          const SizedBox(height: 10),
-
-                          _PatientGrid(patients: filteredNormal),
-                          const SizedBox(height: 50),
-                        ],
-                      ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
-            );
-          },
-        ),
       ),
     );
   }
@@ -207,7 +252,8 @@ class _PatientGrid extends StatelessWidget {
     const double spacing = 16;
     final maxWidth = (cardWidth * 4) + (spacing * 3);
 
-    return Center(
+    return Align(
+      alignment: Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Wrap(
@@ -230,26 +276,6 @@ class _PatientGrid extends StatelessWidget {
               ),
             );
           }).toList(),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  final String title;
-
-  const _SectionTitle({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Align(
-        alignment: Alignment.center,
-        child: Text(
-          title,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
       ),
     );
