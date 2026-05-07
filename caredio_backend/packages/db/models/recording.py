@@ -78,10 +78,11 @@ class Signal(Base):
     """원본 신호 1건. batch 와는 batch_signal junction 으로 M:N."""
     __tablename__ = "signal"
     __table_args__ = (
-        Index("ix_signal_seq", "seq_no"),
+        Index("ix_signal_session_seq", "session_id", "seq_no"),
     )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("session.id"), nullable=False)
     seq_no = Column(Integer, nullable=False)
     start_at = Column(TIMESTAMP(timezone=True), nullable=True)
     end_at = Column(TIMESTAMP(timezone=True), nullable=True)
