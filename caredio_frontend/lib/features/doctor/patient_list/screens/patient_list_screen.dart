@@ -1,7 +1,19 @@
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:flutter/material.dart';
 import '../widgets/patient_card.dart';
 import 'package:go_router/go_router.dart';
+
+Future<dynamic> fetchPatientLists() async {
+  try {
+    // 실제 API 구조에 맞게 patientId를 쿼리 파라미터로 전달
+    final response = await dio.get('/api/v1/assignments');
+    return response.data;
+  } catch (e) {
+    print('Error fetching data: $e');
+    return null;
+  }
+}
 
 class PatientListScreen extends StatefulWidget {
   const PatientListScreen({super.key});
@@ -12,6 +24,19 @@ class PatientListScreen extends StatefulWidget {
 
 class _PatientListScreenState extends State<PatientListScreen> {
   String query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // 3. 화면에 진입하자마자 딱 한 번 실행됩니다.
+    _loadData();
+  }
+
+  void _loadData() async {
+    print('데이터 로딩 시작...');
+    final result = await fetchPatientLists();
+    print('디버그 결과 확인: $result');
+  }
 
   @override
   Widget build(BuildContext context) {
