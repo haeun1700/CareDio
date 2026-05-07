@@ -25,11 +25,7 @@ router = APIRouter()
 
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
-@access_log(
-    action_success="RESULT_LIST_SUCCESS",
-    action_failure="RESULT_LIST_FAILED",
-    task_name="RESULT_LIST",
-)
+@access_log(task_name="result.list")
 def get_result_list(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -91,11 +87,7 @@ def get_result_list(
 
 # ── 상세 결과 조회 ─────────────────────────────────────────────────
 @router.get("/{session_id}")
-@access_log(
-    action_success="RESULT_DETAIL_SUCCESS",
-    action_failure="RESULT_DETAIL_FAILED",
-    task_name="RESULT_DETAIL",
-)
+@access_log(task_name="result.detail")
 def get_result_detail(
     session_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -232,8 +224,8 @@ async def realtime_session(
     insert_audit_log(
         keycloak_id=None,
         task_id=str(uuid.uuid4()),
-        task_name="WS_REALTIME_SESSION",
-        action="WS_CONNECT_SUCCESS",
+        task_name="ws.realtime_session",
+        action="ws.connect.success",
         content={
             "session_id": session_id,
             "path": f"/ws/sessions/{session_id}",
@@ -243,6 +235,7 @@ async def realtime_session(
         created_at=now,
         completed_at=now,
         session_id=session_id,
+        service_name="fastapi-server",
     )
     log.info("ws_connected", session_id=session_id)
 
@@ -264,5 +257,9 @@ async def realtime_session(
             await asyncio.sleep(0.1)
 
     except WebSocketDisconnect:
+        log.info("ws_disconnected", session_id=session_id)
+    except Exception as ex:
+        log.warning("ws_error", session_id=session_id, error=str(ex))
+    finally:
         pubsub.unsubscribe(channel)
         pubsub.close()

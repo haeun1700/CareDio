@@ -1,14 +1,16 @@
-# packages/services/s3_migration.py
+# packages/db/crud/s3_migration.py
 #
 # 역할: NFS → S3 파일 이관 비즈니스 로직
 # 세션 종료 시점에 호출됨
 
+import time
+import uuid
 import structlog
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
 from sqlalchemy.orm import Session
 
+from packages.core.config import settings
 from packages.core.hash_util import compute_sha256_from_file
 from packages.core.storage import upload_to_s3, delete_local_file
 from packages.core.exceptions import HashMismatchError
@@ -16,114 +18,188 @@ from packages.db.models.recording import Signal, Preprocessing, Batch, BatchSign
 
 log = structlog.get_logger("s3_migration")
 
-
-# ── S3 키 생성 ────────────────────────────────────────────────
-
-# packages/services/s3_migration.py
-
-from packages.core.config import settings
-
-
-# 카테고리별 prefix 매핑
 CATEGORY_PREFIX = {
-    "raw":          settings.S3_PREFIX_RAW,           # ecg/raw
-    "preprocessed": settings.S3_PREFIX_PREPROCESSED,  # ecg/preprocessed
-    "merged":       settings.S3_PREFIX_MERGED,        # ecg/merged
+    "raw":          settings.S3_PREFIX_RAW,
+    "preprocessed": settings.S3_PREFIX_PREPROCESSED,
+    "merged":       settings.S3_PREFIX_MERGED,
 }
+
+# step → action prefix 매핑
+_STEP_ACTION = {
+    "HASH_VERIFY":  "s3.hash_verify",
+    "S3_UPLOAD":    "s3.upload",
+    "LOCAL_DELETE": "s3.local_delete",
+    "DB_UPDATE":    "s3.db_update",
+}
+
+
+# ── 내부 헬퍼 ─────────────────────────────────────────────────
+
+def _ms(t0: float) -> float:
+    return round((time.perf_counter() - t0) * 1000, 2)
+
+
+def _audit_step(
+    workflow_id: str,
+    session_id: int,
+    step: str,
+    status: str,           # "success" | "failed"
+    target_type: str,      # "SIGNAL" | "PREPROCESSING" | "MERGED"
+    target_id: str,
+    elapsed_ms: float,
+    **extra,
+) -> None:
+    """단일 step 결과를 Audit DB에 1 row로 기록."""
+    from packages.core.audit_log import insert_audit_log
+    from packages.core.log_helper import get_today_log_filename
+
+    action = f"{_STEP_ACTION[step]}.{status}"
+    content = {
+        "step": step,
+        "target_type": target_type,
+        "target_id": target_id,
+        "elapsed_ms": elapsed_ms,
+        **extra,
+    }
+    now = datetime.now(timezone.utc)
+    insert_audit_log(
+        keycloak_id=None,
+        task_id=workflow_id,
+        session_id=session_id,
+        task_name="s3.migration",
+        action=action,
+        content=content,
+        access_log_path=get_today_log_filename(),
+        created_at=now,
+        completed_at=now,
+        service_name="celery-worker",
+    )
+
+
 def _build_s3_key(category: str, session_id: int, filename: str) -> str:
-    """
-    S3 키 생성
-    
-    Args:
-        category: "raw" / "preprocessed" / "merged"
-        session_id: 세션 ID
-        filename: 파일명
-    """
     if category not in CATEGORY_PREFIX:
         raise ValueError(f"Unknown category: {category}")
-    
     prefix = CATEGORY_PREFIX[category]
-    today = datetime.now(timezone.utc)
-    date_path = today.strftime("%Y/%m/%d")
-    
+    date_path = datetime.now(timezone.utc).strftime("%Y/%m/%d")
     return f"{prefix}/{date_path}/session_{session_id}/{filename}"
+
+
 # ── 단일 파일 이관 ────────────────────────────────────────────
 
 def migrate_file_to_s3(
     local_path: str,
     s3_key: str,
     expected_hash: str,
-    target_id: str = "",
+    workflow_id: str,
+    session_id: int,
+    target_type: str,
+    target_id: str,
 ) -> str:
     """
-    단일 파일을 S3로 이관
-    
-    절차:
-      1. 로컬 파일 hash 검증 (이관 전 무결성 확인)
-      2. S3 업로드
-      3. S3 업로드 검증 (다운로드해서 hash 재확인) ← 선택
-      4. 로컬 파일 삭제
-    
-    Args:
-        local_path: NFS 로컬 경로
-        s3_key: S3 저장 키
-        expected_hash: DB에 저장된 hash (검증용)
-        target_id: 로깅용 식별자
-        
-    Returns:
-        업로드된 S3 키
-        
+    단일 파일을 S3로 이관. 각 단계별 Audit DB 1 row 기록.
+
+    Steps: HASH_VERIFY → S3_UPLOAD → LOCAL_DELETE
+    DB_UPDATE는 호출자(migrate_session_to_s3)가 commit 후 기록.
+
     Raises:
-        HashMismatchError: 이관 전 파일이 변조된 경우
-        Exception: S3 업로드 실패
+        HashMismatchError: 이관 전 파일 변조 감지
+        Exception: S3 업로드 / 로컬 삭제 실패
     """
-    log.info(
-        "migration_start",
-        target=target_id,
-        local_path=local_path,
-        s3_key=s3_key,
-    )
-    
-    # 1. 이관 전 무결성 검증
+    # ── Step 1: HASH_VERIFY ───────────────────────────────────
+    t = time.perf_counter()
     actual_hash = compute_sha256_from_file(local_path)
+    elapsed = _ms(t)
+
     if actual_hash.lower() != expected_hash.lower():
         log.error(
-            "migration_hash_mismatch_before_upload",
-            target=target_id,
+            "hash_verify_failed",
+            target_type=target_type, target_id=target_id,
+            expected=expected_hash[:12], actual=actual_hash[:12],
+        )
+        _audit_step(
+            workflow_id, session_id, "HASH_VERIFY", "failed",
+            target_type, target_id, elapsed,
+            reason="hash_mismatch",
             expected=expected_hash[:12],
             actual=actual_hash[:12],
         )
         raise HashMismatchError(expected_hash, actual_hash, target_id)
-    
-    # 2. S3 업로드
-    upload_to_s3(local_path=local_path, s3_key=s3_key)
-    
+
     log.info(
-        "migration_uploaded",
-        target=target_id,
+        "hash_verify_ok",
+        target_type=target_type, target_id=target_id, elapsed_ms=elapsed,
+    )
+    _audit_step(
+        workflow_id, session_id, "HASH_VERIFY", "success",
+        target_type, target_id, elapsed,
+        sha256=actual_hash[:16],
+    )
+
+    # ── Step 2: S3_UPLOAD ────────────────────────────────────
+    t = time.perf_counter()
+    try:
+        upload_to_s3(local_path=local_path, s3_key=s3_key)
+        elapsed = _ms(t)
+    except Exception as ex:
+        elapsed = _ms(t)
+        log.error(
+            "s3_upload_failed",
+            target_type=target_type, target_id=target_id,
+            s3_key=s3_key, error=str(ex), elapsed_ms=elapsed,
+        )
+        _audit_step(
+            workflow_id, session_id, "S3_UPLOAD", "failed",
+            target_type, target_id, elapsed,
+            s3_key=s3_key, reason=str(ex),
+        )
+        raise
+
+    log.info(
+        "s3_upload_ok",
+        target_type=target_type, target_id=target_id,
+        s3_key=s3_key, elapsed_ms=elapsed,
+    )
+    _audit_step(
+        workflow_id, session_id, "S3_UPLOAD", "success",
+        target_type, target_id, elapsed,
         s3_key=s3_key,
     )
-    
-    # 3. 로컬 파일 삭제
-    delete_local_file(local_path)
-    
+
+    # ── Step 3: LOCAL_DELETE ─────────────────────────────────
+    t = time.perf_counter()
+    try:
+        delete_local_file(local_path)
+        elapsed = _ms(t)
+    except Exception as ex:
+        elapsed = _ms(t)
+        log.error(
+            "local_delete_failed",
+            target_type=target_type, target_id=target_id,
+            local_path=local_path, error=str(ex), elapsed_ms=elapsed,
+        )
+        _audit_step(
+            workflow_id, session_id, "LOCAL_DELETE", "failed",
+            target_type, target_id, elapsed,
+            local_path=local_path, reason=str(ex),
+        )
+        raise
+
     log.info(
-        "migration_complete",
-        target=target_id,
-        s3_key=s3_key,
+        "local_delete_ok",
+        target_type=target_type, target_id=target_id, elapsed_ms=elapsed,
     )
-    
+    _audit_step(
+        workflow_id, session_id, "LOCAL_DELETE", "success",
+        target_type, target_id, elapsed,
+    )
+
     return s3_key
 
 
 # ── 원본 병합 ─────────────────────────────────────────────────
 
 def _create_merged_file(signals: list, session_id: int) -> tuple[str, str] | tuple[None, None]:
-    """
-    NFS에 남아있는 raw CSV들을 seq_no 순으로 하나의 파일로 병합.
-    raw 파일 S3 이관(삭제) 전에 호출해야 함.
-    Returns: (merged_local_path, sha256_hash) | (None, None)
-    """
+    """NFS raw CSV들을 seq_no 순으로 병합. raw 파일 S3 이관 전에 호출."""
     local_signals = sorted(
         [s for s in signals if s.file_path and Path(s.file_path).exists()],
         key=lambda s: s.seq_no,
@@ -159,9 +235,9 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
     실행 순서:
       1. 원본 병합 (raw CSV → merged.csv) — raw 파일 삭제 전에 수행
-      2. raw 개별 파일 S3 이관 + NFS 삭제
-      3. 전처리 파일 S3 이관 + NFS 삭제
-      4. 병합 파일 S3 이관 + NFS 삭제
+      2. raw 개별 파일 S3 이관 (HASH_VERIFY → S3_UPLOAD → LOCAL_DELETE → DB_UPDATE)
+      3. 전처리 파일 S3 이관
+      4. 병합 파일 S3 이관
     """
     log.info("session_migration_start", session_id=session_id)
 
@@ -170,7 +246,6 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
     failed_items = []
 
     # ── 1. raw signal 목록 조회 ───────────────────────────────
-    # Signal ↔ Batch 는 BatchSignal(M:N) junction 경유, distinct로 중복 제거
     signals = (
         db.query(Signal)
         .join(BatchSignal, Signal.id == BatchSignal.signal_id)
@@ -185,22 +260,35 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         .all()
     )
 
-    # ── 2. 원본 병합 (raw 파일이 로컬에 있을 때 먼저 수행) ────
+    # ── 2. 원본 병합 ─────────────────────────────────────────
     merged_local_path, merged_hash = _create_merged_file(signals, session_id)
 
     # ── 3. raw 개별 파일 S3 이관 ──────────────────────────────
     for signal in signals:
+        workflow_id = str(uuid.uuid4())
         try:
             s3_key = _build_s3_key("raw", session_id, Path(signal.file_path).name)
             migrate_file_to_s3(
                 local_path=signal.file_path,
                 s3_key=s3_key,
                 expected_hash=signal.hash,
-                target_id=f"signal_id={signal.id}",
+                workflow_id=workflow_id,
+                session_id=session_id,
+                target_type="SIGNAL",
+                target_id=str(signal.id),
             )
+
+            # Step 4: DB_UPDATE
+            t = time.perf_counter()
             signal.file_path = s3_key
             db.commit()
+            _audit_step(
+                workflow_id, session_id, "DB_UPDATE", "success",
+                "SIGNAL", str(signal.id), _ms(t),
+                field="file_path", s3_key=s3_key,
+            )
             success_count += 1
+
         except Exception as ex:
             db.rollback()
             failed_count += 1
@@ -221,17 +309,29 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
     )
 
     for prep in preprocessings:
+        workflow_id = str(uuid.uuid4())
         try:
             s3_key = _build_s3_key("preprocessed", session_id, Path(prep.file_path).name)
             migrate_file_to_s3(
                 local_path=prep.file_path,
                 s3_key=s3_key,
                 expected_hash=prep.hash,
-                target_id=f"preprocessing_id={prep.id}",
+                workflow_id=workflow_id,
+                session_id=session_id,
+                target_type="PREPROCESSING",
+                target_id=str(prep.id),
             )
+
+            t = time.perf_counter()
             prep.file_path = s3_key
             db.commit()
+            _audit_step(
+                workflow_id, session_id, "DB_UPDATE", "success",
+                "PREPROCESSING", str(prep.id), _ms(t),
+                field="file_path", s3_key=s3_key,
+            )
             success_count += 1
+
         except Exception as ex:
             db.rollback()
             failed_count += 1
@@ -240,21 +340,32 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
     # ── 5. 병합 파일 S3 이관 ──────────────────────────────────
     if merged_local_path and merged_hash:
+        workflow_id = str(uuid.uuid4())
         try:
             s3_key = _build_s3_key("merged", session_id, "merged.csv")
             migrate_file_to_s3(
                 local_path=merged_local_path,
                 s3_key=s3_key,
                 expected_hash=merged_hash,
-                target_id=f"session_id={session_id}_merged",
+                workflow_id=workflow_id,
+                session_id=session_id,
+                target_type="MERGED",
+                target_id=str(session_id),
             )
-            # session.file_path를 S3 키로 업데이트
+
+            t = time.perf_counter()
             from packages.db.models.recording import RecordSession
             db.query(RecordSession).filter(RecordSession.id == session_id).update(
                 {"file_path": s3_key}
             )
             db.commit()
+            _audit_step(
+                workflow_id, session_id, "DB_UPDATE", "success",
+                "MERGED", str(session_id), _ms(t),
+                field="file_path", s3_key=s3_key,
+            )
             success_count += 1
+
         except Exception as ex:
             db.rollback()
             failed_count += 1
