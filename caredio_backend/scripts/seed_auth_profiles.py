@@ -59,7 +59,6 @@ def seed():
                     name=patient_name,
                     keycloak_id=patient_kc_id,
                     doctor_id=doctor.id,
-                    gender="F",
                     birthday=date(2000, 1, 1),
                     phone_number="010-0000-0000",
                 )
