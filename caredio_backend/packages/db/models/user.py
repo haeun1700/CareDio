@@ -17,7 +17,6 @@ class Doctor(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(50), nullable=False)
-    gender = Column(SAEnum(GenderEnum, name="gender_enum"), nullable=True)
     keycloak_id = Column(String(36), nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(TIMESTAMP(timezone=True), nullable=True)
