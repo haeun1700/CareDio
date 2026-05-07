@@ -145,6 +145,140 @@ def migrate_signal_session_id():
     print("signal.session_id 마이그레이션 완료.\n")
 
 
+def migrate_enum_to_varchar():
+    """모든 status 류 PG ENUM 컬럼을 VARCHAR(50) 으로 변환하고
+    더 이상 참조되지 않는 enum 타입을 제거한다.
+
+    gender_enum 은 정책상 유지(스펙 외).
+    """
+    columns = [
+        # (table, column, old_enum_type_name)
+        ("alert", "alert_level", "alert_level"),
+        ("alert", "status", "alert_status"),
+        ("feature", "status", "feature_status"),
+        ("medication_diary", "unit", "medication_unit"),
+        ("predict_result", "status", "predict_result_status"),
+        ("preprocessing", "status", "preprocessing_status"),
+        ("seizure_diary", "category", "seizure_category"),
+        ("seizure_diary", "intensity", "seizure_intensity"),
+        ("session", "status", "session_status"),
+        ("signal", "status", "signal_status"),
+    ]
+    with engine.begin() as conn:
+        for table, column, _ in columns:
+            sql = f"ALTER TABLE {table} ALTER COLUMN {column} TYPE VARCHAR(50) USING {column}::text"
+            print(f"  실행: {sql}")
+            conn.execute(text(sql))
+        for _, _, enum_type in columns:
+            sql = f"DROP TYPE IF EXISTS {enum_type}"
+            print(f"  실행: {sql}")
+            conn.execute(text(sql))
+    print(f"PG ENUM → VARCHAR(50) 마이그레이션 완료 ({len(columns)}개 컬럼).\n")
+
+
+def seed_enum_codes():
+    """enum_code_group / enum_code_detail 시드 (멱등).
+
+    스펙 + 누락 보강:
+      - SESSION_STATUS 에 TIMEOUT_PROCESSING, FAILED 추가
+    """
+    groups = [
+        ("FEATURE_STATUS", "피처 상태"),
+        ("PREPROCESSING_STATUS", "전처리 상태"),
+        ("ALERT_LEVEL", "알림 레벨"),
+        ("ALERT_STATUS", "알림 상태"),
+        ("SEIZURE_CATEGORY", "발작 카테고리"),
+        ("SEIZURE_INTENSITY", "발작 강도"),
+        ("SIGNAL_STATUS", "신호 상태"),
+        ("MEDICATION_UNIT", "투약 단위"),
+        ("SESSION_STATUS", "세션 상태"),
+        ("RECORD_UPLOAD_TYPE", "업로드 타입"),
+    ]
+    details = [
+        ("FEATURE_STATUS", "QUEUED", "처리 대기"),
+        ("FEATURE_STATUS", "DONE", "처리 완료"),
+        ("FEATURE_STATUS", "DROPPED", "처리 제외"),
+        ("PREPROCESSING_STATUS", "WAITING", "전처리 대기"),
+        ("PREPROCESSING_STATUS", "DONE", "전처리 완료"),
+        ("PREPROCESSING_STATUS", "POOR", "전처리 품질 불량"),
+        ("ALERT_LEVEL", "INFO", "정보"),
+        ("ALERT_LEVEL", "WARNING", "경고"),
+        ("ALERT_LEVEL", "CRITICAL", "위험"),
+        ("ALERT_STATUS", "CREATED", "생성됨"),
+        ("ALERT_STATUS", "READ", "읽음"),
+        ("ALERT_STATUS", "DELETED", "삭제됨"),
+        ("SEIZURE_CATEGORY", "CONVULSIVE", "경련성"),
+        ("SEIZURE_CATEGORY", "NON_CONVULSIVE", "비경련성"),
+        ("SEIZURE_CATEGORY", "UNKNOWN", "알 수 없음"),
+        ("SEIZURE_INTENSITY", "MILD", "경미"),
+        ("SEIZURE_INTENSITY", "MODERATE", "중등도"),
+        ("SEIZURE_INTENSITY", "SEVERE", "심각"),
+        ("SEIZURE_INTENSITY", "UNCERTAIN", "불확실"),
+        ("SIGNAL_STATUS", "WAITING", "수신 대기"),
+        ("SIGNAL_STATUS", "QUEUED", "처리 큐 등록"),
+        ("SIGNAL_STATUS", "DONE", "처리 완료"),
+        ("SIGNAL_STATUS", "DELAYED", "지연"),
+        ("SIGNAL_STATUS", "UNRELIABLE", "신뢰 불가"),
+        ("SIGNAL_STATUS", "LOST", "신호 유실"),
+        ("SIGNAL_STATUS", "DROPPED", "신호 제외"),
+        ("SIGNAL_STATUS", "BUFFERED", "버퍼 대기"),
+        ("MEDICATION_UNIT", "mg", "밀리그램"),
+        ("MEDICATION_UNIT", "ml", "밀리리터"),
+        ("MEDICATION_UNIT", "g", "그램"),
+        ("SESSION_STATUS", "RECORDING", "녹화 중"),
+        ("SESSION_STATUS", "TIMEOUT", "녹화 실패"),
+        ("SESSION_STATUS", "TIMEOUT_PROCESSING", "타임아웃 처리 중"),
+        ("SESSION_STATUS", "COMPLETING", "완료 처리 중"),
+        ("SESSION_STATUS", "COMPLETED", "녹화 완료"),
+        ("SESSION_STATUS", "COMPLETED_WITH_GAP", "갭 포함 완료"),
+        ("SESSION_STATUS", "COMPLETED_WITH_TIMEOUT", "타임아웃 완료"),
+        ("SESSION_STATUS", "TERMINATED_BY_TIMEOUT", "타임아웃 종료"),
+        ("SESSION_STATUS", "FAILED", "처리 실패"),
+        ("RECORD_UPLOAD_TYPE", "STREAM", "스트리밍"),
+        ("RECORD_UPLOAD_TYPE", "CHUNK", "청크"),
+    ]
+    with engine.begin() as conn:
+        for code, name in groups:
+            conn.execute(
+                text(
+                    "INSERT INTO enum_code_group (group_code, group_name, is_use) "
+                    "VALUES (:c, :n, TRUE) ON CONFLICT (group_code) DO UPDATE "
+                    "SET group_name = EXCLUDED.group_name"
+                ),
+                {"c": code, "n": name},
+            )
+        for code, detail, name in details:
+            conn.execute(
+                text(
+                    "INSERT INTO enum_code_detail (group_code, group_code_detail, code_name) "
+                    "VALUES (:c, :d, :n) ON CONFLICT (group_code, group_code_detail) "
+                    "DO UPDATE SET code_name = EXCLUDED.code_name"
+                ),
+                {"c": code, "d": detail, "n": name},
+            )
+    print(f"enum_code_group {len(groups)}건, enum_code_detail {len(details)}건 시드 완료.\n")
+
+
+def migrate_session_status_timeout():
+    """session_status enum 에 timeout 흐름 값 3개 추가.
+
+    추가:
+      - TIMEOUT
+      - TIMEOUT_PROCESSING
+      - COMPLETED_WITH_TIMEOUT
+
+    ALTER TYPE ADD VALUE 는 동일 트랜잭션 내에서 그 값을 사용할 수 없는 제약이 있어
+    AUTOCOMMIT 으로 각 문장을 개별 실행한다 (IF NOT EXISTS 로 idempotent).
+    """
+    new_values = ("TIMEOUT", "TIMEOUT_PROCESSING", "COMPLETED_WITH_TIMEOUT")
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        for value in new_values:
+            sql = f"ALTER TYPE session_status ADD VALUE IF NOT EXISTS '{value}'"
+            print(f"  실행: {sql}")
+            conn.execute(text(sql))
+    print("session_status enum 확장 완료.\n")
+
+
 if __name__ == "__main__":
     if "--migrate" in sys.argv:
         migrate_columns()
@@ -154,6 +288,12 @@ if __name__ == "__main__":
         migrate_seizure_diary()
     elif "--migrate-signal-session" in sys.argv:
         migrate_signal_session_id()
+    elif "--migrate-session-status-timeout" in sys.argv:
+        migrate_session_status_timeout()
+    elif "--migrate-enum-to-varchar" in sys.argv:
+        migrate_enum_to_varchar()
+    elif "--seed-enum-codes" in sys.argv:
+        seed_enum_codes()
     else:
         create_tables()
     show_tables()
