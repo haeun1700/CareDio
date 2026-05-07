@@ -1,7 +1,7 @@
 
 from fastapi import APIRouter
 from fast_api.api.v1 import auth
-from .endpoints import preictal, session, result
+from .endpoints import preictal, session, result, audit
 from .endpoints.clinical import medication_diary, seizure_diary
 from .endpoints.assignments import patient_assignment
 
@@ -13,3 +13,4 @@ router_v1.include_router(result.router, prefix="/results", tags=["result"])
 router_v1.include_router(medication_diary.router, prefix="/medication-diary", tags=["medication-diary"])
 router_v1.include_router(seizure_diary.router, prefix="/seizure-diaries", tags=["seizure-diary"])
 router_v1.include_router(patient_assignment.router, prefix="/assignments", tags=["assignments"])
+router_v1.include_router(audit.router, prefix="/audit-logs", tags=["audit"])

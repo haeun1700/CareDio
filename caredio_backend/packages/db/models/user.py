@@ -1,15 +1,8 @@
-import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Date, ForeignKey
-from sqlalchemy import Enum as SAEnum
+from sqlalchemy import Column, Integer, String, ForeignKey
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from ..session import Base
-
-
-class GenderEnum(str, enum.Enum):
-    F = "F"
-    M = "M"
 
 
 class Doctor(Base):
@@ -29,8 +22,6 @@ class Patient(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     doctor_id = Column(Integer, ForeignKey("doctor.id"), nullable=True)
     name = Column(String(50), nullable=False)
-    birthday = Column(Date, nullable=True)
-    gender = Column(SAEnum(GenderEnum, name="gender_enum"), nullable=True)
     phone_number = Column(String(50), nullable=True)
     keycloak_id = Column(String(36), nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
