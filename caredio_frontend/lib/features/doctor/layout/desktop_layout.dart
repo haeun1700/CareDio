@@ -1,55 +1,31 @@
 import 'dart:ui';
-import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:caredio_frontend/features/auth/auth_service.dart';
+import 'package:window_manager/window_manager.dart';
 
 class DesktopLayout extends StatelessWidget {
   final Widget child;
 
   const DesktopLayout({super.key, required this.child});
 
+  void _handleResize(Size size) async {
+    // window_manager 패키지가 설치되어 있어야 합니다.
+    await windowManager.setSize(size);
+    await windowManager.center();
+    print('창 크기 변경 시도: ${size.width} x ${size.height}');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        leadingWidth: 100,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: const Padding(
-          padding: EdgeInsets.only(left: 4),
-          child: Center(
-            child: Text(
-              'user_id',
-              style: TextStyle(fontSize: 14, color: Colors.black87),
-            ),
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: TextButton.icon(
-              onPressed: () {
-                _showLogoutDialog(context);
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Logout'),
-              style: ButtonStyle(
-                foregroundColor: WidgetStateProperty.resolveWith<Color>((
-                  states,
-                ) {
-                  if (states.contains(WidgetState.hovered)) {
-                    return Colors.redAccent;
-                  }
-                  return const Color(0xFF64748B);
-                }),
-                overlayColor: WidgetStateProperty.all(Colors.transparent),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: child,
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _showSettingsDialog(context),
+        backgroundColor: Colors.white,
+        elevation: 2,
+        child: const Icon(Icons.settings, color: Color(0xFF64748B)),
+      ),
     );
   }
 
@@ -138,6 +114,47 @@ class DesktopLayout extends StatelessWidget {
             ],
           ),
         );
+      },
+    );
+  }
+
+  void _showSettingsDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        title: const Text(
+          '시스템 설정',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _sizeOption(context, '일반 모드 (1280 x 800)', const Size(1280, 800)),
+            _sizeOption(context, '와이드 모드 (1600 x 900)', const Size(1600, 900)),
+            _sizeOption(context, '작은 화면 (1024 x 768)', const Size(1024, 768)),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout, color: Colors.redAccent),
+              title: const Text('로그아웃'),
+              onTap: () {
+                Navigator.pop(context);
+                _showLogoutDialog(context); // 기존에 구현하신 로그아웃 다이얼로그
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sizeOption(BuildContext context, String label, Size size) {
+    return ListTile(
+      leading: const Icon(Icons.desktop_windows, size: 20),
+      title: Text(label, style: const TextStyle(fontSize: 14)),
+      onTap: () {
+        _handleResize(size);
+        Navigator.pop(context);
       },
     );
   }
