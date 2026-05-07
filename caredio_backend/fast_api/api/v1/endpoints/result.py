@@ -32,7 +32,7 @@ router = APIRouter()
 )
 def get_result_list(
     patient_id: int,
-    # current_user: AuthUser = Depends(require_role("doctor")),
+    current_user: AuthUser = Depends(require_role("doctor")),
     db: Session = Depends(get_db),
 ):
     """
@@ -42,6 +42,7 @@ def get_result_list(
     - 완료된 세션만 반환 (COMPLETED, COMPLETED_WITH_GAP, TERMINATED_BY_TIMEOUT)
    
     # 의료진이 담당 환자인지 확인
+    """
     doctor = db.query(Doctor).filter(
         Doctor.keycloak_id == current_user.sub
     ).first()
@@ -61,7 +62,6 @@ def get_result_list(
             status_code=403,
             detail="해당 환자에 대한 접근 권한이 없습니다"
         )
-    """
 
     sessions = db.query(RecordSession).filter(
         RecordSession.patient_id == patient_id,
@@ -98,7 +98,7 @@ def get_result_list(
 )
 def get_result_detail(
     session_id: int,
-    # current_user: AuthUser = Depends(require_role("doctor")),
+    current_user: AuthUser = Depends(require_role("doctor")),
     db: Session = Depends(get_db),
 ):
     """
@@ -121,26 +121,26 @@ def get_result_detail(
 
 
     # 의료진 권한 확인
-    # doctor = db.query(Doctor).filter(
-    #     Doctor.keycloak_id == current_user.sub
-    # ).first()
+    doctor = db.query(Doctor).filter(
+        Doctor.keycloak_id == current_user.sub
+    ).first()
 
-    # if not doctor:
-    #     log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub, session_id=session_id)
-    #     raise HTTPException(status_code=404, detail="Doctor not found")
+    if not doctor:
+        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub, session_id=session_id)
+        raise HTTPException(status_code=404, detail="Doctor not found")
 
 
-    # patient = db.query(Patient).filter(
-    #     Patient.id == session.patient_id,
-    #     Patient.doctor_id == doctor.id,
-    # ).first()
+    patient = db.query(Patient).filter(
+        Patient.id == session.patient_id,
+        Patient.doctor_id == doctor.id,
+    ).first()
 
-    # if not patient:
-    #     log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", session_id=session_id, doctor_id=doctor.id)
-    #     raise HTTPException(
-    #         status_code=403,
-    #         detail="해당 Recording에 대한 접근 권한이 없습니다"
-    #     )
+    if not patient:
+        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", session_id=session_id, doctor_id=doctor.id)
+        raise HTTPException(
+            status_code=403,
+            detail="해당 Recording에 대한 접근 권한이 없습니다"
+        )
   
 
     # RECORDING 중인 세션은 조회 불가
@@ -166,12 +166,9 @@ def get_result_detail(
     ).order_by(PredictResult.measured_at).all()
 
     # signal 상태 구간 조회
-    signals = db.query(Signal)
-    # .join(
-    #     Batch, Signal.batch_id == Batch.id
-    # ).filter(
-    #     Batch.session_id == session_id,
-    # ).order_by(Signal.seq_no).all()
+    signals = db.query(Signal).filter(
+        Signal.session_id == session_id
+    ).order_by(Signal.seq_no).all()
 
     return {
         "status": "success",
