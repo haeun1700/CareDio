@@ -204,6 +204,7 @@ async def send_record(
         arr = np.genfromtxt(io.BytesIO(raw_bytes), delimiter=",")
         entry = pickle.dumps({
             "signal_id": signal.id,
+            "batch_id": batch.id,
             "seq_no": seq_no,
             "data": arr.tobytes(),
             "start_at": start_at.isoformat(),

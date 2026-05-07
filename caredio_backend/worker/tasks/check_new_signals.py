@@ -3,6 +3,7 @@
 # FastAPI에서 Redis buffer에 push하는 segment payload 형식 (pickle):
 # {
 #     "signal_id" : int,   # DB Signal.id (FastAPI가 생성)
+#     "batch_id"  : int,   # DB Batch.id (FastAPI가 signal과 1:1로 생성)
 #     "seq_no"    : int,
 #     "data"      : bytes, # numpy array (250Hz * 10s = 2500 samples)
 #     "start_at"  : str,   # ISO 8601
@@ -18,9 +19,10 @@ from worker.pipeline.signal import push_to_window, pop_from_window, get_window, 
 from worker.pipeline.feature import clear_features
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Batch, BatchSignal, Signal
+from sqlalchemy import text
 from packages.db.crud.caredio import (
-    create_batch, create_preprocessing, create_lost_signal,
-    update_signal_status, bulk_update_signal_status, bulk_create_batch_signals,
+    create_lost_signal,
+    update_signal_status, bulk_update_signal_status,
 )
 
 log = structlog.get_logger("worker.tasks.check_new_signals")
@@ -72,7 +74,7 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
             .first()
         )
         if batch:
-            create_lost_signal(db, batch.id, missing_seq_no)
+            create_lost_signal(db, batch.id, missing_seq_no, session_id=int(session_id))
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
@@ -101,13 +103,10 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
     """
     db = SessionLocal()
     try:
-        # LOST placeholder 삭제 (BatchSignal 경유로 session 범위 한정)
         lost = (
             db.query(Signal)
-            .join(BatchSignal, Signal.id == BatchSignal.signal_id)
-            .join(Batch, BatchSignal.batch_id == Batch.id)
             .filter(
-                Batch.session_id == int(session_id),
+                Signal.session_id == int(session_id),
                 Signal.seq_no == seq_no,
                 Signal.status == "LOST",
             )
@@ -168,13 +167,15 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             segments = [pickle.loads(raw) for raw in window_raw]
             window_snapshot = window_raw
 
-            batch = create_batch(db, int(session_id), N * SEGMENT_SECONDS)
-            create_preprocessing(db, batch.id)
-            bulk_create_batch_signals(db, batch.id, [
-                {"signal_id": s["signal_id"], "seq_no": s["seq_no"]}
-                for s in segments
-            ])
-            batch_id = batch.id
+            # SP가 DB에서 직접 QUEUED signal 12개 조회 → BatchSignal + Preprocessing 원자적 생성
+            newest_batch_id = segments[-1]["batch_id"]
+            db.execute(text("CALL create_window_result(:session_id, :batch_id, :window_size)"), {
+                "session_id":  int(session_id),
+                "batch_id":    newest_batch_id,
+                "window_size": N,
+            })
+            db.commit()
+            batch_id = newest_batch_id
     finally:
         db.close()
 
