@@ -8,7 +8,7 @@ from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, clear_window
 from worker.pipeline.feature import clear_features
 from worker.task_common import redis_buffer
-# from packages.core.log_helper import task_audit_log
+from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, Batch, BatchSignal, RecordSession
 from packages.db.crud.caredio import update_session
@@ -21,11 +21,7 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
-# @task_audit_log(
-#     action_success="COMPLETE_SESSION_SUCCESS",
-#     action_failure="COMPLETE_SESSION_FAILED",
-#     task_name="COMPLETE_SESSION",
-# )
+@task_audit_log(task_name="celery.complete_session")
 def complete_session(self, session_id: int):
     sid = str(session_id)
 

@@ -43,11 +43,7 @@ router = APIRouter()
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/start", response_model=StartRecordResponse)
-@access_log(
-    action_success="SESSION_START_SUCCESS",
-    action_failure="SESSION_START_FAILED",
-    task_name="SESSION_START"
-)
+@access_log(task_name="session.start")
 def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
 
@@ -89,11 +85,6 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
-@access_log(
-    action_success="SIGNAL_SEND_SUCCESS",
-    action_failure="SIGNAL_SEND_FAILED",
-    task_name="SIGNAL_SEND"
-)
 async def send_record(
     session_id: int = Form(...),
     seq_no: int = Form(...),
@@ -117,7 +108,7 @@ async def send_record(
         if session.end_at is not None:
             log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TERMINATED_BY_TIMEOUT"):
+        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"):
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
@@ -242,7 +233,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(action_success="SESSION_FINISH_SUCCESS", action_failure="SESSION_FINISH_FAILED", task_name="SESSION_FINISH")
+@access_log(task_name="session.finish")
 def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
     structlog.contextvars.bind_contextvars(session_id=body.session_id)
 

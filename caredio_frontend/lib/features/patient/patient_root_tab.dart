@@ -1,4 +1,5 @@
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
+import 'package:caredio_frontend/features/patient/help/screens/help_screen.dart';
 import 'package:caredio_frontend/features/patient/layout/mobile_layout.dart';
 import 'package:caredio_frontend/features/patient/scv_upload/screens/csv_upload_screen.dart';
 import 'package:caredio_frontend/features/patient/setting/screens/setting_screen.dart';
@@ -36,11 +37,7 @@ class _PatientRootTabState extends State<PatientRootTab>
       child: TabBarView(
         physics: NeverScrollableScrollPhysics(),
         controller: controller,
-        children: const [
-          EcgHistoryScreen(),
-          CsvUploadScreen(),
-          SettingScreen(),
-        ],
+        children: const [HelpScreen(), CsvUploadScreen(), SettingScreen()],
       ),
       bottomNavigationBar: BottomNavigationBar(
         backgroundColor: Colors.white,
@@ -57,7 +54,10 @@ class _PatientRootTabState extends State<PatientRootTab>
         },
         currentIndex: currentIndex,
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.history), label: '기록'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.notifications_active),
+            label: '도움',
+          ),
           BottomNavigationBarItem(icon: Icon(Icons.upload_file), label: '전송'),
           BottomNavigationBarItem(icon: Icon(Icons.settings), label: '설정'),
         ],
