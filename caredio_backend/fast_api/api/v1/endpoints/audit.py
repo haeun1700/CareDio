@@ -1,0 +1,89 @@
+# fast_api/api/v1/endpoints/audit.py
+
+from datetime import datetime
+from typing import Any
+
+import structlog
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
+
+# 인증 관련 import 삭제됨
+from packages.db.session import get_audit_db
+from packages.db.models.system import Audit
+
+log = structlog.get_logger("audit")
+router = APIRouter()
+
+
+@router.get("")
+def get_audit_logs(
+    request: Request,  # 인증이 없으므로 요청한 사람의 IP라도 로그에 남기기 위해 추가
+    keycloak_id: str | None = Query(None),
+    session_id: int | None = Query(None),
+    task_name: str | None = Query(None),
+    action: str | None = Query(None),
+    service_name: str | None = Query(None),
+    from_dt: datetime | None = Query(None, description="created_at 시작 (ISO 8601)"),
+    to_dt: datetime | None = Query(None, description="created_at 종료 (ISO 8601)"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=500), # 한 번에 최대 500개까지만 (서버 보호용)
+    audit_db: Session = Depends(get_audit_db),
+) -> dict[str, Any]:
+    """
+    감사 로그 전체 조회 (인증 없음 - 내부망/개발용)
+    
+    - 파라미터 없이 호출하면 최신순으로 50개 반환
+    - skip/limit으로 페이지네이션 조절
+    """
+    query = audit_db.query(Audit)
+
+    # 검색 필터 적용
+    if keycloak_id:
+        query = query.filter(Audit.keycloak_id == keycloak_id)
+    if session_id is not None:
+        query = query.filter(Audit.session_id == session_id)
+    if task_name:
+        query = query.filter(Audit.task_name == task_name)
+    if action:
+        query = query.filter(Audit.action == action)
+    if service_name:
+        query = query.filter(Audit.service_name == service_name)
+    if from_dt:
+        query = query.filter(Audit.created_at >= from_dt)
+    if to_dt:
+        query = query.filter(Audit.created_at <= to_dt)
+
+    total = query.count()
+    rows = query.order_by(Audit.created_at.desc()).offset(skip).limit(limit).all()
+
+    # 인증이 없으므로 current_user 대신 client IP를 로그에 기록
+    client_ip = request.client.host if request.client else "unknown"
+    
+    log.info(
+        "audit_log_queried_public",
+        client_ip=client_ip,
+        total=total,
+        returned=len(rows),
+    )
+
+    return {
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+        "items": [
+            {
+                "id": r.id,
+                "keycloak_id": r.keycloak_id,
+                "task_id": r.task_id,
+                "session_id": r.session_id,
+                "task_name": r.task_name,
+                "action": r.action,
+                "service_name": r.service_name,
+                "content": r.content,
+                "access_log_path": r.access_log_path,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+            }
+            for r in rows
+        ],
+    }
