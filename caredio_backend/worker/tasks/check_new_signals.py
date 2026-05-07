@@ -135,14 +135,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
 
-    # 슬라이딩: window가 N 초과하면 가장 오래된 1개 pop → DONE
-    popped_signal_id = None
-    if current_len > N:
-        popped_raw = pop_from_window(session_id)
-        if popped_raw:
-            popped_signal_id = pickle.loads(popped_raw)["signal_id"]
-        current_len = N
-
     log.info(
         "segment_to_window",
         session_id=session_id,
@@ -157,17 +149,14 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
 
     db = SessionLocal()
     try:
-        # 새로 들어온 신호 QUEUED, 슬라이드 아웃된 신호 DONE
         update_signal_status(db, signal_id, "QUEUED")
-        if popped_signal_id:
-            update_signal_status(db, popped_signal_id, "DONE")
 
         if current_len == N:
             window_raw = get_window(session_id)
             segments = [pickle.loads(raw) for raw in window_raw]
             window_snapshot = window_raw
 
-            # SP가 DB에서 직접 QUEUED signal 12개 조회 → BatchSignal + Preprocessing 원자적 생성
+            # SP: BatchSignal + Preprocessing 원자적 생성
             newest_batch_id = segments[-1]["batch_id"]
             db.execute(text("CALL create_window_result(:session_id, :batch_id, :window_size)"), {
                 "session_id":  int(session_id),
@@ -176,6 +165,12 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             })
             db.commit()
             batch_id = newest_batch_id
+
+            # 분석 트리거 후 가장 오래된 신호 pop → DONE (feature 1개 = DONE 1개)
+            popped_raw = pop_from_window(session_id)
+            if popped_raw:
+                popped_signal_id = pickle.loads(popped_raw)["signal_id"]
+                update_signal_status(db, popped_signal_id, "DONE")
     finally:
         db.close()
 
