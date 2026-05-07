@@ -36,6 +36,14 @@ def seed_once(db, session_id: int, count: int) -> int:
     start_seq = (last_seq + 1) if last_seq is not None else 1
 
     for seq_no in range(start_seq, start_seq + count):
+        batch = Batch(
+            session_id=session_id,
+            batch_duration=SEGMENT_SECONDS,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(batch)
+        db.flush()
+
         signal = Signal(
             session_id=session_id,
             seq_no=seq_no,
@@ -51,7 +59,7 @@ def seed_once(db, session_id: int, count: int) -> int:
         data = nk.ecg_simulate(duration=SEGMENT_SECONDS, sampling_rate=settings.TARGET_FS).astype(np.float64).tobytes()
         payload = pickle.dumps({
             "signal_id": signal.id,
-            "batch_id":  None,
+            "batch_id":  batch.id,
             "seq_no":    seq_no,
             "data":      data,
             "start_at":  datetime.now(timezone.utc).isoformat(),
