@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 
 class HelpScreen extends StatefulWidget {
   const HelpScreen({super.key});
@@ -14,24 +15,37 @@ class _HelpScreenState extends State<HelpScreen> {
   int seconds = maxSeconds;
   Timer? timer;
 
-  // 타이머 시작 함수
-  void startTimer() {
-    if (timer?.isActive ?? false) return; // 이미 실행 중이면 무시
+  // 소리 재생 함수
+  final AudioPlayer player = AudioPlayer();
 
-    timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      setState(() {
-        if (seconds > 0) {
+  // 타이머 시작 함수
+
+  void startTimer() {
+    if (timer?.isActive ?? false) return;
+
+    setState(() {
+      if (seconds > 0) seconds--;
+    });
+
+    timer = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if (seconds > 0) {
+        setState(() {
           seconds--;
-        } else {
-          stopTimer();
-        }
-      });
+        });
+      } else {
+        // 0초 도달 시 타이머 먼저 멈춤
+        stopTimer();
+        // 소리 재생 함수 호출
+
+        await player.play(AssetSource('alarm.mp3'));
+      }
     });
   }
 
   // 타이머 멈춤 함수
   void stopTimer() {
     timer?.cancel();
+    player.stop();
     setState(() {});
   }
 
@@ -119,19 +133,21 @@ class _HelpScreenState extends State<HelpScreen> {
             ),
             if (seconds < maxSeconds) ...[
               const SizedBox(height: 50),
-              // 멈춤 버튼
-              SizedBox(
-                width: 150,
-                child: ElevatedButton(
-                  onPressed: stopTimer,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.buttonBackgroundColor,
-                    foregroundColor: Colors.white,
+              if (seconds != 0) ...[
+                // 멈춤 버튼
+                SizedBox(
+                  width: 150,
+                  child: ElevatedButton(
+                    onPressed: stopTimer,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.buttonBackgroundColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('멈춤'),
                   ),
-                  child: const Text('멈춤'),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
+              ],
 
               // 리셋 버튼
               SizedBox(
@@ -148,15 +164,19 @@ class _HelpScreenState extends State<HelpScreen> {
             const Spacer(flex: 1),
             // 경고 문구 영역
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               child: Container(
+                // 높이를 고정(height: 100 등)하지 마세요!
+                width: double.infinity,
                 padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade50, // 연한 노란색 배경으로 경고 느낌 강조
+                  color: Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.amber.shade200),
                 ),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min, // 내용물만큼만 늘어나게
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
@@ -165,20 +185,24 @@ class _HelpScreenState extends State<HelpScreen> {
                           color: Colors.amber.shade800,
                         ),
                         const SizedBox(width: 8),
-                        const Text(
-                          '설정에서 응급 연락처를 추가하십시오.',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                        // 글자가 길어지면 다음 줄로 넘어가도록 Flexible/Expanded 사용
+                        const Expanded(
+                          child: Text(
+                            '설정에서 응급 연락처를 추가하십시오.',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                            softWrap: true, // 줄바꿈 허용
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     const Text(
                       '안전을 위해 적어도 2개의 연락처를 추가해야 합니다.',
                       style: TextStyle(fontSize: 13, color: Colors.black54),
-                      textAlign: TextAlign.center,
+                      softWrap: true,
                     ),
                   ],
                 ),
