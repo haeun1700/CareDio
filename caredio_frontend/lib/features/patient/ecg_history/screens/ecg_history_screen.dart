@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class EcgHistoryScreen extends StatelessWidget {
   const EcgHistoryScreen({super.key});
@@ -7,7 +8,16 @@ class EcgHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('전송이력')),
+      appBar: AppBar(
+        title: Text('전송이력'),
+        systemOverlayStyle: const SystemUiOverlayStyle(
+          statusBarColor: AppColors.primaryBackgroundColor, // 상태바 배경색
+          statusBarIconBrightness: Brightness.dark, // 안드로이드 아이콘: 검정
+        ),
+        backgroundColor: AppColors.primaryBackgroundColor,
+        elevation: 0, // 경계선 제거 (선택사항)
+      ),
+
       body: Container(
         color: AppColors.primaryBackgroundColor,
         child: ListView(
