@@ -16,7 +16,7 @@ from packages.db.crud.caredio import (
     get_patient_by_session,
     create_alert,
 )
-from packages.core.log_helper import task_audit_log
+# from packages.core.log_helper import task_audit_log
 from packages.core.redis_client import get_redis
 
 log = structlog.get_logger("worker.tasks.finalize_analysis")
@@ -25,11 +25,11 @@ ALERT_THRESHOLD = 0.5
 
 
 @celery_app.task(name="worker.tasks.finalize_analysis")
-@task_audit_log(
-    action_success="FINALIZE_ANALYSIS_SUCCESS",
-    action_failure="FINALIZE_ANALYSIS_FAILED",
-    task_name="FINALIZE_ANALYSIS",
-)
+# @task_audit_log(
+#     action_success="FINALIZE_ANALYSIS_SUCCESS",
+#     action_failure="FINALIZE_ANALYSIS_FAILED",
+#     task_name="FINALIZE_ANALYSIS",
+# )
 def finalize_analysis(session_id: str):
     config = get_config()
 

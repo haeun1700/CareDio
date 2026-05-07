@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -30,10 +31,39 @@ pickAndParseHrvCsv() async {
   return (data: data, headers: headers);
 }
 
-class PatientDetailScreen extends StatelessWidget {
+Future<dynamic> fetchPatientResults() async {
+  try {
+    // 실제 API 구조에 맞게 patientId를 쿼리 파라미터로 전달
+    final response = await dio.get('/api/v1/results?patient_id=2');
+    return response.data;
+  } catch (e) {
+    print('Error fetching data: $e');
+    return null;
+  }
+}
+
+class PatientDetailScreen extends StatefulWidget {
   final String patientId;
 
   const PatientDetailScreen({super.key, required this.patientId});
+
+  @override
+  State<PatientDetailScreen> createState() => _PatientDetailScreenState();
+}
+
+class _PatientDetailScreenState extends State<PatientDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // 3. 화면에 진입하자마자 딱 한 번 실행됩니다.
+    _loadData();
+  }
+
+  void _loadData() async {
+    print('데이터 로딩 시작...');
+    final result = await fetchPatientResults();
+    print('디버그 결과 확인: $result');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +98,7 @@ class PatientDetailScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 32),
                     Text(
-                      '환자 이름 ($patientId)',
+                      '환자 이름 (${widget.patientId})',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -137,6 +167,23 @@ class _HistoryView extends StatefulWidget {
 class _HistoryViewState extends State<_HistoryView> {
   List<HrvData> _data = [];
   List<String> _headers = [];
+  List<dynamic> _recordings = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    // 3. 진입 시 데이터 호출 (patientId가 2라고 가정)
+    final res = await dio.get('/api/v1/results?patient_id=2');
+    if (res.data['status'] == 'success') {
+      setState(() {
+        _recordings = res.data['data']['recordings'];
+      });
+    }
+  }
 
   String getUnit(String label) {
     switch (label) {
@@ -172,7 +219,7 @@ class _HistoryViewState extends State<_HistoryView> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        FilterBar(onLoadCsv: _loadCsv),
+        FilterBar(onLoadCsv: _loadCsv, recordings: _recordings),
         Expanded(
           child: _data.isEmpty
               ? const EmptyState(message: '분석 이력이 없습니다')
@@ -197,8 +244,13 @@ class _HistoryViewState extends State<_HistoryView> {
 
 class FilterBar extends StatefulWidget {
   final VoidCallback onLoadCsv;
+  final List<dynamic> recordings;
 
-  const FilterBar({super.key, required this.onLoadCsv});
+  const FilterBar({
+    super.key,
+    required this.onLoadCsv,
+    required this.recordings,
+  });
 
   @override
   State<FilterBar> createState() => _FilterBarState();
@@ -212,6 +264,11 @@ class _FilterBarState extends State<FilterBar> {
   void _showDropdown(Offset position) {
     setState(() => isOpen = true);
 
+    // 1. status가 COMPLETED인 데이터만 필터링
+    final completedRecordings = widget.recordings
+        .where((r) => r['status'] == 'COMPLETED')
+        .toList();
+
     _overlayEntry = OverlayEntry(
       builder: (context) => Stack(
         children: [
@@ -221,7 +278,6 @@ class _FilterBarState extends State<FilterBar> {
               child: Container(color: Colors.transparent),
             ),
           ),
-
           Positioned(
             left: 32,
             top: position.dy + 40,
@@ -229,47 +285,52 @@ class _FilterBarState extends State<FilterBar> {
               elevation: 6,
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                width: 250,
-                height: 120,
+                width: 300, // 너비를 조금 넓힘
+                constraints: const BoxConstraints(maxHeight: 250), // 최대 높이 지정
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    _DateItem(
-                      date: '2026-05-03',
-                      timeRange: '13:00 ~ 14:00',
-                      onTap: () {
-                        setState(() {
-                          selectedText = '2026-05-03 13:00 ~ 14:00';
-                        });
-                        _hideDropdown();
-                      },
-                    ),
-                    _DateItem(
-                      date: '2026-05-02',
-                      timeRange: '10:00 ~ 11:00',
-                      onTap: () {
-                        setState(() {
-                          selectedText = '2026-05-02 10:00 ~ 11:00';
-                        });
-                        _hideDropdown();
-                      },
-                    ),
-                    _DateItem(
-                      date: '2026-05-01',
-                      timeRange: '09:00 ~ 10:00',
-                      onTap: () {
-                        setState(() {
-                          selectedText = '2026-05-01 09:00 ~ 10:00';
-                        });
-                        _hideDropdown();
-                      },
-                    ),
-                  ],
-                ),
+                child: completedRecordings.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(16.0),
+                        child: Text("기록이 없습니다."),
+                      )
+                    : ListView(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        children: completedRecordings.map((rec) {
+                          // 1. 종료 시간(end_at)만 파싱
+                          final DateTime end = DateTime.parse(
+                            rec['end_at'],
+                          ).toLocal();
+
+                          // 2. 날짜 포맷 (예: 2026-05-07)
+                          final String dateStr =
+                              "${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}";
+
+                          // 3. 종료 시각 포맷 (예: 02:00)
+                          final String endTimeStr =
+                              "${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')} 측정 종료";
+
+                          return _DateItem(
+                            date: dateStr,
+                            timeRange: endTimeStr, // timeRange 자리에 종료 시간 표시
+                            onTap: () async {
+                              setState(() {
+                                // 선택된 텍스트도 종료 시간 기준으로 표시
+                                selectedText = '$dateStr $endTimeStr';
+                              });
+                              _hideDropdown();
+
+                              // 실제 데이터 조회 시에는 rec['session_id'] 등을 활용하세요.
+                              print(
+                                "Selected Session ID: ${rec['session_id']}",
+                              );
+                            },
+                          );
+                        }).toList(),
+                      ),
               ),
             ),
           ),
