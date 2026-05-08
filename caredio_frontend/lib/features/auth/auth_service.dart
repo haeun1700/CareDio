@@ -30,7 +30,7 @@ String generateCodeChallenge(String verifier) {
 }
 
 // ── Token 교환 ────────────────────────────────────────────────────────────
-Future<Map<String, dynamic>?> exchangeToken(
+Future<Map<String, dynamic>?> handleAuthorizationCode(
   String code,
   String codeVerifier,
 ) async {
@@ -47,7 +47,16 @@ Future<Map<String, dynamic>?> exchangeToken(
   );
 
   if (response.statusCode == 200) {
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    final tokens = jsonDecode(response.body) as Map<String, dynamic>;
+    if (tokens == null) {
+      throw Exception('토큰 발급 실패');
+    }
+
+    final accessToken = tokens['access_token'] as String;
+    final refreshToken = tokens['refresh_token'] as String;
+
+    AuthToken.instance.setTokens(access: accessToken, refresh: refreshToken);
+    return tokens;
   }
   debugPrint('Token exchange failed: ${response.statusCode} ${response.body}');
   return null;
