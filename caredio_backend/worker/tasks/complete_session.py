@@ -8,6 +8,7 @@ from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, BatchSignal, RecordSession
@@ -48,9 +49,11 @@ def complete_session(self, session_id: int):
 
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
+    patient_id = None
     try:
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
         session_status = session.status if session else None
+        patient_id = session.patient_id if session else None
 
         has_gap = (
             db.query(Signal)
@@ -78,6 +81,17 @@ def complete_session(self, session_id: int):
         else:
             update_session(db, session_id, status=final_status)
             log.info("session_completed", session_id=session_id, status=final_status)
+
+            if patient_id is not None:
+                publish_patient_event(
+                    patient_id=patient_id,
+                    event_type="SESSION_COMPLETED",
+                    data={
+                        "session_id": session_id,
+                        "session_status": final_status,
+                    },
+                )
+                publish_active_session_changed(db, patient_id, reason="SESSION_COMPLETED")
     finally:
         db.close()
 

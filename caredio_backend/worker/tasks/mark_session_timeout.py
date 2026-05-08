@@ -6,6 +6,7 @@
 import structlog
 
 from worker.celery_app import celery_app
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal
 from packages.db.crud.caredio import update_session
@@ -28,5 +29,14 @@ def mark_session_timeout(session_id: int):
             return
         update_session(db, session_id, status="TIMEOUT")
         log.warning("session_marked_timeout", session_id=session_id)
+        publish_patient_event(
+            patient_id=session.patient_id,
+            event_type="SESSION_TIMEOUT",
+            data={
+                "session_id": session_id,
+                "session_status": "TIMEOUT",
+            },
+        )
+        publish_active_session_changed(db, session.patient_id, reason="SESSION_TIMEOUT")
     finally:
         db.close()
