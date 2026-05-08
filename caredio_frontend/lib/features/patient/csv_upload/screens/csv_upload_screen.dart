@@ -71,24 +71,22 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       startTime = DateTime.now();
     });
 
-    try {
-      // (1) 세션 시작
-      // final userId = AuthService.currentUser?.id;
+    int? sessionId;
+    int lastSentSeq = -1; // ✅ 마지막으로 전송된 seq 추적
 
+    try {
       final sessionRes = await dio.post(
         '/api/v1/session/start',
         data: {'patient_id': 2, 'fs': 250},
       );
 
-      final sessionId = sessionRes.data['session_id'];
+      sessionId = sessionRes.data['session_id'];
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
       const chunkSize = 250;
-      // const totalChunks = 10; // 테스트용으로 10개로 고정하신 듯 하네요.
-      final totalChunks = (lines.length / chunkSize).ceil(); // 전체 덩어리 수 계산
+      final totalChunks = (lines.length / chunkSize).ceil();
 
-      // (2) 데이터 전송 루프
       for (int seq = 0; seq < totalChunks; seq++) {
         if (!isStarted) break; // STOP 버튼 누르면 중단
 
@@ -164,30 +162,33 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         });
 
         await dio.post('/api/v1/session/send', data: formData);
-
-        // 그래프 데이터 변화를 시뮬레이션 하려면 여기에 myChartData 업데이트 로직을 넣을 수 있습니다.
+        lastSentSeq = seq; // ✅ 전송 성공 시마다 업데이트
 
         await Future.delayed(const Duration(seconds: 1));
-
-        // 전송 속도 시뮬레이션 (0.5초 대기)
         await Future.delayed(const Duration(milliseconds: 500));
-      }
-
-      // (3) 세션 종료
-      if (isStarted) {
-        setState(() {
-          uploadProgress = 1.0;
-          remainingTimeText = "완료";
-        });
-        print("시뮬레이션 완료");
-        await dio.post(
-          '/api/v1/session/finish',
-          data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
-        );
       }
     } catch (e) {
       print('업로드 중 에러 발생: $e');
       setState(() => isStarted = false);
+    } finally {
+      // ✅ 정상 완료 또는 STOP 어느 경우든 finish 호출
+      if (sessionId != null && lastSentSeq >= 0) {
+        try {
+          await dio.post(
+            '/api/v1/session/finish',
+            data: {'session_id': sessionId, 'final_seq_no': lastSentSeq},
+          );
+          print("세션 종료 완료 (마지막 seq: $lastSentSeq)");
+        } catch (e) {
+          print("세션 종료 중 에러: $e");
+        }
+      }
+
+      setState(() {
+        uploadProgress = isStarted ? 1.0 : uploadProgress; // 완료 시만 100%
+        remainingTimeText = isStarted ? "완료" : "중단됨";
+        isStarted = false;
+      });
     }
   }
 
@@ -338,11 +339,12 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                               ),
                             ),
                             TextButton(
-                              onPressed: () {
+                              onPressed: () async {
                                 setState(() {
                                   isStarted = false;
                                   uploadProgress = 0.0;
                                 });
+
                                 Navigator.pop(context);
                               },
                               child: const Text(
