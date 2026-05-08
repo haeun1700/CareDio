@@ -43,6 +43,19 @@ def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
     return db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
 
+def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    return (
+        db.query(RecordSession)
+        .filter(
+            RecordSession.patient_id == patient_id,
+            RecordSession.end_at.is_(None),
+            RecordSession.status.in_(("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT")),
+        )
+        .order_by(RecordSession.created_at.desc())
+        .first()
+    )
+
+
 def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSession]:
     obj = get_session(db, session_id)
     if not obj:

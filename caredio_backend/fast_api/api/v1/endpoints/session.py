@@ -15,16 +15,18 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
-from fast_api.api.dependencies import require_patient
+from fast_api.api.dependencies import require_patient, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
 from fast_api.celery_client import complete_session, terminate_session_by_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
+from packages.db.models.user import Doctor, Patient
 from packages.db.crud.caredio import (
     create_session,
     get_session,
+    get_active_session_by_patient,
     update_session,
     create_batch,
     create_preprocessing,
@@ -71,6 +73,40 @@ def _assert_patient_owns_session(session, patient_id: int) -> None:
             patient_id=patient_id,
         )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Session access denied.")
+
+
+@router.get("/active")
+@access_log(task_name="session.active")
+def get_active_session(
+    patient_id: int,
+    current_user: AuthUser = Depends(require_role("doctor")),
+    db: Session = Depends(get_db),
+):
+    doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
+    if not doctor:
+        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found")
+
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id,
+        Patient.doctor_id == doctor.id,
+    ).first()
+    if not patient:
+        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 환자에 대한 접근 권한이 없습니다")
+
+    active_session = get_active_session_by_patient(db, patient_id)
+    if not active_session:
+        return {"status": "success", "data": None}
+
+    return {
+        "status": "success",
+        "data": {
+            "session_id": active_session.id,
+            "status": active_session.status,
+            "start_at": utc_isoformat(active_session.start_at),
+        },
+    }
 
 
 # ──────────────────────────────────────────────────────────────
