@@ -314,7 +314,6 @@ async def realtime_patient(
         access_log_path=get_today_log_filename(),
         created_at=now,
         completed_at=now,
-        patient_id=patient_id,
         service_name="fastapi-server",
     )
     log.info("ws_patient_connected", patient_id=patient_id)
