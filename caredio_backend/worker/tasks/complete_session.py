@@ -22,6 +22,19 @@ RETRY_COUNTDOWN = 5   # 미처리 신호 남아있을 때 재시도 간격(초)
 MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 
+def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
+    """Return the final status and whether it must be applied after S3 migration."""
+    if session_status == "COMPLETING_WITH_TIMEOUT":
+        return "COMPLETED_WITH_TIMEOUT", True
+    if session_status == "COMPLETING":
+        return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
+    if session_status in {"TIMEOUT", "TIMEOUT_PROCESSING"}:
+        return "COMPLETED_WITH_TIMEOUT", True
+    if has_gap:
+        return "COMPLETED_WITH_GAP", False
+    return "COMPLETED", False
+
+
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
 @task_audit_log(task_name="celery.complete_session")
 def complete_session(self, session_id: int):
@@ -63,14 +76,7 @@ def complete_session(self, session_id: int):
             is not None
         )
 
-        complete_after_s3 = session_status in {"TIMEOUT_PROCESSING", "COMPLETING_WITH_TIMEOUT"}
-
-        if complete_after_s3:
-            final_status = "COMPLETED_WITH_TIMEOUT"
-        elif has_gap:
-            final_status = "COMPLETED_WITH_GAP"
-        else:
-            final_status = "COMPLETED"
+        final_status, complete_after_s3 = _completion_status(session_status, has_gap)
 
         if complete_after_s3:
             log.info(
