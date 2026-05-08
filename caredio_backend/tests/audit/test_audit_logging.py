@@ -88,6 +88,13 @@ DOCTOR = AuthUser(
     client_id="test-windows",
 )
 PATIENT_ID = 105
+PATIENT = AuthUser(
+    sub="patient-keycloak-uuid-0001",
+    username="patient_test",
+    email="patient@test.com",
+    roles=["patient"],
+    client_id="test-android",
+)
 SESSION_ID = 42
 CSV_DATA = b"0.12,0.34\n0.56,0.78\n0.90,1.12"
 CSV_HASH = hashlib.sha256(CSV_DATA).hexdigest()
@@ -118,7 +125,7 @@ def mock_db():
 def client(mock_db):
     """인증 + DB를 mock으로 대체한 TestClient."""
     async def _auth():
-        return DOCTOR
+        return PATIENT
 
     def _db():
         yield mock_db
@@ -136,9 +143,12 @@ def _session_start_patches():
     """session.start 엔드포인트 DB 의존성 일괄 패치 (context manager stack 반환)."""
     mock_session = MagicMock()
     mock_session.id = SESSION_ID
+    mock_patient = MagicMock()
+    mock_patient.id = PATIENT_ID
     mock_batch = MagicMock()
     mock_batch.id = 1
     return mock_session, mock_batch, [
+        patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient),
         patch(f"{_SESSION_MOD}.create_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.update_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.create_batch", return_value=mock_batch),
@@ -161,8 +171,7 @@ class TestNormalRequestAudit:
             for p in patches:
                 p.start()
             try:
-                resp = client.post("/api/v1/session/start",
-                                   json={"patient_id": PATIENT_ID, "fs": 250})
+                resp = client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
@@ -179,8 +188,7 @@ class TestNormalRequestAudit:
             for p in patches:
                 p.start()
             try:
-                client.post("/api/v1/session/start",
-                            json={"patient_id": PATIENT_ID, "fs": 250})
+                client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
@@ -194,9 +202,13 @@ class TestNormalRequestAudit:
         """POST /session/finish 성공 → session.finish.success 기록."""
         mock_session = MagicMock()
         mock_session.id = SESSION_ID
+        mock_session.patient_id = PATIENT_ID
         mock_session.status = "RECORDING"
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session", return_value=mock_session), \
@@ -220,12 +232,14 @@ class TestErrorAudit:
     def test_session_start_error_creates_failed_audit_row(self, client):
         """create_session이 HTTPException(500) → session.start.failed audit 생성."""
         err = HTTPException(status_code=500, detail="DB error for test")
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
-            resp = client.post("/api/v1/session/start",
-                               json={"patient_id": PATIENT_ID, "fs": 250})
+            resp = client.post("/api/v1/session/start", json={"fs": 250})
 
         assert resp.status_code == 500
         assert mock_audit.call_count == 1
@@ -236,12 +250,14 @@ class TestErrorAudit:
     def test_failed_audit_content_is_flat(self, client):
         """실패 audit row content는 nested input/output 없는 flat 구조."""
         err = HTTPException(status_code=500, detail="flat test error")
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
-            client.post("/api/v1/session/start",
-                        json={"patient_id": PATIENT_ID, "fs": 250})
+            client.post("/api/v1/session/start", json={"fs": 250})
 
         content = mock_audit.call_args.kwargs["content"]
         assert "input" not in content,   "content에 nested 'input' 키가 있으면 안 됨"
@@ -252,14 +268,16 @@ class TestErrorAudit:
     def test_failed_audit_keycloak_id_preserved(self, client):
         """실패 시에도 keycloak_id는 로그인한 사용자 sub로 기록."""
         err = HTTPException(status_code=500, detail="any error")
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
-            client.post("/api/v1/session/start",
-                        json={"patient_id": PATIENT_ID, "fs": 250})
+            client.post("/api/v1/session/start", json={"fs": 250})
 
-        assert mock_audit.call_args.kwargs["keycloak_id"] == DOCTOR.sub
+        assert mock_audit.call_args.kwargs["keycloak_id"] == PATIENT.sub
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -482,8 +500,11 @@ class TestSeqNoDuplicateLog:
         """중복 seq_no → structlog validation_failed + DUPLICATE_SEQ_NO."""
         mock_session_obj = MagicMock()
         mock_session_obj.id = SESSION_ID
+        mock_session_obj.patient_id = PATIENT_ID
         mock_session_obj.status = "RECORDING"
         mock_session_obj.end_at = None
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         mock_existing_signal = MagicMock()
         mock_existing_signal.id = 99
@@ -499,6 +520,7 @@ class TestSeqNoDuplicateLog:
 
         with structlog.testing.capture_logs() as logs, \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=CSV_HASH):
@@ -755,7 +777,7 @@ class TestAutoRecoveryComplete:
              patch("worker.tasks.check_new_signals.update_signal_status"), \
              patch("worker.tasks.check_new_signals.push_segment_front"):
 
-            mock_redis.get.return_value = gap_info
+            mock_redis.get.side_effect = lambda key: gap_info if key == "gap_wait:42" else None
             mock_redis.delete = MagicMock()
 
             _process_session("42", config)
@@ -910,8 +932,7 @@ class TestAccessLogRequiredFields:
             for p in patches:
                 p.start()
             try:
-                client.post("/api/v1/session/start",
-                            json={"patient_id": PATIENT_ID, "fs": 250})
+                client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
@@ -937,15 +958,14 @@ class TestAccessLogRequiredFields:
             for p in patches:
                 p.start()
             try:
-                client.post("/api/v1/session/start",
-                            json={"patient_id": PATIENT_ID, "fs": 250})
+                client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
 
         entry = next((l for l in logs if l.get("event") == "session.start.success"), None)
         assert entry is not None
-        assert entry["keycloak_id"] == DOCTOR.sub
+        assert entry["keycloak_id"] == PATIENT.sub
 
     def test_task_id_is_uuid_format(self, client):
         """access log의 task_id가 UUID 형식."""
@@ -956,8 +976,7 @@ class TestAccessLogRequiredFields:
             for p in patches:
                 p.start()
             try:
-                client.post("/api/v1/session/start",
-                            json={"patient_id": PATIENT_ID, "fs": 250})
+                client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
@@ -988,8 +1007,7 @@ class TestAuditAccessLogPath:
             for p in patches:
                 p.start()
             try:
-                client.post("/api/v1/session/start",
-                            json={"patient_id": PATIENT_ID, "fs": 250})
+                client.post("/api/v1/session/start", json={"fs": 250})
             finally:
                 for p in patches:
                     p.stop()
@@ -1061,8 +1079,11 @@ class TestSignalTraceability:
 
     def _send_record(self, client, mock_session_obj, mock_signal, csv_data, seq_no):
         expected_hash = hashlib.sha256(csv_data).hexdigest()
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch") as mock_create_signal_with_batch, \
@@ -1092,6 +1113,7 @@ class TestSignalTraceability:
     def _make_recording_session(self):
         s = MagicMock()
         s.id = SESSION_ID
+        s.patient_id = PATIENT_ID
         s.status = "RECORDING"
         s.end_at = None
         return s
@@ -1111,8 +1133,11 @@ class TestSignalTraceability:
             return mock_signal, mock_batch
 
         expected_hash = CSV_HASH
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_signal_with_batch), \
@@ -1145,8 +1170,11 @@ class TestSignalTraceability:
         mock_signal.id = 11
         mock_batch = MagicMock()
         mock_batch.id = 22
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", return_value=(mock_signal, mock_batch)) as mock_create_signal_with_batch, \
@@ -1202,9 +1230,12 @@ class TestSignalTraceability:
     def test_hash_mismatch_log_contains_signal_context(self, client):
         """hash 불일치 시 validation_failed에 session_id + seq_no 포함."""
         mock_session_obj = self._make_recording_session()
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         with structlog.testing.capture_logs() as logs, \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload",
@@ -1236,6 +1267,8 @@ class TestSignalTraceability:
         mock_session_obj = self._make_recording_session()
         mock_existing = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = mock_existing
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         def _db():
             yield mock_db
@@ -1243,6 +1276,7 @@ class TestSignalTraceability:
         app.dependency_overrides[get_db] = _db
 
         with patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload", return_value=CSV_HASH):
@@ -1313,6 +1347,8 @@ class TestSignalTraceability:
         mock_session_obj = self._make_recording_session()
         mock_signal = MagicMock()
         mock_signal.id = signal_id
+        mock_patient = MagicMock()
+        mock_patient.id = PATIENT_ID
 
         stored = {}
 
@@ -1325,6 +1361,7 @@ class TestSignalTraceability:
 
         with structlog.testing.capture_logs() as logs, \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
+             patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.create_signal_with_batch", side_effect=fake_create_with_batch), \

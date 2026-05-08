@@ -4,8 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class StartRecordRequest(BaseModel):
-    patient_id: int = Field(..., gt=0, description="환자 ID (TODO : 추후 키클록 연동)")
-    fs: int = Field(..., gt=0, description="샘플링 주파수 (Hz)")
+    fs: int = Field(..., gt=0, description="Sampling frequency in Hz")
 
 
 class StartRecordResponse(BaseModel):
@@ -16,10 +15,10 @@ class StartRecordResponse(BaseModel):
 
 class SendRecordRequest(BaseModel):
     session_id: int = Field(..., gt=0)
-    seq_no: int = Field(..., ge=0, description="0부터 시작하는 순서 번호")
-    start_at: datetime = Field(..., description="신호 시작 시각 (UTC)")
-    duration: int = Field(..., gt=0, description="신호 길이(초). 통상 10")
-    hash: str = Field(..., description="SHA-256 무결성 해시")
+    seq_no: int = Field(..., ge=0, description="Zero-based signal sequence number")
+    start_at: datetime = Field(..., description="Signal start time in UTC")
+    duration: int = Field(..., gt=0, description="Signal duration in seconds")
+    hash: str = Field(..., description="SHA-256 hash")
 
 
 class SendRecordResponse(BaseModel):

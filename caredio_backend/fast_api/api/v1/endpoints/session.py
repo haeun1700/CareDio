@@ -14,6 +14,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
+from fast_api.api.dependencies import require_patient
+from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
 from fast_api.celery_client import complete_session, terminate_session_by_timeout
@@ -27,6 +29,7 @@ from packages.db.crud.caredio import (
     create_preprocessing,
     get_last_signal,
     create_signal_with_batch,
+    get_patient_by_keycloak_id,
 )
 from packages.db.crud.system import get_latest_config
 from packages.schemas.session import (
@@ -50,19 +53,43 @@ def _get_signal_window_count(db: Session) -> int:
     return config.redis_signals_max_count
 
 
+def _get_current_patient(db: Session, current_user: AuthUser):
+    patient = get_patient_by_keycloak_id(db, current_user.sub)
+    if not patient:
+        log.warning("validation_failed", reason="PATIENT_NOT_FOUND", keycloak_id=current_user.sub)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
+    return patient
+
+
+def _assert_patient_owns_session(session, patient_id: int) -> None:
+    if session.patient_id != patient_id:
+        log.warning(
+            "validation_failed",
+            reason="SESSION_ACCESS_DENIED",
+            session_id=session.id,
+            patient_id=patient_id,
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Session access denied.")
+
+
 # ──────────────────────────────────────────────────────────────
 # POST /api/v1/session/start
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/start", response_model=StartRecordResponse)
 @access_log(task_name="session.start")
-def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
-    structlog.contextvars.bind_contextvars(patient_id=body.patient_id)
+def start_record(
+    body: StartRecordRequest,
+    current_user: AuthUser = Depends(require_patient),
+    db: Session = Depends(get_db),
+):
+    patient = _get_current_patient(db, current_user)
+    structlog.contextvars.bind_contextvars(patient_id=patient.id, keycloak_id=current_user.sub)
 
     session = None
     try:
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
-        session = create_session(db, patient_id=body.patient_id, fs=body.fs, upload_type="STREAM")
+        session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")
 
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
@@ -74,7 +101,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
 
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
-        log.info("session_started", session_id=session.id, patient_id=body.patient_id)
+        log.info("session_started", session_id=session.id, patient_id=patient.id)
 
         return StartRecordResponse(
             session_id=session.id,
@@ -106,9 +133,16 @@ async def send_record(
     duration: int = Form(...),
     file: UploadFile = File(..., description="CSV 신호 파일"),
     hash: str = Form(..., description="SHA-256 무결성 해시"),
+    current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
-    structlog.contextvars.bind_contextvars(session_id=session_id, seq_no=seq_no)
+    patient = _get_current_patient(db, current_user)
+    structlog.contextvars.bind_contextvars(
+        session_id=session_id,
+        seq_no=seq_no,
+        patient_id=patient.id,
+        keycloak_id=current_user.sub,
+    )
 
     signal_file: Path | None = None
     try:
@@ -119,6 +153,7 @@ async def send_record(
         if not session:
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+        _assert_patient_owns_session(session, patient.id)
         if session.end_at is not None:
             log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
@@ -256,8 +291,17 @@ async def send_record(
 
 @router.post("/finish", response_model=FinishRecordResponse)
 @access_log(task_name="session.finish")
-def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
-    structlog.contextvars.bind_contextvars(session_id=body.session_id)
+def finish_record(
+    body: FinishRecordRequest,
+    current_user: AuthUser = Depends(require_patient),
+    db: Session = Depends(get_db),
+):
+    patient = _get_current_patient(db, current_user)
+    structlog.contextvars.bind_contextvars(
+        session_id=body.session_id,
+        patient_id=patient.id,
+        keycloak_id=current_user.sub,
+    )
 
     try:
         # 1. 세션 유효성 검사
@@ -265,6 +309,7 @@ def finish_record(body: FinishRecordRequest, db: Session = Depends(get_db)):
         if not session:
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+        _assert_patient_owns_session(session, patient.id)
         if session.status != "RECORDING":
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
