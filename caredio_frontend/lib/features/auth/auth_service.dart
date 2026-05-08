@@ -2,11 +2,17 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:caredio_frontend/core/contants/auth_constants.dart';
 import 'package:caredio_frontend/features/auth/auth_token.dart';
+import 'package:caredio_frontend/features/auth/model/auth_user.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
+import 'package:jwt_decoder/jwt_decoder.dart';
 
 String? _codeVerifier;
+
+class AuthService {
+  static AuthUser? currentUser;
+}
 
 void saveCodeVerifier(String verifier) {
   _codeVerifier = verifier;
@@ -56,6 +62,10 @@ Future<Map<String, dynamic>?> handleAuthorizationCode(
     final refreshToken = tokens['refresh_token'] as String;
 
     AuthToken.instance.setTokens(access: accessToken, refresh: refreshToken);
+
+    final decodedToken = JwtDecoder.decode(accessToken);
+
+    AuthService.currentUser = AuthUser.fromToken(decodedToken);
     return tokens;
   }
   debugPrint('Token exchange failed: ${response.statusCode} ${response.body}');
