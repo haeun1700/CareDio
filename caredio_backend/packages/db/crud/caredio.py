@@ -178,6 +178,14 @@ def get_patient_by_session(db: Session, session_id: int) -> Optional[Patient]:
     return db.query(Patient).filter(Patient.id == session.patient_id).first()
 
 
+def get_patient_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Patient]:
+    return (
+        db.query(Patient)
+        .filter(Patient.keycloak_id == keycloak_id, Patient.deleted_at.is_(None))
+        .first()
+    )
+
+
 def create_alert(
     db: Session,
     doctor_id: int,
