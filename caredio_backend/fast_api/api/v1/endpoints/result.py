@@ -250,15 +250,18 @@ async def realtime_session(
 
     try:
         while True:
-            message = pubsub.get_message(ignore_subscribe_messages=True)
+            # Redis 메시지가 도착할 때까지 블로킹 대기해 불필요한 polling CPU 사용을 줄인다.
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
 
             if message and message.get("data"):
                 data = message["data"]
                 if isinstance(data, bytes):
                     data = data.decode()
                 await websocket.send_text(data)
-
-            await asyncio.sleep(0.1)
 
     except WebSocketDisconnect:
         log.info("ws_disconnected", session_id=session_id)
@@ -334,15 +337,18 @@ async def realtime_patient(
 
     try:
         while True:
-            message = pubsub.get_message(ignore_subscribe_messages=True)
+            # Redis 메시지가 도착할 때까지 블로킹 대기해 불필요한 polling CPU 사용을 줄인다.
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
 
             if message and message.get("data"):
                 data = message["data"]
                 if isinstance(data, bytes):
                     data = data.decode()
                 await websocket.send_text(data)
-
-            await asyncio.sleep(0.1)
 
     except WebSocketDisconnect:
         log.info("ws_patient_disconnected", patient_id=patient_id)
