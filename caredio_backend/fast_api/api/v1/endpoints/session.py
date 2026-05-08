@@ -192,8 +192,8 @@ async def send_record(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
 
         # 1. 세션 유효성 검사
-        # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
-        # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
+        # 활성 세션은 end_at 이 비어 있고 RECORDING / TIMEOUT / TIMEOUT_PROCESSING 상태만 허용한다.
+        # TIMEOUT 으로 마킹된 세션도 client 가 밀린 신호를 보내올 수 있으므로 수신을 계속 허용한다.
         session = get_session(db, session_id)
         if not session:
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
@@ -202,7 +202,7 @@ async def send_record(
         if session.end_at is not None:
             log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"):
+        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 

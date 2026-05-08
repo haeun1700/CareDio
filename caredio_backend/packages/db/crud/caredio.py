@@ -49,7 +49,7 @@ def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[Reco
         .filter(
             RecordSession.patient_id == patient_id,
             RecordSession.end_at.is_(None),
-            RecordSession.status.in_(("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT")),
+            RecordSession.status.in_(("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING")),
         )
         .order_by(RecordSession.created_at.desc())
         .first()
