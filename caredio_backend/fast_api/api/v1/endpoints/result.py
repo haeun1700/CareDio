@@ -240,6 +240,8 @@ async def realtime_session(
     )
     log.info("ws_connected", session_id=session_id)
 
+    await websocket.send_text(f"{session_id}번 세션이 연결되었습니다")
+
     redis = get_redis()
     pubsub = redis.pubsub()
     channel = f"session:{session_id}"
