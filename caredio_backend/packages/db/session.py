@@ -1,5 +1,7 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from datetime import datetime
+
+from sqlalchemy import create_engine, event, inspect
+from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 from ..core.config import settings
 
@@ -26,6 +28,19 @@ audit_engine = create_engine(
 )
 AuditSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=audit_engine)
 AuditBase = declarative_base()
+
+
+def _assert_aware_datetimes(session: Session, flush_context, instances) -> None:
+    for obj in session.new.union(session.dirty):
+        state = inspect(obj)
+        for attr in state.mapper.column_attrs:
+            value = getattr(obj, attr.key, None)
+            if isinstance(value, datetime) and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError(f"Naive datetime is not allowed: {obj.__class__.__name__}.{attr.key}")
+
+
+event.listen(SessionLocal, "before_flush", _assert_aware_datetimes)
+event.listen(AuditSessionLocal, "before_flush", _assert_aware_datetimes)
 
 
 def get_db():

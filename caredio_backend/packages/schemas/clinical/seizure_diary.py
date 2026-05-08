@@ -2,6 +2,7 @@ from datetime import datetime, date, timezone
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, ConfigDict
+from packages.core.datetime_utils import ensure_aware_utc
 
 VALID_CATEGORY = {"CONVULSIVE", "NON_CONVULSIVE", "UNKNOWN"}
 VALID_INTENSITY = {"MILD", "MODERATE", "SEVERE", "UNCERTAIN"}
@@ -22,8 +23,7 @@ class SeizureDiaryCreate(BaseModel):
     @field_validator("start_at")
     @classmethod
     def validate_start_at(cls, v: datetime) -> datetime:
-        if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
+        v = ensure_aware_utc(v, field_name="start_at")
         if v > datetime.now(timezone.utc):
             raise ValueError("발작 시작 시각은 현재 이전이어야 합니다.")
         return v
@@ -67,8 +67,7 @@ class SeizureDiaryUpdate(BaseModel):
     def validate_start_at(cls, v: Optional[datetime]) -> Optional[datetime]:
         if v is None:
             return v
-        if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
+        v = ensure_aware_utc(v, field_name="start_at")
         if v > datetime.now(timezone.utc):
             raise ValueError("발작 시작 시각은 현재 이전이어야 합니다.")
         return v

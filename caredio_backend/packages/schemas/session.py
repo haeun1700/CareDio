@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from packages.core.datetime_utils import ensure_aware_utc
 
 
 class StartRecordRequest(BaseModel):
@@ -20,6 +22,11 @@ class SendRecordRequest(BaseModel):
     start_at: datetime = Field(..., description="신호 시작 시각 (UTC)")
     duration: int = Field(..., gt=0, description="신호 길이(초). 통상 10")
     hash: str = Field(..., description="SHA-256 무결성 해시")
+
+    @field_validator("start_at")
+    @classmethod
+    def validate_start_at(cls, v: datetime) -> datetime:
+        return ensure_aware_utc(v, field_name="start_at")
 
 
 class SendRecordResponse(BaseModel):
