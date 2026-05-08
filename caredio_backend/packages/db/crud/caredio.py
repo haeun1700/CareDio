@@ -280,6 +280,7 @@ def create_signal_with_batch(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
+    status: str = "BUFFERED",
 ) -> tuple[Signal, Batch]:
     if start_at is not None:
         start_at = ensure_aware_utc(start_at, field_name="start_at")
@@ -297,7 +298,7 @@ def create_signal_with_batch(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
-        status="BUFFERED",
+        status=status,
     )
     batch = Batch(
         session_id=session_id,

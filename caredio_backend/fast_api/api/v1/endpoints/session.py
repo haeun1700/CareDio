@@ -19,7 +19,7 @@ from fast_api.api.dependencies import require_patient, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
-from fast_api.celery_client import complete_session, terminate_session_by_timeout
+from fast_api.celery_client import complete_session, terminate_session_by_timeout, mark_session_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
 from packages.db.models.user import Doctor, Patient
@@ -138,6 +138,7 @@ def start_record(
         batch = create_batch(db, session_id=session.id, batch_duration=300)
         create_preprocessing(db, batch_id=batch.id)
 
+        mark_session_timeout.apply_async(args=[session.id], countdown=60)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
         log.info("session_started", session_id=session.id, patient_id=patient.id)
@@ -277,6 +278,31 @@ async def send_record(
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
+
+        # TIMEOUT / TIMEOUT_PROCESSING: 한번 갭 발생 후 수신된 신호는 전부 DELAYED
+        if entry_status in ("TIMEOUT", "TIMEOUT_PROCESSING"):
+            signal, batch = create_signal_with_batch(
+                db,
+                session_id=session_id,
+                seq_no=seq_no,
+                duration=duration,
+                batch_duration=duration * _get_signal_window_count(db),
+                start_at=start_at,
+                end_at=end_at,
+                file_path=str(signal_file),
+                hash_value=computed_hash,
+                send_at=datetime.now(timezone.utc),
+                status="DELAYED",
+            )
+            log.warning("signal_delayed_on_timeout", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
+            return SendRecordResponse(
+                session_id=session_id,
+                seq_no=seq_no,
+                signal_id=signal.id,
+                status="DELAYED",
+                message="Signal delayed due to session timeout.",
+            )
+
         signal, batch = create_signal_with_batch(
             db,
             session_id=session_id,
