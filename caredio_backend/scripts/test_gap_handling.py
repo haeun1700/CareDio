@@ -30,6 +30,7 @@ WAIT_FOR_WORKER = 5  # gap timeout(2s) + worker 처리 여유
 def _push_signal(db, session_id: int, seq_no: int) -> int:
     import neurokit2 as nk
     signal = Signal(
+        session_id=session_id,
         seq_no=seq_no,
         duration=SEGMENT_SECONDS,
         start_at=datetime.now(timezone.utc),

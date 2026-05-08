@@ -194,9 +194,9 @@ def create_alert(
     return _commit(db, obj)
 
 
-def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+def create_lost_signal(db: Session, batch_id: int, seq_no: int, session_id: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal + BatchSignal 생성."""
-    obj = Signal(seq_no=seq_no, duration=segment_seconds, status="LOST")
+    obj = Signal(session_id=session_id, seq_no=seq_no, duration=segment_seconds, status="LOST")
     db.add(obj)
     db.flush()  # obj.id 확보
     bs = BatchSignal(

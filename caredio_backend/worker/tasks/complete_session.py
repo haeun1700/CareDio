@@ -10,7 +10,7 @@ from worker.pipeline.feature import clear_features
 from worker.task_common import redis_buffer
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, Batch, BatchSignal, RecordSession
+from packages.db.models.recording import Signal, RecordSession
 from packages.db.crud.caredio import update_session
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
@@ -43,16 +43,9 @@ def complete_session(self, session_id: int):
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
         session_status = session.status if session else None
 
-        # LOST는 항상 BatchSignal 레코드를 가짐 (create_lost_signal 보장)
-        # DROPPED는 window 완성 전 gap 시 BatchSignal 없을 수 있어 제외
         has_gap = (
             db.query(Signal)
-            .join(BatchSignal, Signal.id == BatchSignal.signal_id)
-            .join(Batch, BatchSignal.batch_id == Batch.id)
-            .filter(
-                Batch.session_id == session_id,
-                Signal.status == "LOST",
-            )
+            .filter(Signal.session_id == session_id, Signal.status == "LOST")
             .first()
             is not None
         )
@@ -74,6 +67,12 @@ def complete_session(self, session_id: int):
     clear_features(sid)
     redis_buffer.delete(f"last_seq:{sid}")
     redis_buffer.delete(f"gap_wait:{sid}")
+
+    # timeout task 취소 (정상 종료 시 불필요한 강제 종료 방지)
+    timeout_task_id = redis_buffer.get(f"timeout_task:{sid}")
+    if timeout_task_id:
+        celery_app.control.revoke(timeout_task_id.decode())
+        redis_buffer.delete(f"timeout_task:{sid}")
 
     # 4. NFS → S3 이관 (세션 완전 종료 후 단 한 번)
     db = SessionLocal()
