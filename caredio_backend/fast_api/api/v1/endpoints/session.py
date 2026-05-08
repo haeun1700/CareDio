@@ -93,7 +93,7 @@ def get_active_session(
     ).first()
     if not patient:
         log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="해당 환자에 대한 접근 권한이 없습니다")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
 
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
