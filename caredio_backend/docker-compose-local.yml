@@ -41,7 +41,9 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     container_name: caredio-keycloak
-    command: start-dev
+    command:
+      - start-dev
+      - --import-realm
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/${APP_DB_NAME}
@@ -52,6 +54,8 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: admin
     ports:
       - "8080:8080"
+    volumes:
+      - ./infra/keycloak/realm-export:/opt/keycloak/data/import
     depends_on:
       postgres:
         condition: service_healthy
