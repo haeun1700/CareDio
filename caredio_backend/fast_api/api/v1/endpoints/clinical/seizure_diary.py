@@ -31,6 +31,7 @@ from packages.schemas.clinical.seizure_diary import (
     SeizureDiaryResponse,
     SeizureDiaryItemResponse,
 )
+from packages.core.datetime_utils import utc_isoformat
 
 log = structlog.get_logger("seizure_diary")
 
@@ -188,6 +189,6 @@ async def delete_diary(
         message="삭제 완료",
         data=SeizureDiaryDeleteData(
             id=str(diary.id),
-            deleted_at=deleted_at.isoformat(),
+            deleted_at=utc_isoformat(deleted_at) or "",
         ),
     )

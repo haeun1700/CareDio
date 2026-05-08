@@ -1,7 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, ForeignKey
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime
 
 from ..session import Base
 
@@ -28,8 +27,8 @@ class Alert(Base):
     alert_level = Column(String(50), nullable=True)
     title = Column(String(50), nullable=True)
     message = Column(String(200), nullable=False)
-    triggered_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    read_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    triggered_at = Column(DateTime(timezone=True), nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(50), nullable=False, default="CREATED")
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    deleted_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)

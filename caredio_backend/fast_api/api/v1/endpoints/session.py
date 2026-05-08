@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from packages.core.log_helper import access_log
+from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -149,6 +150,11 @@ async def send_record(
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 
+        try:
+            start_at = ensure_aware_utc(start_at, field_name="start_at")
+        except ValueError as ex:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
+
         # 1. 세션 유효성 검사
         # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
         # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
@@ -257,7 +263,7 @@ async def send_record(
             "batch_id": batch.id,
             "seq_no": seq_no,
             "data": arr.tobytes(),
-            "start_at": start_at.isoformat(),
+            "start_at": utc_isoformat(start_at),
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
 

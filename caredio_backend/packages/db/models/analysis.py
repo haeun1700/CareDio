@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, ForeignKey
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
 
 from ..session import Base
 
@@ -29,7 +29,7 @@ class AIModel(Base):
     indication = Column(String(100), nullable=True)
     description = Column(String(500), nullable=True)
     limitation = Column(String(500), nullable=True)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class Feature(Base):
@@ -39,7 +39,7 @@ class Feature(Base):
     id = Column(Integer, ForeignKey("batch.id"), primary_key=True)
     features = Column(JSONB, nullable=False)
     status = Column(String(50), nullable=False, default="QUEUED")
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class PredictResult(Base):
@@ -51,8 +51,8 @@ class PredictResult(Base):
     score = Column(Float, nullable=True)
     processing_duration = Column(Float, nullable=True)
     status = Column(String(50), nullable=True)
-    measured_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    measured_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class PredictFeature(Base):
@@ -62,4 +62,4 @@ class PredictFeature(Base):
     predict_result_id = Column(Integer, ForeignKey("predict_result.id"), primary_key=True)
     feature_id = Column(Integer, ForeignKey("feature.id"), primary_key=True)
     feature_seq_no = Column(Integer, nullable=False)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

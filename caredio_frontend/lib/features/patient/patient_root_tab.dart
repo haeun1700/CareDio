@@ -1,7 +1,7 @@
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:caredio_frontend/features/patient/help/screens/help_screen.dart';
 import 'package:caredio_frontend/features/patient/layout/mobile_layout.dart';
-import 'package:caredio_frontend/features/patient/scv_upload/screens/csv_upload_screen.dart';
+import 'package:caredio_frontend/features/patient/csv_upload/screens/csv_upload_screen.dart';
 import 'package:caredio_frontend/features/patient/setting/screens/setting_screen.dart';
 import 'package:flutter/material.dart';
 

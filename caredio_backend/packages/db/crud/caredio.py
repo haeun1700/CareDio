@@ -7,6 +7,7 @@ from ..models.recording import RecordSession, Batch, Preprocessing, Signal, Batc
 from ..models.analysis import Feature, PredictResult, PredictFeature
 from ..models.alert import Alert
 from ..models.user import Patient
+from ...core.datetime_utils import ensure_aware_utc
 
 
 def _commit(db: Session, obj):
@@ -46,7 +47,10 @@ def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSes
     obj = get_session(db, session_id)
     if not obj:
         return None
+    datetime_fields = {"start_at", "end_at", "created_at"}
     for key, value in kwargs.items():
+        if key in datetime_fields and value is not None:
+            value = ensure_aware_utc(value, field_name=key)
         setattr(obj, key, value)
     try:
         db.commit()
@@ -257,6 +261,13 @@ def create_signal_with_batch(
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
 ) -> tuple[Signal, Batch]:
+    if start_at is not None:
+        start_at = ensure_aware_utc(start_at, field_name="start_at")
+    if end_at is not None:
+        end_at = ensure_aware_utc(end_at, field_name="end_at")
+    if send_at is not None:
+        send_at = ensure_aware_utc(send_at, field_name="send_at")
+
     signal = Signal(
         session_id=session_id,
         seq_no=seq_no,
@@ -296,6 +307,13 @@ def create_signal(
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
 ) -> Signal:
+    if start_at is not None:
+        start_at = ensure_aware_utc(start_at, field_name="start_at")
+    if end_at is not None:
+        end_at = ensure_aware_utc(end_at, field_name="end_at")
+    if send_at is not None:
+        send_at = ensure_aware_utc(send_at, field_name="send_at")
+
     obj = Signal(
         session_id=session_id,
         seq_no=seq_no,

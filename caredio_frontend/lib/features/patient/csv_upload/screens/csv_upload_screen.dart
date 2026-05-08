@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/features/auth/auth_service.dart';
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
@@ -72,17 +73,14 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
 
     try {
       // (1) 세션 시작
-      // final sessionRes = await dio.post(
-      //   '/api/v1/session/start',
-      //   data: {
-      //     'patient_id': 3,
-      //     'fs': 250,
-      //     'upload_type': 'stream',
-      //     'batch_duration': 300,
-      //   },
-      // );
+      // final userId = AuthService.currentUser?.id;
 
-      // final sessionId = sessionRes.data['session_id'];
+      final sessionRes = await dio.post(
+        '/api/v1/session/start',
+        data: {'patient_id': 2, 'fs': 250},
+      );
+
+      final sessionId = sessionRes.data['session_id'];
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
@@ -152,24 +150,24 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
           }
         });
 
-        // final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
-        // final bytes = utf8.encode(chunkCsv);
-        // final hash = sha256.convert(bytes).toString();
+        final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
+        final bytes = utf8.encode(chunkCsv);
+        final hash = sha256.convert(bytes).toString();
 
-        // final formData = FormData.fromMap({
-        //   'session_id': sessionId,
-        //   'seq_no': seq,
-        //   'start_at': DateTime.now().toUtc().toIso8601String(),
-        //   'duration': 1,
-        //   'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
-        //   'hash': hash,
-        // });
+        final formData = FormData.fromMap({
+          'session_id': sessionId,
+          'seq_no': seq,
+          'start_at': DateTime.now().toUtc().toIso8601String(),
+          'duration': 1,
+          'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
+          'hash': hash,
+        });
 
-        // await dio.post('/api/v1/session/send', data: formData);
+        await dio.post('/api/v1/session/send', data: formData);
 
         // 그래프 데이터 변화를 시뮬레이션 하려면 여기에 myChartData 업데이트 로직을 넣을 수 있습니다.
 
-        // await Future.delayed(const Duration(seconds: 1));
+        await Future.delayed(const Duration(seconds: 1));
 
         // 전송 속도 시뮬레이션 (0.5초 대기)
         await Future.delayed(const Duration(milliseconds: 500));
@@ -182,10 +180,10 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
           remainingTimeText = "완료";
         });
         print("시뮬레이션 완료");
-        // await dio.post(
-        //   '/api/v1/session/finish',
-        //   data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
-        // );
+        await dio.post(
+          '/api/v1/session/finish',
+          data: {'session_id': sessionId, 'final_seq_no': totalChunks - 1},
+        );
       }
     } catch (e) {
       print('업로드 중 에러 발생: $e');

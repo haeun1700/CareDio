@@ -28,7 +28,8 @@ def complete_session(self, session_id: int):
     # 1. buffer / signal window 처리가 완료될 때까지 대기
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    if buf_len > 0 or win_len > 0:
+    # if buf_len > 0 or win_len > 0:
+    if buf_len > 0:
         log.info(
             "complete_session_waiting",
             session_id=session_id,
@@ -77,7 +78,13 @@ def complete_session(self, session_id: int):
     # 4. NFS → S3 이관 (세션 완전 종료 후 단 한 번)
     db = SessionLocal()
     try:
+        log.info("s3_migration_call_start", session_id=session_id)
         result = migrate_session_to_s3(db, session_id)
+        log.info(
+            "s3_migration_call_complete",
+            session_id=session_id,
+            result=result,
+        )
         log.info(
             "s3_migration_complete",
             session_id=session_id,
