@@ -8,6 +8,7 @@ from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, BatchSignal, RecordSession
@@ -21,6 +22,23 @@ RETRY_COUNTDOWN = 5   # 미처리 신호 남아있을 때 재시도 간격(초)
 MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 
+def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
+    """Return the target status and whether it waits for S3 migration."""
+    if session_status == "COMPLETING":
+        return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
+
+    if session_status == "COMPLETING_WITH_TIMEOUT":
+        return "COMPLETED_WITH_TIMEOUT", True
+
+    if session_status in {"TIMEOUT", "TIMEOUT_PROCESSING"}:
+        return "COMPLETED_WITH_TIMEOUT", True
+
+    if has_gap:
+        return "COMPLETED_WITH_GAP", False
+
+    return session_status or "COMPLETED", False
+
+
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
 @task_audit_log(task_name="celery.complete_session")
 def complete_session(self, session_id: int):
@@ -30,7 +48,8 @@ def complete_session(self, session_id: int):
     #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    if buf_len > 0:
+    if buf_len > 0 or win_len > 0:
+    # if buf_len > 0:
         log.info(
             "complete_session_waiting",
             session_id=session_id,
@@ -48,9 +67,11 @@ def complete_session(self, session_id: int):
 
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
+    patient_id = None
     try:
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
         session_status = session.status if session else None
+        patient_id = session.patient_id if session else None
 
         has_gap = (
             db.query(Signal)
@@ -59,16 +80,9 @@ def complete_session(self, session_id: int):
             is not None
         )
 
-        complete_after_s3 = session_status in {"TIMEOUT_PROCESSING", "COMPLETING_WITH_TIMEOUT"}
+        final_status, defer_status_update_until_s3 = _completion_status(session_status, has_gap)
 
-        if complete_after_s3:
-            final_status = "COMPLETED_WITH_TIMEOUT"
-        elif has_gap:
-            final_status = "COMPLETED_WITH_GAP"
-        else:
-            final_status = "COMPLETED"
-
-        if complete_after_s3:
+        if defer_status_update_until_s3:
             log.info(
                 "session_completion_waiting_for_s3",
                 session_id=session_id,
@@ -78,6 +92,17 @@ def complete_session(self, session_id: int):
         else:
             update_session(db, session_id, status=final_status)
             log.info("session_completed", session_id=session_id, status=final_status)
+
+            if patient_id is not None:
+                publish_patient_event(
+                    patient_id=patient_id,
+                    event_type="SESSION_COMPLETED",
+                    data={
+                        "session_id": session_id,
+                        "session_status": final_status,
+                    },
+                )
+                publish_active_session_changed(db, patient_id, reason="SESSION_COMPLETED")
     finally:
         db.close()
 
@@ -157,7 +182,7 @@ def complete_session(self, session_id: int):
                 session_id=session_id,
                 failed_items=result["failed_items"],
             )
-        elif complete_after_s3:
+        elif defer_status_update_until_s3:
             update_session(db, session_id, status=final_status)
             log.info(
                 "session_completed",

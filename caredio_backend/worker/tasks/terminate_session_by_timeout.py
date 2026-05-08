@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import structlog
 
 from worker.celery_app import celery_app
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession
 from packages.db.crud.caredio import update_session
@@ -52,6 +53,15 @@ def terminate_session_by_timeout(session_id: int):
             session_id=session_id,
             prev_status=session.status,
         )
+        publish_patient_event(
+            patient_id=session.patient_id,
+            event_type="SESSION_TERMINATED_BY_TIMEOUT",
+            data={
+                "session_id": session_id,
+                "session_status": "TERMINATED_BY_TIMEOUT",
+            },
+        )
+        publish_active_session_changed(db, session.patient_id, reason="SESSION_TERMINATED_BY_TIMEOUT")
     finally:
         db.close()
 

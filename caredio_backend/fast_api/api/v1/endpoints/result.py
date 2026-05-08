@@ -15,6 +15,7 @@ from packages.core.auth_user import AuthUser
 from packages.core.log_helper import access_log, get_today_log_filename
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.redis_client import get_redis
+from packages.core.realtime_events import build_active_session_payload, get_patient_channel
 from packages.db.session import get_db
 from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
 from packages.db.models.analysis import Feature, PredictResult
@@ -249,7 +250,12 @@ async def realtime_session(
 
     try:
         while True:
-            message = pubsub.get_message(ignore_subscribe_messages=True)
+            # Redis 메시지가 도착할 때까지 블로킹 대기해 불필요한 polling CPU 사용을 줄인다.
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
 
             if message and message.get("data"):
                 data = message["data"]
@@ -257,12 +263,96 @@ async def realtime_session(
                     data = data.decode()
                 await websocket.send_text(data)
 
-            await asyncio.sleep(0.1)
-
     except WebSocketDisconnect:
         log.info("ws_disconnected", session_id=session_id)
     except Exception as ex:
         log.warning("ws_error", session_id=session_id, error=str(ex))
+    finally:
+        pubsub.unsubscribe(channel)
+        pubsub.close()
+
+
+@router.websocket("/ws/patients/{patient_id}")
+async def realtime_patient(
+    websocket: WebSocket,
+    patient_id: int,
+    db: Session = Depends(get_db),
+):
+    """
+    환자 단위 상태 스트리밍
+
+    - active session 변경
+    - 새 세션 시작/종료/timeout 감지
+    """
+    await websocket.accept()
+
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    if not patient:
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "status": "error",
+                    "event_type": "PATIENT_NOT_FOUND",
+                    "data": {"patient_id": patient_id},
+                }
+            )
+        )
+        await websocket.close(code=1008)
+        return
+
+    now = datetime.now(timezone.utc)
+    insert_audit_log(
+        keycloak_id=None,
+        task_id=str(uuid.uuid4()),
+        task_name="ws.realtime_patient",
+        action="ws.connect.success",
+        content={
+            "patient_id": patient_id,
+            "path": f"/ws/patients/{patient_id}",
+            "client_host": websocket.client.host if websocket.client else None,
+        },
+        access_log_path=get_today_log_filename(),
+        created_at=now,
+        completed_at=now,
+        service_name="fastapi-server",
+    )
+    log.info("ws_patient_connected", patient_id=patient_id)
+
+    snapshot = {
+        "status": "success",
+        "event_type": "PATIENT_SNAPSHOT",
+        "data": {
+            "patient_id": patient_id,
+            "active_session": build_active_session_payload(db, patient_id),
+            "occurred_at": now.isoformat(),
+        },
+    }
+    await websocket.send_text(json.dumps(snapshot))
+
+    redis = get_redis()
+    pubsub = redis.pubsub()
+    channel = get_patient_channel(patient_id)
+    pubsub.subscribe(channel)
+
+    try:
+        while True:
+            # Redis 메시지가 도착할 때까지 블로킹 대기해 불필요한 polling CPU 사용을 줄인다.
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
+
+            if message and message.get("data"):
+                data = message["data"]
+                if isinstance(data, bytes):
+                    data = data.decode()
+                await websocket.send_text(data)
+
+    except WebSocketDisconnect:
+        log.info("ws_patient_disconnected", patient_id=patient_id)
+    except Exception as ex:
+        log.warning("ws_patient_error", patient_id=patient_id, error=str(ex))
     finally:
         pubsub.unsubscribe(channel)
         pubsub.close()
