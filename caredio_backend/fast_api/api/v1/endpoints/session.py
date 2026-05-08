@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 from packages.core.log_helper import access_log
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -97,7 +98,7 @@ def get_active_session(
 
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
-        return {"status": "success", "data": None}
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
 
     return {
         "status": "success",
@@ -142,6 +143,16 @@ def start_record(
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
         log.info("session_started", session_id=session.id, patient_id=patient.id)
+
+        publish_patient_event(
+            patient_id=patient.id,
+            event_type="SESSION_STARTED",
+            data={
+                "session_id": session.id,
+                "session_status": "RECORDING",
+            },
+        )
+        publish_active_session_changed(db, patient.id, reason="SESSION_STARTED")
 
         return StartRecordResponse(
             session_id=session.id,
@@ -228,10 +239,28 @@ async def send_record(
                 session_id=session_id,
                 gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
             )
+            publish_patient_event(
+                patient_id=patient.id,
+                event_type="SESSION_TIMEOUT",
+                data={
+                    "session_id": session_id,
+                    "session_status": "TIMEOUT",
+                },
+            )
+            publish_active_session_changed(db, patient.id, reason="SESSION_TIMEOUT")
         # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
         elif entry_status == "TIMEOUT":
             update_session(db, session_id, status="TIMEOUT_PROCESSING")
             log.info("session_timeout_processing", session_id=session_id)
+            publish_patient_event(
+                patient_id=patient.id,
+                event_type="SESSION_TIMEOUT_PROCESSING",
+                data={
+                    "session_id": session_id,
+                    "session_status": "TIMEOUT_PROCESSING",
+                },
+            )
+            publish_active_session_changed(db, patient.id, reason="SESSION_TIMEOUT_PROCESSING")
 
         # 중복 검사: 같은 session_id + seq_no 가 이미 있으면 차단. 갭/역순/시작값은 허용.
         duplicate = (
@@ -382,9 +411,10 @@ def finish_record(
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
-        if session.status != "RECORDING":
+        finishable_statuses = {"RECORDING", "TIMEOUT_PROCESSING"}
+        if session.status not in finishable_statuses:
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=body.session_id)
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not in RECORDING state: {session.status}")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session cannot be finished in state: {session.status}")
 
         # 2. 마지막 seq_no 검증
         last_signal = get_last_signal(db, body.session_id)
@@ -396,8 +426,8 @@ def finish_record(
                 received=body.final_seq_no,
             )
 
-        # 3. 세션 완료 처리 — TIMEOUT_PROCESSING에서 끝났다면 COMPLETED_WITH_TIMEOUT 으로 종료
-        new_status = "COMPLETED_WITH_TIMEOUT" if session.status == "TIMEOUT_PROCESSING" else "COMPLETING"
+        # 3. 세션 완료 처리 — TIMEOUT_PROCESSING은 S3 이관 전까지 중간 상태로 둔다.
+        new_status = "COMPLETING_WITH_TIMEOUT" if session.status == "TIMEOUT_PROCESSING" else "COMPLETING"
 
         update_session(
             db,
@@ -410,6 +440,17 @@ def finish_record(
         complete_session.delay(body.session_id)
 
         log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no, status=new_status)
+
+        publish_patient_event(
+            patient_id=patient.id,
+            event_type="SESSION_FINISHING",
+            data={
+                "session_id": body.session_id,
+                "session_status": new_status,
+                "final_seq_no": body.final_seq_no,
+            },
+        )
+        publish_active_session_changed(db, patient.id, reason="SESSION_FINISHING")
 
         return FinishRecordResponse(
             session_id=body.session_id,
