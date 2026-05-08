@@ -23,16 +23,20 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 
 def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
-    """Return the final status and whether it must be applied after S3 migration."""
-    if session_status == "COMPLETING_WITH_TIMEOUT":
-        return "COMPLETED_WITH_TIMEOUT", True
+    """Return the target status and whether it waits for S3 migration."""
     if session_status == "COMPLETING":
         return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
+
+    if session_status == "COMPLETING_WITH_TIMEOUT":
+        return "COMPLETED_WITH_TIMEOUT", True
+
     if session_status in {"TIMEOUT", "TIMEOUT_PROCESSING"}:
         return "COMPLETED_WITH_TIMEOUT", True
+
     if has_gap:
         return "COMPLETED_WITH_GAP", False
-    return "COMPLETED", False
+
+    return session_status or "COMPLETED", False
 
 
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
@@ -76,9 +80,9 @@ def complete_session(self, session_id: int):
             is not None
         )
 
-        final_status, complete_after_s3 = _completion_status(session_status, has_gap)
+        final_status, defer_status_update_until_s3 = _completion_status(session_status, has_gap)
 
-        if complete_after_s3:
+        if defer_status_update_until_s3:
             log.info(
                 "session_completion_waiting_for_s3",
                 session_id=session_id,
@@ -178,7 +182,7 @@ def complete_session(self, session_id: int):
                 session_id=session_id,
                 failed_items=result["failed_items"],
             )
-        elif complete_after_s3:
+        elif defer_status_update_until_s3:
             update_session(db, session_id, status=final_status)
             log.info(
                 "session_completed",
