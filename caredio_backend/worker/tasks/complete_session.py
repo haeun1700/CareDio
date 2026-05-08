@@ -25,7 +25,8 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 def complete_session(self, session_id: int):
     sid = str(session_id)
 
-    # 1. buffer / signal window 처리가 완료될 때까지 대기
+    # 1. 수신 buffer(redis_buffer)가 비워질 때까지 대기
+    #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
     if buf_len > 0 or win_len > 0:
@@ -36,6 +37,13 @@ def complete_session(self, session_id: int):
             win_len=win_len,
         )
         raise self.retry(countdown=RETRY_COUNTDOWN)
+
+    log.info(
+        "complete_session_ready_for_migration",
+        session_id=session_id,
+        buf_len=buf_len,
+        win_len=win_len,
+    )
 
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
