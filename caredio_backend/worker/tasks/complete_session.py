@@ -24,6 +24,9 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
     """Return the target status and whether it waits for S3 migration."""
+    if session_status == "TERMINATED_BY_TIMEOUT":
+        return "TERMINATED_BY_TIMEOUT", False
+
     if session_status == "COMPLETING":
         return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
 
