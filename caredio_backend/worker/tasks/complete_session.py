@@ -10,7 +10,7 @@ from worker.pipeline.feature import clear_features
 from worker.task_common import redis_buffer
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, RecordSession
+from packages.db.models.recording import Signal, BatchSignal, RecordSession
 from packages.db.crud.caredio import update_session, bulk_update_signal_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
@@ -76,8 +76,18 @@ def complete_session(self, session_id: int):
         remaining_ids = [pickle.loads(r)["signal_id"] for r in window_raw]
         db = SessionLocal()
         try:
-            bulk_update_signal_status(db, remaining_ids, "DROPPED")
-            log.info("window_signals_dropped", session_id=session_id, count=len(remaining_ids))
+            done_ids = {
+                row[0] for row in
+                db.query(BatchSignal.signal_id)
+                .filter(BatchSignal.signal_id.in_(remaining_ids))
+                .distinct()
+                .all()
+            }
+            dropped_ids = [i for i in remaining_ids if i not in done_ids]
+            if done_ids:
+                bulk_update_signal_status(db, list(done_ids), "DONE")
+            if dropped_ids:
+                bulk_update_signal_status(db, dropped_ids, "DROPPED")
         finally:
             db.close()
 
