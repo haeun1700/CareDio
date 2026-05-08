@@ -48,7 +48,7 @@ def complete_session(self, session_id: int):
     #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    if buf_len > 0 or win_len > 0:
+    if buf_len > 0:
     # if buf_len > 0:
         log.info(
             "complete_session_waiting",
