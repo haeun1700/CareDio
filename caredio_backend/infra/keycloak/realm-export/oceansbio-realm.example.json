@@ -722,7 +722,6 @@
       "enabled": true,
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "__REDACTED__",
       "redirectUris": [
         "/*"
       ],
@@ -1709,7 +1708,6 @@
           "kid": [
             "e74118e6-6066-4c60-9c74-f9a3a47cd0b2"
           ],
-          "secret": "__REDACTED__",
           "priority": [
             "100"
           ]
@@ -1744,7 +1742,6 @@
           "kid": [
             "479b39c2-77da-498f-926c-77f86f6cfcd8"
           ],
-          "secret": "__REDACTED__",
           "priority": [
             "100"
           ],
