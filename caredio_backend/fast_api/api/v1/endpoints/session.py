@@ -97,7 +97,7 @@ def get_active_session(
 
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
-        return {"status": "success", "data": None}
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
 
     return {
         "status": "success",
