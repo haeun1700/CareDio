@@ -13,6 +13,7 @@ from fast_api.api.dependencies import get_current_user, require_role
 from packages.core.audit_log import insert_audit_log
 from packages.core.auth_user import AuthUser
 from packages.core.log_helper import access_log, get_today_log_filename
+from packages.core.datetime_utils import utc_isoformat
 from packages.core.redis_client import get_redis
 from packages.db.session import get_db
 from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
@@ -74,10 +75,10 @@ def get_result_list(
             "recordings": [
                 {
                     "session_id": s.id,
-                    "start_at": s.start_at,
-                    "end_at": s.end_at,
+                    "start_at": utc_isoformat(s.start_at),
+                    "end_at": utc_isoformat(s.end_at),
                     "status": s.status,
-                    "created_at": s.created_at,
+                    "created_at": utc_isoformat(s.created_at),
                 }
                 for s in sessions
             ]
@@ -167,14 +168,14 @@ def get_result_detail(
         "data": {
             "session_id": session.id,
             "patient_id": session.patient_id,
-            "start_at": session.start_at,
-            "end_at": session.end_at,
+            "start_at": utc_isoformat(session.start_at),
+            "end_at": utc_isoformat(session.end_at),
             "status": session.status,
 
             # HRV feature 시계열 (CSV와 동일한 컬럼)
             "features": [
                 {
-                    "measured_at": prep.measured_at,
+                    "measured_at": utc_isoformat(prep.measured_at),
                     **feat.features,  # HR, SDNN, RMSSD, LF, HF 등
                 }
                 for feat, prep in features
@@ -183,7 +184,7 @@ def get_result_detail(
             # 예측 score 시계열
             "predicts": [
                 {
-                    "measured_at": p.measured_at,
+                    "measured_at": utc_isoformat(p.measured_at),
                     "score": p.score,
                     "status": p.status,
                 }
@@ -194,8 +195,8 @@ def get_result_detail(
             "signal_segments": [
                 {
                     "seq_no": s.seq_no,
-                    "start_at": s.start_at,
-                    "end_at": s.end_at,
+                    "start_at": utc_isoformat(s.start_at),
+                    "end_at": utc_isoformat(s.end_at),
                     "status": s.status,  # POOR/UNRELIABLE/LOST/DROPPED/DELAYED/DONE
                 }
                 for s in signals

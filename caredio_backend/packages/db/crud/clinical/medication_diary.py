@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from ...models.clinical import MedicationDiary
+from ....core.datetime_utils import ensure_aware_utc
 
 
 def _commit(db: Session, obj):
@@ -27,6 +28,7 @@ def create_medication_diary(
     unit: Optional[str] = None,
     note: Optional[str] = None,
 ) -> MedicationDiary:
+    taken_at = ensure_aware_utc(taken_at, field_name="taken_at")
     obj = MedicationDiary(
         patient_id=patient_id,
         medicine_name=medicine_name,
@@ -70,6 +72,9 @@ def update_medication_diary(db: Session, diary_id: int, **kwargs) -> Optional[Me
     obj = get_medication_diary(db, diary_id)
     if not obj:
         return None
+
+    if "taken_at" in kwargs and kwargs["taken_at"] is not None:
+        kwargs["taken_at"] = ensure_aware_utc(kwargs["taken_at"], field_name="taken_at")
 
     for key, value in kwargs.items():
         setattr(obj, key, value)

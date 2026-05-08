@@ -4,6 +4,7 @@ import structlog
 
 from packages.db.session import AuditSessionLocal
 from packages.db.models.system import Audit
+from packages.core.datetime_utils import ensure_aware_utc
 
 log = structlog.get_logger()
 
@@ -22,6 +23,10 @@ def insert_audit_log(
     completed_at: datetime | None = None,   # 처리 완료 시각
     service_name: str = "fastapi-server",   # 서비스 이름 (worker 호출 시 "celery-worker")
 ) -> None:
+    created_at = ensure_aware_utc(created_at, field_name="created_at")
+    if completed_at is not None:
+        completed_at = ensure_aware_utc(completed_at, field_name="completed_at")
+
     audit_db = AuditSessionLocal()
     try:
         audit = Audit(

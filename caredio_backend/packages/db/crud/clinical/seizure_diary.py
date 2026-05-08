@@ -6,6 +6,7 @@ from sqlalchemy import func
 
 from ...models.clinical import SeizureDiary
 from ...models.user import Patient
+from ....core.datetime_utils import ensure_aware_utc
 
 
 def get_patient_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Patient]:
@@ -28,6 +29,8 @@ def _commit(db: Session, obj):
 
 
 def create_seizure_diary(db: Session, patient_id: int, **kwargs) -> SeizureDiary:
+    if "start_at" in kwargs and kwargs["start_at"] is not None:
+        kwargs["start_at"] = ensure_aware_utc(kwargs["start_at"], field_name="start_at")
     obj = SeizureDiary(patient_id=patient_id, **kwargs)
     return _commit(db, obj)
 
@@ -106,6 +109,8 @@ def list_seizure_diaries(
 
 
 def update_seizure_diary(db: Session, diary: SeizureDiary, **kwargs) -> SeizureDiary:
+    if "start_at" in kwargs and kwargs["start_at"] is not None:
+        kwargs["start_at"] = ensure_aware_utc(kwargs["start_at"], field_name="start_at")
     for key, value in kwargs.items():
         setattr(diary, key, value)
     try:

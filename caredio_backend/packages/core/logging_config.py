@@ -33,7 +33,7 @@ def configure_logging() -> None:
     log_format = os.getenv("LOG_FORMAT", "json").lower()
 
     common_pre_chain = [
-        structlog.processors.TimeStamper(fmt="iso", utc=True),
+        structlog.processors.TimeStamper(fmt="%Y-%m-%dT%H:%M:%S.%fZ", utc=True),
         structlog.stdlib.add_log_level,
     ]
 
@@ -86,7 +86,7 @@ def configure_logging() -> None:
             # request_id, service_name 등을 모든 로그에 자동으로 붙여줌
             structlog.contextvars.merge_contextvars,
             structlog.stdlib.add_log_level,
-            structlog.processors.TimeStamper(fmt="iso", utc=True),
+            structlog.processors.TimeStamper(fmt="%Y-%m-%dT%H:%M:%S.%fZ", utc=True),
             structlog.processors.EventRenamer("message"),
             # 항상 마지막: stdlib 핸들러(콘솔/파일)로 전달
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,

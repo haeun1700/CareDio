@@ -1,7 +1,6 @@
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Index, UniqueConstraint
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Index, UniqueConstraint, DateTime
 
 from ..session import Base
 
@@ -42,14 +41,14 @@ class RecordSession(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     patient_id = Column(Integer, ForeignKey("patient.id"), nullable=False)
-    start_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    end_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    start_at = Column(DateTime(timezone=True), nullable=True)
+    end_at = Column(DateTime(timezone=True), nullable=True)
     upload_type = Column(String(50), default="stream", nullable=True)
     fs = Column(Integer, nullable=True)
     final_seq_no = Column(Integer, nullable=True)
     file_path = Column(String(200), nullable=False, default="")
     status = Column(String(50), nullable=False, default="RECORDING")
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class Batch(Base):
@@ -58,7 +57,7 @@ class Batch(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     session_id = Column(Integer, ForeignKey("session.id"), nullable=False, index=True)
     batch_duration = Column(Integer, nullable=False)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class Preprocessing(Base):
@@ -67,11 +66,11 @@ class Preprocessing(Base):
 
     id = Column(Integer, ForeignKey("batch.id"), primary_key=True)
     processing_duration = Column(Float, nullable=True)
-    measured_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    measured_at = Column(DateTime(timezone=True), nullable=True)
     hash = Column(Text, nullable=False, default="")
     file_path = Column(Text, nullable=False, default="")
     status = Column(String(50), nullable=True, default="WAITING")
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class Signal(Base):
@@ -84,14 +83,14 @@ class Signal(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     session_id = Column(Integer, ForeignKey("session.id"), nullable=False)
     seq_no = Column(Integer, nullable=False)
-    start_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    end_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    start_at = Column(DateTime(timezone=True), nullable=True)
+    end_at = Column(DateTime(timezone=True), nullable=True)
     duration = Column(Integer, nullable=False)
     file_path = Column(Text, nullable=True)
     hash = Column(Text, nullable=True)
     status = Column(String(50), nullable=True, default="WAITING")
-    send_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    send_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class BatchSignal(Base):
@@ -109,4 +108,4 @@ class BatchSignal(Base):
     signal_id = Column(Integer, ForeignKey("signal.id"), primary_key=True)
     batch_id = Column(Integer, ForeignKey("batch.id"), primary_key=True)
     seq_no = Column(Integer, nullable=False)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
