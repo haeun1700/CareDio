@@ -43,6 +43,18 @@ Future<dynamic> fetchPatientResults() async {
   }
 }
 
+Future<int?> fetchLatestSessionId(String patientId) async {
+  try {
+    final response = await dio.get('/api/v1/results?patient_id=$patientId');
+    final recordings = response.data?['data']?['recordings'] as List?;
+    if (recordings == null || recordings.isEmpty) return null;
+    return recordings.first['session_id'] as int?;
+  } catch (e) {
+    print('세션 ID 조회 실패: $e');
+    return null;
+  }
+}
+
 class PatientDetailScreen extends StatefulWidget {
   final String patientId;
 
@@ -67,11 +79,14 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   void _loadData() async {
     print('데이터 로딩 시작...');
     final result = await fetchPatientResults();
+
     print('디버그 결과 확인: $result');
   }
 
-  void connectWebSocket() {
-    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/13';
+  void connectWebSocket() async {
+    final sessionId = await fetchLatestSessionId(widget.patientId);
+
+    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/$sessionId';
 
     print('웹소켓 연결 시도');
 
