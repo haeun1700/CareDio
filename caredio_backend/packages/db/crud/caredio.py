@@ -237,6 +237,13 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
     db.commit()
 
 
+def bulk_update_feature_status(db: Session, feature_ids: list[int], status: str) -> None:
+    if not feature_ids:
+        return
+    db.query(Feature).filter(Feature.id.in_(feature_ids)).update({"status": status}, synchronize_session=False)
+    db.commit()
+
+
 def create_signal_with_batch(
     db: Session,
     session_id: int,

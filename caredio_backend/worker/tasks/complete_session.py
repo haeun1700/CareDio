@@ -6,12 +6,13 @@ import structlog
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
-from worker.pipeline.feature import clear_features
+from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, BatchSignal, RecordSession
-from packages.db.crud.caredio import update_session, bulk_update_signal_status
+from packages.db.models.analysis import Feature, PredictFeature
+from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
 log = structlog.get_logger("worker.tasks.complete_session")
@@ -92,6 +93,28 @@ def complete_session(self, session_id: int):
             db.close()
 
     clear_window(sid)
+
+    # feature 잔여 처리: PredictFeature 기록 있음(예측 기여) → DONE, 없음 → DROPPED
+    features_raw = get_features(sid)
+    if features_raw:
+        remaining_feature_ids = [pickle.loads(r)["batch_id"] for r in features_raw]
+        db = SessionLocal()
+        try:
+            done_feature_ids = {
+                row[0] for row in
+                db.query(PredictFeature.feature_id)
+                .filter(PredictFeature.feature_id.in_(remaining_feature_ids))
+                .distinct()
+                .all()
+            }
+            dropped_feature_ids = [i for i in remaining_feature_ids if i not in done_feature_ids]
+            if done_feature_ids:
+                bulk_update_feature_status(db, list(done_feature_ids), "DONE")
+            if dropped_feature_ids:
+                bulk_update_feature_status(db, dropped_feature_ids, "DROPPED")
+        finally:
+            db.close()
+
     clear_features(sid)
     redis_buffer.delete(f"last_seq:{sid}")
     redis_buffer.delete(f"gap_wait:{sid}")
