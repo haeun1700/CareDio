@@ -15,16 +15,18 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
-from fast_api.api.dependencies import require_patient
+from fast_api.api.dependencies import require_patient, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
 from fast_api.celery_client import complete_session, terminate_session_by_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
+from packages.db.models.user import Doctor, Patient
 from packages.db.crud.caredio import (
     create_session,
     get_session,
+    get_active_session_by_patient,
     update_session,
     create_batch,
     create_preprocessing,
@@ -71,6 +73,40 @@ def _assert_patient_owns_session(session, patient_id: int) -> None:
             patient_id=patient_id,
         )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Session access denied.")
+
+
+@router.get("/active")
+@access_log(task_name="session.active")
+def get_active_session(
+    patient_id: int,
+    current_user: AuthUser = Depends(require_role("doctor")),
+    db: Session = Depends(get_db),
+):
+    doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
+    if not doctor:
+        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found")
+
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id,
+        Patient.doctor_id == doctor.id,
+    ).first()
+    if not patient:
+        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
+
+    active_session = get_active_session_by_patient(db, patient_id)
+    if not active_session:
+        return {"status": "success", "data": None}
+
+    return {
+        "status": "success",
+        "data": {
+            "session_id": active_session.id,
+            "status": active_session.status,
+            "start_at": utc_isoformat(active_session.start_at),
+        },
+    }
 
 
 # ──────────────────────────────────────────────────────────────
@@ -156,8 +192,8 @@ async def send_record(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
 
         # 1. 세션 유효성 검사
-        # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
-        # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
+        # 활성 세션은 end_at 이 비어 있고 RECORDING / TIMEOUT / TIMEOUT_PROCESSING 상태만 허용한다.
+        # TIMEOUT 으로 마킹된 세션도 client 가 밀린 신호를 보내올 수 있으므로 수신을 계속 허용한다.
         session = get_session(db, session_id)
         if not session:
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
@@ -166,7 +202,7 @@ async def send_record(
         if session.end_at is not None:
             log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"):
+        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
 
