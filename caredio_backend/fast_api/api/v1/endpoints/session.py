@@ -411,7 +411,7 @@ def finish_record(
             log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
-        finishable_statuses = {"RECORDING", "TIMEOUT_PROCESSING"}
+        finishable_statuses = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
         if session.status not in finishable_statuses:
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session cannot be finished in state: {session.status}")
@@ -426,8 +426,13 @@ def finish_record(
                 received=body.final_seq_no,
             )
 
-        # 3. 세션 완료 처리 — TIMEOUT_PROCESSING은 S3 이관 전까지 중간 상태로 둔다.
-        new_status = "COMPLETING_WITH_TIMEOUT" if session.status == "TIMEOUT_PROCESSING" else "COMPLETING"
+        # 3. 세션 완료 처리
+        if session.status == "TIMEOUT":
+            new_status = "TERMINATED_BY_TIMEOUT"
+        elif session.status == "TIMEOUT_PROCESSING":
+            new_status = "COMPLETING_WITH_TIMEOUT"
+        else:
+            new_status = "COMPLETING"
 
         update_session(
             db,

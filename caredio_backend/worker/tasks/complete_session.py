@@ -24,6 +24,9 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
     """Return the target status and whether it waits for S3 migration."""
+    if session_status == "TERMINATED_BY_TIMEOUT":
+        return "TERMINATED_BY_TIMEOUT", False
+
     if session_status == "COMPLETING":
         return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
 
@@ -48,7 +51,7 @@ def complete_session(self, session_id: int):
     #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    if buf_len > 0 or win_len > 0:
+    if buf_len > 0:
     # if buf_len > 0:
         log.info(
             "complete_session_waiting",
