@@ -33,7 +33,7 @@ def _get_last_seq(db, session_id: int) -> int | None:
 def seed_once(db, session_id: int, count: int) -> int:
     """count개 signal을 buffer에 push. start_seq를 반환."""
     last_seq = _get_last_seq(db, session_id)
-    start_seq = (last_seq + 1) if last_seq is not None else 1
+    start_seq = (last_seq + 1) if last_seq is not None else 0
 
     for seq_no in range(start_seq, start_seq + count):
         batch = Batch(
