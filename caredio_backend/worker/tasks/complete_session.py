@@ -59,15 +59,25 @@ def complete_session(self, session_id: int):
             is not None
         )
 
-        if session_status == "TIMEOUT_PROCESSING":
+        complete_after_s3 = session_status in {"TIMEOUT_PROCESSING", "COMPLETING_WITH_TIMEOUT"}
+
+        if complete_after_s3:
             final_status = "COMPLETED_WITH_TIMEOUT"
         elif has_gap:
             final_status = "COMPLETED_WITH_GAP"
         else:
             final_status = "COMPLETED"
 
-        update_session(db, session_id, status=final_status)
-        log.info("session_completed", session_id=session_id, status=final_status)
+        if complete_after_s3:
+            log.info(
+                "session_completion_waiting_for_s3",
+                session_id=session_id,
+                current_status=session_status,
+                final_status=final_status,
+            )
+        else:
+            update_session(db, session_id, status=final_status)
+            log.info("session_completed", session_id=session_id, status=final_status)
     finally:
         db.close()
 
@@ -146,6 +156,14 @@ def complete_session(self, session_id: int):
                 "s3_migration_partial_failure",
                 session_id=session_id,
                 failed_items=result["failed_items"],
+            )
+        elif complete_after_s3:
+            update_session(db, session_id, status=final_status)
+            log.info(
+                "session_completed",
+                session_id=session_id,
+                status=final_status,
+                completed_after="s3_migration",
             )
     except Exception as ex:
         log.error("s3_migration_failed", session_id=session_id, error=str(ex))
