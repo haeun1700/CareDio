@@ -45,9 +45,24 @@ log = structlog.get_logger("worker.tasks.analyze_segment")
 def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) -> str:
     """cleaned signal 을 NFS(=ECG_PREPROCESS_DIR) 에 .npy 로 저장하고 경로 반환."""
     base = Path(settings.ECG_PREPROCESS_DIR) / str(session_id)
+    log.info(
+        "save_cleaned_to_nfs_start",
+        session_id=session_id,
+        batch_id=batch_id,
+        base_dir=str(base),
+        cleaned_shape=cleaned.shape,
+    )
     base.mkdir(parents=True, exist_ok=True)
     file_path = base / f"{batch_id}.npy"
     np.save(file_path, cleaned)
+    log.info(
+        "save_cleaned_to_nfs_complete",
+        session_id=session_id,
+        batch_id=batch_id,
+        file_path=str(file_path),
+        file_exists=file_path.exists(),
+        size=file_path.stat().st_size if file_path.exists() else None,
+    )
     return str(file_path)
 
 
@@ -58,6 +73,13 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
 def analyze_segment(session_id: str, batch_id: int):
     config = get_config()
     max_count = config.redis_signals_max_count
+    log.info(
+        "analyze_segment_start",
+        session_id=session_id,
+        batch_id=batch_id,
+        window_max=max_count,
+        preprocess_dir=settings.ECG_PREPROCESS_DIR,
+    )
 
     # 1. check_new_signals이 저장한 window 스냅샷 로드 (prefork 환경에서 window가 밀려도 안전)
     snapshot_key = f"{BATCH_WINDOW_KEY_PREFIX}{batch_id}"

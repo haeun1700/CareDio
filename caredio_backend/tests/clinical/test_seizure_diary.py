@@ -150,6 +150,46 @@ def test_create_diary_returns_201_with_full_body():
     assert data["is_warning"] is False
 
 
+def test_create_diary_accepts_korean_text_fields():
+    patient = _make_patient()
+    diary = _make_diary(patient_id=patient.id, is_warning=True)
+    diary.seizure_type = "전신 강직-간대 발작"
+    diary.trigger = "수면 부족"
+    diary.location = "자택"
+    diary.content = "통합조회 테스트 등록"
+    diary.note = "서버 통합조회 반영 확인용"
+    body = {
+        **_VALID_BODY,
+        "seizure_type": diary.seizure_type,
+        "is_warning": True,
+        "trigger": diary.trigger,
+        "location": diary.location,
+        "content": diary.content,
+        "note": diary.note,
+    }
+
+    app.dependency_overrides[require_patient] = _patient_override()
+    app.dependency_overrides[get_db] = _mock_db()
+
+    with (
+        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
+        patch(f"{_CRUD_MODULE}.create_seizure_diary", return_value=diary) as mock_create,
+        TestClient(app) as client,
+    ):
+        response = client.post(_API_PATH, json=body)
+
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert response.json()["data"]["seizure_type"] == "전신 강직-간대 발작"
+    call_kwargs = mock_create.call_args.kwargs
+    assert call_kwargs["seizure_type"] == "전신 강직-간대 발작"
+    assert call_kwargs["trigger"] == "수면 부족"
+    assert call_kwargs["location"] == "자택"
+    assert call_kwargs["content"] == "통합조회 테스트 등록"
+    assert call_kwargs["note"] == "서버 통합조회 반영 확인용"
+
+
 def test_create_diary_is_warning_returns_201():
     patient = _make_patient()
     diary = _make_diary(patient_id=patient.id, is_warning=True)

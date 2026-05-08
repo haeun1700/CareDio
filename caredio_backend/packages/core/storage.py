@@ -76,23 +76,57 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
         업로드된 S3 키
     """
     local = Path(local_path)
+    log.info(
+        "s3_upload_prepare",
+        bucket=settings.S3_BUCKET_NAME,
+        key=s3_key,
+        local_path=local_path,
+        local_exists=local.exists(),
+    )
     if not local.exists():
-        log.error("s3_upload_failed", reason="LOCAL_FILE_NOT_FOUND", local_path=local_path, s3_key=s3_key)
+        log.error(
+            "s3_upload_failed",
+            reason="LOCAL_FILE_NOT_FOUND",
+            bucket=settings.S3_BUCKET_NAME,
+            key=s3_key,
+            local_path=local_path,
+            local_exists=False,
+        )
         raise FileNotFoundIntegrityError(f"Local file not found: {local_path}")
 
     s3 = get_s3_client()
 
     try:
+        log.info(
+            "s3_upload_file_call_start",
+            bucket=settings.S3_BUCKET_NAME,
+            key=s3_key,
+            local_path=str(local),
+            size=local.stat().st_size,
+        )
         s3.upload_file(
             Filename=str(local),
             Bucket=settings.S3_BUCKET_NAME,  # 단일 버킷
             Key=s3_key,
         )
     except Exception as ex:
-        log.exception("s3_upload_failed", reason="S3_UPLOAD_ERROR", local_path=local_path, s3_key=s3_key, error=str(ex))
+        log.exception(
+            "s3_upload_failed",
+            reason="S3_UPLOAD_ERROR",
+            bucket=settings.S3_BUCKET_NAME,
+            key=s3_key,
+            local_path=local_path,
+            error=str(ex),
+        )
         raise
 
-    log.info("s3_upload_success", local_path=local_path, s3_key=s3_key, size=local.stat().st_size)
+    log.info(
+        "s3_upload_success",
+        bucket=settings.S3_BUCKET_NAME,
+        key=s3_key,
+        local_path=local_path,
+        size=local.stat().st_size,
+    )
     return s3_key
 
 

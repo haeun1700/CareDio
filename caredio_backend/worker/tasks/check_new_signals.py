@@ -146,6 +146,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
 
     batch_id = None
     window_snapshot = None
+    window_signal_ids = []
 
     db = SessionLocal()
     try:
@@ -154,6 +155,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
         if current_len == N:
             window_raw = get_window(session_id)
             segments = [pickle.loads(raw) for raw in window_raw]
+            window_signal_ids = [segment["signal_id"] for segment in segments]
             window_snapshot = window_raw
 
             # SP: BatchSignal + Preprocessing 원자적 생성
@@ -193,7 +195,13 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             ex=3600,
         )
         celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id])
-        log.info("analyze_triggered", session_id=session_id, batch_id=batch_id)
+        log.info(
+            "analyze_triggered",
+            session_id=session_id,
+            batch_id=batch_id,
+            window_len=len(window_snapshot) if window_snapshot else None,
+            signal_ids=window_signal_ids,
+        )
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────
