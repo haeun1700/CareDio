@@ -29,6 +29,14 @@ WAIT_FOR_WORKER = 5  # gap timeout(2s) + worker 처리 여유
 
 def _push_signal(db, session_id: int, seq_no: int) -> int:
     import neurokit2 as nk
+    batch = Batch(
+        session_id=session_id,
+        batch_duration=SEGMENT_SECONDS,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(batch)
+    db.flush()
+
     signal = Signal(
         session_id=session_id,
         seq_no=seq_no,
@@ -43,6 +51,7 @@ def _push_signal(db, session_id: int, seq_no: int) -> int:
     data = nk.ecg_simulate(duration=SEGMENT_SECONDS, sampling_rate=settings.TARGET_FS).astype(np.float64).tobytes()
     payload = pickle.dumps({
         "signal_id": signal.id,
+        "batch_id": batch.id,
         "seq_no": seq_no,
         "data": data,
         "start_at": datetime.now(timezone.utc).isoformat(),
