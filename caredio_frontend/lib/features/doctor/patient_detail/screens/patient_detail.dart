@@ -84,9 +84,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   }
 
   void connectWebSocket() async {
-    final sessionId = await fetchLatestSessionId(widget.patientId);
-
-    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/$sessionId';
+    final url =
+        'wss://api.ssafywte.site/api/v1/results/ws/patients/${widget.patientId}';
 
     print('웹소켓 연결 시도');
 
@@ -94,7 +93,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
 
     channel!.stream.listen(
       (message) {
+        print(
+          '==================================================================',
+        );
         print('수신 메시지: $message');
+        print(
+          '=================================================================',
+        );
       },
       onDone: () {
         print('웹소켓 연결 종료');
@@ -105,11 +110,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
     );
 
     print('웹소켓 연결 완료');
-
-    Future.delayed(const Duration(seconds: 1), () {
-      print('테스트 메시지 전송');
-      channel?.sink.add('hello');
-    });
   }
 
   @override
