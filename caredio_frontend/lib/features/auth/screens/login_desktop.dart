@@ -97,20 +97,8 @@ class _LoginDesktopState extends State<LoginDesktop> {
           throw Exception('코드 못 받음');
         }
 
-        // 토큰 교환
-        final tokens = await exchangeToken(code, codeVerifier);
-
-        if (tokens == null) {
-          throw Exception('토큰 발급 실패');
-        }
-
-        final accessToken = tokens['access_token'] as String;
-        final refreshToken = tokens['refresh_token'] as String;
-
-        AuthToken.instance.setTokens(
-          access: accessToken,
-          refresh: refreshToken,
-        );
+        // 토큰 저장
+        await handleAuthorizationCode(code, codeVerifier);
 
         // // API 테스트
         try {

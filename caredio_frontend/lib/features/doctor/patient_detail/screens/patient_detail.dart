@@ -7,6 +7,7 @@ import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 Future<({List<HrvData> data, List<String> headers})>
 pickAndParseHrvCsv() async {
@@ -52,17 +53,54 @@ class PatientDetailScreen extends StatefulWidget {
 }
 
 class _PatientDetailScreenState extends State<PatientDetailScreen> {
+  WebSocketChannel? channel;
+
   @override
   void initState() {
     super.initState();
     // 3. 화면에 진입하자마자 딱 한 번 실행됩니다.
     _loadData();
+
+    connectWebSocket();
   }
 
   void _loadData() async {
     print('데이터 로딩 시작...');
     final result = await fetchPatientResults();
     print('디버그 결과 확인: $result');
+  }
+
+  void connectWebSocket() {
+    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/13';
+
+    print('웹소켓 연결 시도');
+
+    channel = WebSocketChannel.connect(Uri.parse(url));
+
+    channel!.stream.listen(
+      (message) {
+        print('수신 메시지: $message');
+      },
+      onDone: () {
+        print('웹소켓 연결 종료');
+      },
+      onError: (error) {
+        print('웹소켓 에러: $error');
+      },
+    );
+
+    print('웹소켓 연결 완료');
+
+    Future.delayed(const Duration(seconds: 1), () {
+      print('테스트 메시지 전송');
+      channel?.sink.add('hello');
+    });
+  }
+
+  @override
+  void dispose() {
+    channel?.sink.close();
+    super.dispose();
   }
 
   @override
