@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from pydantic import BaseModel, Field
 
 
@@ -11,14 +9,6 @@ class StartRecordResponse(BaseModel):
     session_id: int
     status: str
     message: str
-
-
-class SendRecordRequest(BaseModel):
-    session_id: int = Field(..., gt=0)
-    seq_no: int = Field(..., ge=0, description="Zero-based signal sequence number")
-    start_at: datetime = Field(..., description="Signal start time in UTC")
-    duration: int = Field(..., gt=0, description="Signal duration in seconds")
-    hash: str = Field(..., description="SHA-256 hash")
 
 
 class SendRecordResponse(BaseModel):

@@ -83,11 +83,13 @@ def start_record(
     current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
-    patient = _get_current_patient(db, current_user)
-    structlog.contextvars.bind_contextvars(patient_id=patient.id, keycloak_id=current_user.sub)
+    structlog.contextvars.bind_contextvars(keycloak_id=current_user.sub)
 
     session = None
     try:
+        patient = _get_current_patient(db, current_user)
+        structlog.contextvars.bind_contextvars(patient_id=patient.id)
+
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
         session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")
 
@@ -136,16 +138,17 @@ async def send_record(
     current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
-    patient = _get_current_patient(db, current_user)
     structlog.contextvars.bind_contextvars(
         session_id=session_id,
         seq_no=seq_no,
-        patient_id=patient.id,
         keycloak_id=current_user.sub,
     )
 
     signal_file: Path | None = None
     try:
+        patient = _get_current_patient(db, current_user)
+        structlog.contextvars.bind_contextvars(patient_id=patient.id)
+
         # 1. 세션 유효성 검사
         # RECORDING / TIMEOUT / TIMEOUT_PROCESSING / TERMINATED_BY_TIMEOUT(end_at 미설정)이면 신호 수신 허용
         # → 60초 무수신으로 마킹된 세션도 client가 밀린 신호를 보내올 수 있음
@@ -296,14 +299,15 @@ def finish_record(
     current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
-    patient = _get_current_patient(db, current_user)
     structlog.contextvars.bind_contextvars(
         session_id=body.session_id,
-        patient_id=patient.id,
         keycloak_id=current_user.sub,
     )
 
     try:
+        patient = _get_current_patient(db, current_user)
+        structlog.contextvars.bind_contextvars(patient_id=patient.id)
+
         # 1. 세션 유효성 검사
         session = get_session(db, body.session_id)
         if not session:
