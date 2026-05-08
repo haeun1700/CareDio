@@ -17,7 +17,7 @@ from starlette import status
 
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
-from fast_api.celery_client import complete_session, terminate_session_by_timeout
+from fast_api.celery_client import complete_session, terminate_session_by_timeout, mark_session_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
 from packages.db.crud.caredio import (
@@ -73,6 +73,7 @@ def start_record(body: StartRecordRequest, db: Session = Depends(get_db)):
         batch = create_batch(db, session_id=session.id, batch_duration=300)
         create_preprocessing(db, batch_id=batch.id)
 
+        mark_session_timeout.apply_async(args=[session.id], countdown=60)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
         log.info("session_started", session_id=session.id, patient_id=body.patient_id)

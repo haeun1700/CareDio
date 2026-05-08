@@ -20,5 +20,6 @@ analyze_segment = celery_app.signature("worker.tasks.analyze_segment")
 finalize_analysis = celery_app.signature("worker.tasks.finalize_analysis")
 complete_session = celery_app.signature("worker.tasks.complete_session")
 terminate_session_by_timeout = celery_app.signature("worker.tasks.terminate_session_by_timeout")
+mark_session_timeout = celery_app.signature("worker.tasks.mark_session_timeout")
 
 

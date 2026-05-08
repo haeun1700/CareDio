@@ -32,8 +32,10 @@ LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 �
 LAST_SEQ_PREFIX     = "last_seq:"
 GAP_WAIT_PREFIX     = "gap_wait:"
 GAP_TIMEOUT_SEC     = 2.0   # gap 발생 후 대기 시간(초)
-TIMEOUT_TASK_PREFIX = "timeout_task:"
-SESSION_TIMEOUT_SEC = 3600  # 신호 무수신 시 세션 강제 종료 기준(초)
+TIMEOUT_TASK_PREFIX      = "timeout_task:"
+MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
+SESSION_TIMEOUT_SEC      = 3600  # 신호 무수신 시 세션 강제 종료 기준(초)
+SESSION_MARK_TIMEOUT_SEC = 60    # 신호 무수신 시 TIMEOUT 마킹 기준(초)
 
 
 # ── Redis 헬퍼 ────────────────────────────────────────────────────
