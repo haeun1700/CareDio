@@ -1,17 +1,17 @@
 # worker/tasks/complete_session.py
 
+import pickle
 import structlog
-from sqlalchemy import func
 
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
-from worker.pipeline.signal import window_length, clear_window
+from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import clear_features
 from worker.task_common import redis_buffer
 from packages.core.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, RecordSession
-from packages.db.crud.caredio import update_session
+from packages.db.crud.caredio import update_session, bulk_update_signal_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
 log = structlog.get_logger("worker.tasks.complete_session")
@@ -29,7 +29,6 @@ def complete_session(self, session_id: int):
     #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    # if buf_len > 0 or win_len > 0:
     if buf_len > 0:
         log.info(
             "complete_session_waiting",
@@ -71,7 +70,17 @@ def complete_session(self, session_id: int):
     finally:
         db.close()
 
-    # 3. Redis 정리
+    # 3. window 잔여 신호 DROPPED 처리 후 Redis 정리
+    window_raw = get_window(sid)
+    if window_raw:
+        remaining_ids = [pickle.loads(r)["signal_id"] for r in window_raw]
+        db = SessionLocal()
+        try:
+            bulk_update_signal_status(db, remaining_ids, "DROPPED")
+            log.info("window_signals_dropped", session_id=session_id, count=len(remaining_ids))
+        finally:
+            db.close()
+
     clear_window(sid)
     clear_features(sid)
     redis_buffer.delete(f"last_seq:{sid}")
