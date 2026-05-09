@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from starlette import status
 
-from packages.core.log_helper import access_log
+from packages.core.audit.log_helper import access_log
 from packages.db.session import get_db
 from packages.db.crud.clinical.medication_diary import (
     create_medication_diary,

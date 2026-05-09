@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 
 from packages.core.config import settings
-from packages.core.logging_config import configure_logging
+from packages.core.audit.logging_config import configure_logging
 
 
 # DB 임포트 명시
@@ -56,13 +56,17 @@ app.add_middleware(
 async def access_logger(request: Request, call_next):
     start = time.perf_counter()
     request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    task_id = request.headers.get("X-Task-ID", str(uuid.uuid4()))
 
-    # 공통 컨텍스트 바인딩 (요청-수명)
+    # 공통 컨텍스트 바인딩
     structlog.contextvars.bind_contextvars(
         request_id=request_id,
+        task_id=task_id,
+        method=request.method,
+        path=request.url.path,
         service="fastapi-server",
         env=settings.APP_ENV,
-        version="1.1.0",
+        version=getattr(settings, "PROJECT_VERSION", "1.1.0"),
     )
 
     try:
@@ -71,30 +75,26 @@ async def access_logger(request: Request, call_next):
 
         structlog.get_logger("http").info(
             "http_access",
-            method=request.method,
-            path=request.url.path,
             status=response.status_code,
             client_ip=request.client.host if request.client else None,
             latency_ms=elapsed_ms,
-            # user_agent=request.headers.get("user-agent", "-"),    # 굳이?
         )
         return response
 
     except Exception as ex:
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+
         structlog.get_logger("http").exception(
             "http_access",
-            error=str(ex),
-            path=request.url.path,
-            method=request.method
+            status=500,
+            client_ip=request.client.host if request.client else None,
+            latency_ms=elapsed_ms,
+            error_type=ex.__class__.__name__,
+            error_message=str(ex),
         )
-
-        # 임시로 아래와 같이 일반 print나 기본 logging으로 바꿉니다.
-        # import logging
-        # logging.error(f"REAL ERROR: {ex}", exc_info=True)
-        raise ex
+        raise
 
     finally:
-        # 요청 종료시 컨텍스트 제거
         structlog.contextvars.clear_contextvars()
 
 
