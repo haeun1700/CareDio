@@ -5,14 +5,15 @@ import logging
 import structlog
 from logging.handlers import TimedRotatingFileHandler
 
+
 class DailyFileHandler(TimedRotatingFileHandler):
     def __init__(self, log_dir: str, **kwargs):
         self.log_dir = log_dir
         filename = self._dated_filename()
         super().__init__(filename=filename, **kwargs)
-    
+
     def _dated_filename(self) -> str:
-        from packages.core.log_helper import get_today_log_filename
+        from packages.core.audit.log_helper import get_today_log_filename
         return os.path.join(self.log_dir, get_today_log_filename())
 
     def doRollover(self):
@@ -24,6 +25,7 @@ class DailyFileHandler(TimedRotatingFileHandler):
         self.stream = self._open()
 
         self.rolloverAt = self.computeRollover(int(time.time()))
+
 
 def configure_logging() -> None:
     # ── 환경변수 읽기 ──────────────────────────────────────────────────────────
@@ -58,9 +60,9 @@ def configure_logging() -> None:
 
     file_handler = DailyFileHandler(
         log_dir=log_dir,
-        when="midnight",    # 자정(UTC)마다 새 파일로 전환
+        when="midnight",
         interval=1,
-        backupCount=0,      # 0 = 삭제 안 함 (전체 보관)
+        backupCount=0,
         encoding="utf-8",
         utc=True,
     )
@@ -83,19 +85,14 @@ def configure_logging() -> None:
     # ── structlog 구성 ────────────────────────────────────────────────────────
     structlog.configure(
         processors=[
-            # request_id, service_name 등을 모든 로그에 자동으로 붙여줌
             structlog.contextvars.merge_contextvars,
             structlog.stdlib.add_log_level,
             structlog.processors.TimeStamper(fmt="%Y-%m-%dT%H:%M:%S.%fZ", utc=True),
             structlog.processors.EventRenamer("message"),
-            # 항상 마지막: stdlib 핸들러(콘솔/파일)로 전달
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=True,
     )
-
-
-
-
+    

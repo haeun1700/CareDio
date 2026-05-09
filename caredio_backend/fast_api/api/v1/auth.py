@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 
 from fast_api.api.dependencies import get_current_user, require_role
 from packages.core.auth_user import AuthUser
-from packages.core.log_helper import access_log
+from packages.core.audit.log_helper import access_log
 from packages.schemas.auth_resource import AuthUserResponse, RoleGuardResponse
 
 

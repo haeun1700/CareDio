@@ -7,7 +7,8 @@ import structlog
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from packages.core.log_helper import access_log
+from packages.core.audit.log_helper import access_log, access_step
+from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
@@ -60,24 +61,19 @@ def _get_signal_window_count(db: Session) -> int:
 def _get_current_patient(db: Session, current_user: AuthUser):
     patient = get_patient_by_keycloak_id(db, current_user.sub)
     if not patient:
-        log.warning("validation_failed", reason="PATIENT_NOT_FOUND", keycloak_id=current_user.sub)
+        access_step("api_patient_auth", step="validation_failed", action="patient_lookup", task_name="patient.lookup", level="warning", reason="patient_not_found", keycloak_id=current_user.sub)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
     return patient
 
 
 def _assert_patient_owns_session(session, patient_id: int) -> None:
     if session.patient_id != patient_id:
-        log.warning(
-            "validation_failed",
-            reason="SESSION_ACCESS_DENIED",
-            session_id=session.id,
-            patient_id=patient_id,
-        )
+        access_step("api_session_auth", step="validation_failed", action="session_access_check", task_name="session.access_check", level="warning", reason="session_access_denied", session_id=session.id, patient_id=patient_id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Session access denied.")
 
 
 @router.get("/active")
-@access_log(task_name="session.active")
+@access_log(task_name="session.active", action=AuditAction.SESSION_ACTIVE_GET)
 def get_active_session(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -85,7 +81,7 @@ def get_active_session(
 ):
     doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
     if not doctor:
-        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub)
+        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found")
 
     patient = db.query(Patient).filter(
@@ -93,13 +89,15 @@ def get_active_session(
         Patient.doctor_id == doctor.id,
     ).first()
     if not patient:
-        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
+        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="patient_access_denied", patient_id=patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
 
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
+        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
 
+    access_step("api_session_active", step="active_session_found", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", patient_id=patient_id, session_id=active_session.id, session_status=active_session.status)
     return {
         "status": "success",
         "data": {
@@ -110,12 +108,13 @@ def get_active_session(
     }
 
 
+
 # ──────────────────────────────────────────────────────────────
 # POST /api/v1/session/start
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/start", response_model=StartRecordResponse)
-@access_log(task_name="session.start")
+@access_log(task_name="session.start", action=AuditAction.SESSION_START)
 def start_record(
     body: StartRecordRequest,
     current_user: AuthUser = Depends(require_patient),
@@ -142,7 +141,7 @@ def start_record(
         mark_session_timeout.apply_async(args=[session.id], countdown=60)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
-        log.info("session_started", session_id=session.id, patient_id=patient.id)
+        access_step(AuditMessage.API_SESSION_START, step="session_start_success", action=AuditAction.SESSION_START, task_name="session.start", patient_id=patient.id, session_id=session.id, session_status="RECORDING", fs=body.fs, upload_type="STREAM")
 
         publish_patient_event(
             patient_id=patient.id,
@@ -166,7 +165,7 @@ def start_record(
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
             update_session(db, session.id, status="FAILED")
-        log.exception("system_error", task="SESSION_START", error=str(ex))
+        log.exception(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -177,6 +176,7 @@ def start_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
+@access_log(task_name="session.send", action=AuditAction.SIGNAL_SEND)
 async def send_record(
     session_id: int = Form(...),
     seq_no: int = Form(...),
@@ -208,7 +208,7 @@ async def send_record(
         # TIMEOUT 으로 마킹된 세션도 client 가 밀린 신호를 보내올 수 있으므로 수신을 계속 허용한다.
         session = get_session(db, session_id)
         if not session:
-            log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
+            access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="active_session_not_found")
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
         if session.end_at is not None:
@@ -444,7 +444,7 @@ def finish_record(
 
         complete_session.delay(body.session_id)
 
-        log.info("session_finishing", session_id=body.session_id, final_seq_no=body.final_seq_no, status=new_status)
+        access_step(AuditMessage.API_SESSION_FINISH, step="session_finishing", action=AuditAction.SESSION_FINISH, task_name="session.finish", session_id=body.session_id, patient_id=patient.id, final_seq_no=body.final_seq_no, session_status=new_status)
 
         publish_patient_event(
             patient_id=patient.id,
@@ -457,6 +457,7 @@ def finish_record(
         )
         publish_active_session_changed(db, patient.id, reason="SESSION_FINISHING")
 
+
         return FinishRecordResponse(
             session_id=body.session_id,
             final_seq_no=body.final_seq_no,
@@ -467,7 +468,7 @@ def finish_record(
     except HTTPException:
         raise
     except Exception as ex:
-        log.exception("system_error", task="SESSION_FINISH", error=str(ex))
+        log.exception(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
     finally:
         structlog.contextvars.clear_contextvars()

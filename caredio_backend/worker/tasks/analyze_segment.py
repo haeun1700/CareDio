@@ -32,7 +32,7 @@ from packages.db.crud.caredio import (
 
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX
-from packages.core.log_helper import task_audit_log
+from packages.core.audit.log_helper import task_audit_log
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
