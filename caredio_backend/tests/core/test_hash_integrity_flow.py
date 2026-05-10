@@ -19,7 +19,7 @@ def _workspace_temp_file(filename: str) -> Path:
     base_dir.mkdir(parents=True, exist_ok=True)
     return base_dir / f"{uuid.uuid4().hex}_{filename}"
 
-# 클라이언트 hash 검증 테스트
+
 def test_client_upload_hash_uses_server_computed_raw_bytes_hash():
     raw_bytes = b"0.12,0.34\n0.56,0.78\n"
     expected_hash = hashlib.sha256(raw_bytes).hexdigest()
@@ -32,7 +32,20 @@ def test_client_upload_hash_uses_server_computed_raw_bytes_hash():
 
     assert computed_hash == expected_hash
 
-# 클라이언트 hash 불일치 테스트
+
+def test_client_upload_hash_accepts_uppercase_and_surrounding_whitespace():
+    raw_bytes = b"0.12,0.34\n0.56,0.78\n"
+    expected_hash = hashlib.sha256(raw_bytes).hexdigest()
+
+    computed_hash = compute_and_verify_on_upload(
+        raw_data=raw_bytes,
+        expected_hash=f"  {expected_hash.upper()}\n",
+        target_id="session_id=1, seq_no=1",
+    )
+
+    assert computed_hash == expected_hash
+
+
 def test_client_upload_hash_rejects_mismatched_hash():
     raw_bytes = b"0.12,0.34\n0.56,0.78\n"
 
@@ -43,8 +56,29 @@ def test_client_upload_hash_rejects_mismatched_hash():
             target_id="session_id=1, seq_no=1",
         )
 
-# raw 업로드 hash mismatch가 발생했을 때 access_step()으로 HASH_VERIFY 실패 로그가 남는지 확인
-def test_client_upload_hash_mismatch_logs_access_step():
+
+def test_client_upload_hash_rejects_invalid_hash_format_and_logs_access_step():
+    raw_bytes = b"0.12,0.34\n0.56,0.78\n"
+
+    with patch("packages.core.integrity.access_step") as access_step_mock:
+        with pytest.raises(ValueError):
+            compute_and_verify_on_upload(
+                raw_data=raw_bytes,
+                expected_hash="not-a-sha256",
+                target_id="session_id=1, seq_no=1",
+            )
+
+    access_step_mock.assert_called_once()
+    _, kwargs = access_step_mock.call_args
+    assert kwargs["step"] == "hash_verify"
+    assert kwargs["action"] == "hash.upload_verify"
+    assert kwargs["level"] == "error"
+    assert kwargs["reason"] == "invalid_hash_format"
+    assert kwargs["expected_len"] == len("not-a-sha256")
+    assert kwargs["actual_len"] == 64
+
+
+def test_client_upload_hash_mismatch_logs_access_step_with_unambiguous_fields():
     raw_bytes = b"0.12,0.34\n0.56,0.78\n"
 
     with patch("packages.core.integrity.access_step") as access_step_mock:
@@ -57,15 +91,19 @@ def test_client_upload_hash_mismatch_logs_access_step():
 
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
-    assert kwargs["step"] == "HASH_VERIFY"
+    assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "hash.upload_verify"
     assert kwargs["level"] == "error"
     assert kwargs["reason"] == "hash_mismatch"
     assert kwargs["target"] == "session_id=1, seq_no=1"
-    assert "expected" in kwargs
-    assert "actual" in kwargs
+    assert kwargs["expected_prefix"] == "0" * 16
+    assert kwargs["expected_suffix"] == "0" * 8
+    assert kwargs["expected_len"] == 64
+    assert "actual_prefix" in kwargs
+    assert "actual_suffix" in kwargs
+    assert kwargs["actual_len"] == 64
 
-# s3 이관 시 전처리 hash가 실제 저장된 .npy 파일 hash 기준인지 확인
+
 def test_preprocessed_hash_should_match_saved_npy_file_hash():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
@@ -79,7 +117,7 @@ def test_preprocessed_hash_should_match_saved_npy_file_hash():
 
     assert current_analyze_segment_hash == saved_file_hash
 
-# 로그 기록 
+
 def test_verify_file_hash_or_raise_logs_success_access_step():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
@@ -101,13 +139,13 @@ def test_verify_file_hash_or_raise_logs_success_access_step():
     assert actual_hash == expected_hash
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
-    assert kwargs["step"] == "HASH_VERIFY"
+    assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "s3.hash_verify"
     assert kwargs["task_name"] == "s3.migration"
     assert kwargs["target"] == "preprocessing_id=1"
     assert kwargs["sha256"] == expected_hash[:12]
 
-# 로그 실패 기록
+
 def test_verify_file_hash_or_raise_logs_failure_access_step():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
@@ -128,12 +166,14 @@ def test_verify_file_hash_or_raise_logs_failure_access_step():
 
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
-    assert kwargs["step"] == "HASH_VERIFY"
+    assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "s3.hash_verify"
     assert kwargs["task_name"] == "s3.migration"
     assert kwargs["level"] == "error"
     assert kwargs["reason"] == "hash_mismatch"
     assert kwargs["target"] == "preprocessing_id=1"
+    assert kwargs["expected_len"] == 64
+    assert kwargs["actual_len"] == 64
 
 
 def test_s3_migration_should_accept_current_preprocessed_hash_for_saved_npy_file():
@@ -155,7 +195,7 @@ def test_s3_migration_should_accept_current_preprocessed_hash_for_saved_npy_file
     finally:
         file_path.unlink(missing_ok=True)
 
-# 이관 시 전처리 hash 검증
+
 def test_s3_migration_rejects_mismatched_file_hash_without_uploading():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
