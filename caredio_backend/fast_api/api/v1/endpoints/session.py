@@ -295,7 +295,6 @@ async def send_record(
             )
         except ValueError:
             signal_file.unlink(missing_ok=True)
-            log.warning("validation_failed", reason="HASH_MISMATCH", session_id=session_id, seq_no=seq_no)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Hash mismatch."
