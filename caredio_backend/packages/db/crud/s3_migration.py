@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from packages.core.config import settings
 from packages.core.hash_util import compute_sha256_from_file
+from packages.core.integrity import verify_file_hash_or_raise
 from packages.core.storage import upload_to_s3, delete_local_file
-from packages.core.exceptions import HashMismatchError
 from packages.db.models.recording import Signal, Preprocessing, Batch, RecordSession
 
 log = structlog.get_logger("s3_migration")
@@ -36,10 +36,6 @@ def _build_s3_key(category: str, session_id: int, filename: str) -> str:
 
 def _is_s3_path(file_path: str | None, prefix: str) -> bool:
     return bool(file_path) and file_path.startswith(prefix)
-
-
-def _is_s3_raw_path(file_path: str | None) -> bool:
-    return _is_s3_path(file_path, settings.S3_PREFIX_RAW)
 
 
 def _is_s3_preprocessed_path(file_path: str | None) -> bool:
@@ -163,15 +159,13 @@ def migrate_file_to_s3(
     if not expected_hash:
         raise ValueError(f"expected_hash is empty for {target_id}")
 
-    actual_hash = compute_sha256_from_file(local_path)
-    if actual_hash.lower() != expected_hash.lower():
-        log.error(
-            "migration_hash_mismatch_before_upload",
-            target=target_id,
-            expected=expected_hash[:12],
-            actual=actual_hash[:12],
-        )
-        raise HashMismatchError(expected_hash, actual_hash, target_id)
+    verify_file_hash_or_raise(
+        file_path=local_path,
+        expected_hash=expected_hash,
+        target_id=target_id,
+        task_name="s3.migration",
+        action="s3.hash_verify",
+    )
 
     log.info(
         "s3_upload_call_start",
