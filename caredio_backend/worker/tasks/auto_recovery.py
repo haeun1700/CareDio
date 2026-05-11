@@ -52,12 +52,10 @@ def _recover_session(db, session) -> None:
         .all()
     )
 
-    # /start 에서 미리 생성한 첫 번째 batch를 제외한 signal 전용 batch 목록
     signal_batches = (
         db.query(Batch)
         .filter(Batch.session_id == session.id)
         .order_by(Batch.id)
-        .offset(1)
         .all()
     )
 
