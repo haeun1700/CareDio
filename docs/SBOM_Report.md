@@ -70,15 +70,20 @@ Docker 이미지 및 주요 오픈소스 의존성의 추적성을 확보하기 
 
 ## 5. Backend 상세 SBOM 및 보안 점검
 
-Backend API Server와 Celery Worker는 별도 상세 문서에서 관리한다.
+Backend API Server와 Celery Worker의 상세 SBOM, Python dependency 취약점 스캔,
+라이선스 검토 결과는 Backend 문서에서 별도 관리한다.
 
-- API Server SBOM: `sbom-fastapi-api.cdx.json`
-- Worker SBOM: `sbom-fastapi-worker.cdx.json`
-- Python dependency 취약점 스캔: `pip-audit`
-- Container image 취약점 스캔: `grype`
-- License 검토: `pip-licenses`
+| 산출물 | 위치 | 설명 |
+|---|---|---|
+| Backend SBOM Report | `caredio_backend/docs/sbom-fastapi.md` | API / Worker 의존성, 취약점, 라이선스 상세 요약 |
+| API Server SBOM | `caredio_backend/docs/sbom-fastapi-api.cdx.json` | FastAPI API 서버 CycloneDX SBOM |
+| Worker SBOM | `caredio_backend/docs/sbom-fastapi-worker.cdx.json` | Celery Worker CycloneDX SBOM |
+| Python 취약점 스캔 | `caredio_backend/docs/pip-audit-api.json`, `caredio_backend/docs/pip-audit-worker.json` | pip-audit 결과 |
+| 라이선스 검토 | `caredio_backend/docs/licenses-api.json`, `caredio_backend/docs/licenses-worker.json` | pip-licenses 결과 |
+| 컨테이너 취약점 스캔 | `caredio_backend/docs/grype-*.json` | grype 기반 일부 이미지 취약점 스캔 결과 |
 
-해당 상세 문서는 SBOM 원본뿐 아니라 취약점 및 라이선스 검토 결과를 포함한다.
+단, Backend 문서의 grype 결과는 Backend 작업 당시의 기준 이미지에 대한 취약점 스캔 결과이며,
+현재 Infra SBOM의 전체 Docker 이미지 목록과는 범위가 다를 수 있다.
 
 ## 6. SBOM과 취약점 스캔의 구분
 
