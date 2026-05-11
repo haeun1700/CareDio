@@ -23,7 +23,6 @@ def get_audit_logs(
     keycloak_id: str | None = Query(None),
     session_id: int | None = Query(None),
     task_name: str | None = Query(None),
-    action: str | None = Query(None),
     service_name: str | None = Query(None),
     from_dt: datetime | None = Query(None, description="created_at 시작 (ISO 8601)"),
     to_dt: datetime | None = Query(None, description="created_at 종료 (ISO 8601)"),
@@ -54,8 +53,6 @@ def get_audit_logs(
         query = query.filter(Audit.session_id == session_id)
     if task_name:
         query = query.filter(Audit.task_name == task_name)
-    if action:
-        query = query.filter(Audit.action == action)
     if service_name:
         query = query.filter(Audit.service_name == service_name)
     if from_dt:
@@ -85,10 +82,11 @@ def get_audit_logs(
                 "id": r.id,
                 "keycloak_id": r.keycloak_id,
                 "task_id": r.task_id,
+                "request_id": r.request_id,
                 "session_id": r.session_id,
                 "task_name": r.task_name,
-                "action": r.action,
                 "service_name": r.service_name,
+                "result": r.result,
                 "content": r.content,
                 "access_log_path": r.access_log_path,
                 "created_at": utc_isoformat(r.created_at),

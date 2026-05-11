@@ -1,7 +1,32 @@
 # worker/celery_app.py
 
 from celery import Celery
+from celery.signals import after_setup_logger, after_setup_task_logger, setup_logging, worker_process_init
 from packages.core.config import settings
+from packages.core.audit.logging_config import configure_celery_logging, quiet_celery_lifecycle_loggers
+
+configure_celery_logging()
+
+
+@setup_logging.connect
+def _configure_worker_logging(*args, **kwargs):
+    configure_celery_logging()
+
+
+@worker_process_init.connect
+def _configure_worker_process_logging(*args, **kwargs):
+    configure_celery_logging()
+
+
+@after_setup_logger.connect
+def _quiet_worker_lifecycle_logging(*args, **kwargs):
+    quiet_celery_lifecycle_loggers()
+
+
+@after_setup_task_logger.connect
+def _quiet_task_lifecycle_logging(*args, **kwargs):
+    quiet_celery_lifecycle_loggers()
+
 
 celery_app = Celery(
     "worker",
@@ -18,6 +43,8 @@ celery_app = Celery(
     ],
 )
 
+celery_app.conf.worker_hijack_root_logger = False
+celery_app.conf.worker_redirect_stdouts_level = "WARNING"
 celery_app.conf.beat_schedule = {
     "check-new-signals": {
         "task": "worker.tasks.check_new_signals",

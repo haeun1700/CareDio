@@ -170,6 +170,7 @@ def verify_file_hash_or_raise(
         step="hash_verify",
         action=action,
         task_name=task_name,
+        level="debug",
         target=target_id,
         file_path=file_path,
         sha256=actual_hash[:12],
