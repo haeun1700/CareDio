@@ -1,6 +1,5 @@
-import 'package:caredio_frontend/features/auth/auth_service.dart';
-import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
-import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
+import 'package:caredio_frontend/features/patient/csv_upload/widgets/graph.dart';
+import 'package:caredio_frontend/features/patient/model/csv_upload_model.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
@@ -26,15 +25,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   String remainingTimeText = "계산 중..."; // 남은 시간 텍스트
   DateTime? startTime; // 시작 시간 기록용
 
-  List<HrvData> myChartData = [
-    HrvData(interval: "0~5", values: [50.0]),
-    HrvData(interval: "5~10", values: [55.0]),
-    HrvData(interval: "10~15", values: [48.0]),
-    HrvData(interval: "15~20", values: [60.0]),
-    HrvData(interval: "20~25", values: [52.0]),
-    HrvData(interval: "25~30", values: [58.0]),
-  ];
-
+  List<EcgData> myChartData = [];
   // 1. 파일 선택 로직 (업로드 하지 않음)
   Future<void> _pickFile() async {
     if (_isPickingFile) return;
@@ -72,7 +63,8 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     });
 
     int? sessionId;
-    int lastSentSeq = -1; // ✅ 마지막으로 전송된 seq 추적
+    int lastSentSeq = -1;
+    const chunkSize = 2500; // ✅ 맨 위로
 
     try {
       final sessionRes = await dio.post(
@@ -84,28 +76,31 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
-      const chunkSize = 250;
+      // ✅ 파싱을 for 루프 전에 한 번만
+      final parsed = lines
+          .asMap()
+          .entries
+          .where((e) => double.tryParse(e.value.trim()) != null)
+          .map(
+            (e) => EcgData(index: e.key, value: double.parse(e.value.trim())),
+          )
+          .toList();
+
       final totalChunks = (lines.length / chunkSize).ceil();
 
       for (int seq = 0; seq < totalChunks; seq++) {
-        if (!isStarted) break; // STOP 버튼 누르면 중단
+        if (!isStarted) break;
 
         if (seq > 0) {
-          final elapsed = DateTime.now().difference(startTime!); // 경과 시간
-          final timePerChunk =
-              elapsed.inMilliseconds / seq; // 청크 하나당 걸리는 시간(ms)
-          final remainingChunks = totalChunks - seq; // 남은 청크 수
-          final remainingMs = (timePerChunk * remainingChunks)
-              .toInt(); // 남은 밀리초
-
+          final elapsed = DateTime.now().difference(startTime!);
+          final timePerChunk = elapsed.inMilliseconds / seq;
+          final remainingChunks = totalChunks - seq;
+          final remainingMs = (timePerChunk * remainingChunks).toInt();
           final duration = Duration(milliseconds: remainingMs);
           setState(() {
-            if (duration.inMinutes > 0) {
-              remainingTimeText =
-                  "약 ${duration.inMinutes}분 ${duration.inSeconds % 60}초 남음";
-            } else {
-              remainingTimeText = "약 ${duration.inSeconds}초 남음";
-            }
+            remainingTimeText = duration.inMinutes > 0
+                ? "약 ${duration.inMinutes}분 ${duration.inSeconds % 60}초 남음"
+                : "약 ${duration.inSeconds}초 남음";
           });
         }
 
@@ -114,38 +109,15 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         });
 
         final startIdx = seq * chunkSize;
-        final endIdx = (startIdx + chunkSize).clamp(0, lines.length);
+        final endIdx = (startIdx + chunkSize).clamp(0, lines.length) as int;
         if (startIdx >= lines.length) break;
 
-        final currentChunk = lines.sublist(startIdx, endIdx);
-
-        // (3) 그래프 실시간 업데이트 (데이터 시뮬레이션)
-        // 250개 데이터를 모두 그리면 너무 촘촘하므로,
-        // 여기서는 해당 청크의 평균값이나 대표값 몇 개를 추출하여 그래프에 넣습니다.
-        double sum = 0;
-        int count = 0;
-        for (var line in currentChunk) {
-          double? val = double.tryParse(line.trim());
-          if (val != null) {
-            sum += val;
-            count++;
-          }
-        }
-        double avgValue = count > 0 ? sum / count : 0.0;
-
+        // ✅ 그래프 업데이트 - 최근 500개
         setState(() {
-          // 그래프에 새로운 데이터 포인트 추가
-          myChartData.add(
-            HrvData(
-              interval: "${seq * 1}", // x축 라벨 (초 단위 등으로 활용)
-              values: [avgValue],
-            ),
-          );
-
-          // 그래프가 너무 길어지지 않게 최근 20개 정도만 유지 (슬라이딩 윈도우)
-          if (myChartData.length > 20) {
-            myChartData.removeAt(0);
-          }
+          final graphEnd =
+              (startIdx + chunkSize).clamp(0, parsed.length) as int;
+          final graphStart = (graphEnd - 500).clamp(0, graphEnd) as int;
+          myChartData = parsed.sublist(graphStart, graphEnd);
         });
 
         final chunkCsv = lines.sublist(startIdx, endIdx).join('\n');
@@ -156,22 +128,20 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
           'session_id': sessionId,
           'seq_no': seq,
           'start_at': DateTime.now().toUtc().toIso8601String(),
-          'duration': 1,
+          'duration': 10,
           'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
           'hash': hash,
         });
 
         await dio.post('/api/v1/session/send', data: formData);
-        lastSentSeq = seq; // ✅ 전송 성공 시마다 업데이트
+        lastSentSeq = seq;
 
-        await Future.delayed(const Duration(seconds: 1));
-        await Future.delayed(const Duration(milliseconds: 500));
+        await Future.delayed(const Duration(milliseconds: 1500));
       }
     } catch (e) {
       print('업로드 중 에러 발생: $e');
       setState(() => isStarted = false);
     } finally {
-      // ✅ 정상 완료 또는 STOP 어느 경우든 finish 호출
       if (sessionId != null && lastSentSeq >= 0) {
         try {
           await dio.post(
@@ -185,7 +155,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       }
 
       setState(() {
-        uploadProgress = isStarted ? 1.0 : uploadProgress; // 완료 시만 100%
+        uploadProgress = isStarted ? 1.0 : uploadProgress;
         remainingTimeText = isStarted ? "완료" : "중단됨";
         isStarted = false;
       });
@@ -307,11 +277,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Graph(
-                      data: myChartData,
-                      label: '', // 내부 라벨도 통일감 있게 수정 가능
-                      valueSelector: (HrvData d) => d.values,
-                    ),
+                    EcgGraph(data: myChartData),
                   ],
                 ),
               ),
