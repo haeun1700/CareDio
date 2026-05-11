@@ -22,6 +22,7 @@ from packages.db.models.recording import Batch, BatchSignal, Signal
 from sqlalchemy import text
 from packages.db.crud.caredio import (
     create_lost_signal,
+    bulk_create_lost_signals,
     update_signal_status, bulk_update_signal_status,
 )
 
@@ -86,8 +87,7 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
             .first()
         )
         if batch:
-            for seq in range(missing_seq_no, lost_end):
-                create_lost_signal(db, batch.id, seq, session_id=int(session_id))
+            bulk_create_lost_signals(db, batch.id, list(range(missing_seq_no, lost_end)), session_id=int(session_id))
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
@@ -174,17 +174,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     finally:
         db.close()
 
-    # 신호 수신마다 timeout task 리셋 (기존 취소 → 새로 예약)
-    old_task_id = redis_buffer.get(f"{TIMEOUT_TASK_PREFIX}{session_id}")
-    if old_task_id:
-        celery_app.control.revoke(old_task_id.decode())
-    result = celery_app.send_task(
-        "worker.tasks.terminate_session_by_timeout",
-        args=[int(session_id)],
-        countdown=SESSION_TIMEOUT_SEC,
-    )
-    redis_buffer.set(f"{TIMEOUT_TASK_PREFIX}{session_id}", result.id, ex=SESSION_TIMEOUT_SEC + 60)
-
     if batch_id is not None:
         # analyze_segment가 async 실행될 때 window가 이미 밀려있을 수 있으므로 스냅샷 보관
         redis_signal.set(
@@ -192,7 +181,10 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             pickle.dumps(window_snapshot),
             ex=3600,
         )
-        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id])
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id],
+                             soft_time_limit=config.soft_time_limit_sec)
+        celery_step("analyze_triggered", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id,
+                    window_len=len(window_snapshot) if window_snapshot else None, signal_ids=window_signal_ids)
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────

@@ -127,7 +127,27 @@ def _recover_session(db, session) -> None:
     if session.status in COMPLETING_STATUSES:
         celery_app.send_task("worker.tasks.complete_session", args=[session.id])
 
-    celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_count=len(queued), buffered_count=len(buffered))
+    # 신호 0개 RECORDING 세션: mark_session_timeout 재스케줄
+    if session.status == "RECORDING" and not non_lost_signals:
+        celery_app.send_task("worker.tasks.mark_session_timeout", args=[session.id], countdown=60)
+
+    # 활성 세션: terminate_session_by_timeout 재스케줄 (task 소멸 대비 안전망)
+    if session.status in ACTIVE_STATUSES:
+        last_active = max(
+            (s.send_at for s in non_lost_signals if s.send_at is not None),
+            default=session.start_at,
+        )
+        if last_active:
+            from datetime import datetime, timezone
+            elapsed = (datetime.now(timezone.utc) - last_active).total_seconds()
+            remaining = max(int(3600 - elapsed), 60)
+            celery_app.send_task(
+                "worker.tasks.terminate_session_by_timeout",
+                args=[session.id],
+                countdown=remaining,
+            )
+
+    celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_count=len(queued), buffered_count=len(buffered), feature_count=len(queued_features))
 
 
 def _read_ecg(file_path: str | None) -> bytes | None:

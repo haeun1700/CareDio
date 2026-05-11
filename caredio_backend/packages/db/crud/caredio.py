@@ -203,6 +203,27 @@ def get_patient_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Patien
     )
 
 
+def create_system_alert(
+    db: Session,
+    doctor_id: int,
+    patient_id: int,
+    title: str,
+    message: str,
+    level: str = "WARNING",
+) -> Alert:
+    obj = Alert(
+        doctor_id=doctor_id,
+        patient_id=patient_id,
+        alert_type="SYSTEM",
+        alert_level=level,
+        title=title,
+        message=message,
+        triggered_at=datetime.now(timezone.utc),
+        status="CREATED",
+    )
+    return _commit(db, obj)
+
+
 def create_alert(
     db: Session,
     doctor_id: int,
@@ -238,6 +259,26 @@ def create_lost_signal(db: Session, batch_id: int, seq_no: int, session_id: int,
     db.commit()
     db.refresh(obj)
     return obj
+
+
+def bulk_create_lost_signals(
+    db: Session, batch_id: int, seq_nos: list[int], session_id: int, segment_seconds: int = 10
+) -> None:
+    """누락 구간 전체를 단일 트랜잭션으로 LOST placeholder 일괄 생성."""
+    if not seq_nos:
+        return
+    now = datetime.now(timezone.utc)
+    signals = [
+        Signal(session_id=session_id, seq_no=seq, duration=segment_seconds, status="LOST")
+        for seq in seq_nos
+    ]
+    db.add_all(signals)
+    db.flush()  # signal id 일괄 확보
+    db.add_all([
+        BatchSignal(signal_id=s.id, batch_id=batch_id, seq_no=s.seq_no, created_at=now)
+        for s in signals
+    ])
+    db.commit()
 
 
 

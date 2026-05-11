@@ -4,8 +4,13 @@ import json
 import pickle
 from datetime import datetime, timezone
 
+from celery.exceptions import SoftTimeLimitExceeded
+
 from worker.celery_app import celery_app
-from worker.task_common import get_config
+from worker.task_common import (
+    get_config,
+    increment_soft_limit_fail, reset_soft_limit_fail, SOFT_LIMIT_MAX_CONSECUTIVE,
+)
 from worker.pipeline.feature import get_features, pop_feature
 from packages.db.session import SessionLocal
 from packages.db.crud.caredio import (
@@ -14,6 +19,7 @@ from packages.db.crud.caredio import (
     update_feature_status,
     get_patient_by_session,
     create_alert,
+    create_system_alert,
 )
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.core.redis_client import get_redis
@@ -21,9 +27,36 @@ from packages.core.redis_client import get_redis
 ALERT_THRESHOLD = 0.5
 
 
+def _handle_soft_limit(session_id: str) -> None:
+    count = increment_soft_limit_fail(session_id)
+    log.error("soft_time_limit_exceeded", session_id=session_id, task="finalize_analysis", consecutive=count)
+    if count >= SOFT_LIMIT_MAX_CONSECUTIVE:
+        reset_soft_limit_fail(session_id)
+        db = SessionLocal()
+        try:
+            patient = get_patient_by_session(db, int(session_id))
+            if patient and patient.doctor_id:
+                create_system_alert(
+                    db, patient.doctor_id, patient.id,
+                    title="예측 타임아웃",
+                    message=f"finalize_analysis SoftTimeLimitExceeded {SOFT_LIMIT_MAX_CONSECUTIVE}회 연속 발생",
+                    level="CRITICAL",
+                )
+        finally:
+            db.close()
+
+
 @celery_app.task(name="worker.tasks.finalize_analysis")
 @task_audit_log(task_name="celery.finalize_analysis")
 def finalize_analysis(session_id: str):
+    try:
+        _finalize_analysis_inner(session_id)
+    except SoftTimeLimitExceeded:
+        _handle_soft_limit(session_id)
+        raise
+
+
+def _finalize_analysis_inner(session_id: str):
     task_name = "celery.finalize_analysis"
     config = get_config()
     celery_step("finalize_analysis_start", task_name=task_name, session_id=session_id)
@@ -97,6 +130,8 @@ def finalize_analysis(session_id: str):
         finally:
             db.close()
 
+
+    reset_soft_limit_fail(session_id)
 
     # 8. score >= 임계값이면 alert 발송
     if score >= ALERT_THRESHOLD:

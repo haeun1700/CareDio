@@ -34,6 +34,19 @@ BATCH_WINDOW_KEY_PREFIX = "batch_window:"
 # ECG 수신 주기 고정값
 SEGMENT_SECONDS = 10
 
+# SoftTimeLimitExceeded 연속 실패 카운터
+SOFT_LIMIT_FAIL_PREFIX  = "soft_limit_fail:"
+SOFT_LIMIT_MAX_CONSECUTIVE = 3
+
+def increment_soft_limit_fail(session_id: str) -> int:
+    key = f"{SOFT_LIMIT_FAIL_PREFIX}{session_id}"
+    count = redis_buffer.incr(key)
+    redis_buffer.expire(key, 3600)
+    return int(count)
+
+def reset_soft_limit_fail(session_id: str) -> None:
+    redis_buffer.delete(f"{SOFT_LIMIT_FAIL_PREFIX}{session_id}")
+
 # ── DB Config 로딩 (worker 시작 시 1회 캐싱) ────────────────────
 
 _config_cache: Config | None = None
