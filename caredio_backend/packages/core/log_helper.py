@@ -9,6 +9,8 @@ import structlog
 from datetime import datetime, timezone
 from typing import Callable, Any
 
+from packages.core.audit.constants import AuditResult
+
 log = structlog.get_logger()
 
 
@@ -28,7 +30,7 @@ def access_log(task_name: str, action_success: str | None = None, action_failure
         if asyncio.iscoroutinefunction(func):
             @functools.wraps(func)
             async def async_wrapper(*args, **kwargs) -> Any:
-                from packages.core.audit_log import insert_audit_log
+                from packages.core.audit.audit_log import insert_audit_log
 
                 input_data = _extract_input(kwargs)
                 keycloak_id = _extract_keycloak_id(kwargs)
@@ -59,7 +61,7 @@ def access_log(task_name: str, action_success: str | None = None, action_failure
         else:
             @functools.wraps(func)
             def sync_wrapper(*args, **kwargs) -> Any:
-                from packages.core.audit_log import insert_audit_log
+                from packages.core.audit.audit_log import insert_audit_log
 
                 input_data = _extract_input(kwargs)
                 keycloak_id = _extract_keycloak_id(kwargs)
@@ -104,14 +106,10 @@ def task_audit_log(task_name: str, action_success: str | None = None, action_fai
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> Any:
-            from packages.core.audit_log import insert_audit_log
-
             task_id = str(uuid.uuid4())
             start_time = time.perf_counter()
-            created_at = datetime.now(timezone.utc)
 
             named = _extract_task_input(func, args, kwargs)
-            session_id = _to_int(named.get("session_id"))
 
             try:
                 result = func(*args, **kwargs)
@@ -124,18 +122,6 @@ def task_audit_log(task_name: str, action_success: str | None = None, action_fai
                     service_name="celery-worker",
                     time_diff_ms=elapsed_ms,
                     **named,
-                )
-                insert_audit_log(
-                    keycloak_id=None,
-                    task_id=task_id,
-                    session_id=session_id,
-                    task_name=task_name,
-                    action=_action_success,
-                    content={**named, "time_diff_ms": elapsed_ms},
-                    access_log_path=get_today_log_filename(),
-                    created_at=created_at,
-                    completed_at=datetime.now(timezone.utc),
-                    service_name="celery-worker",
                 )
                 return result
 
@@ -158,18 +144,6 @@ def task_audit_log(task_name: str, action_success: str | None = None, action_fai
                     time_diff_ms=elapsed_ms,
                     error=str(ex),
                     **named,
-                )
-                insert_audit_log(
-                    keycloak_id=None,
-                    task_id=task_id,
-                    session_id=session_id,
-                    task_name=task_name,
-                    action=_action_failure,
-                    content={**named, "exception": str(ex), "time_diff_ms": elapsed_ms},
-                    access_log_path=get_today_log_filename(),
-                    created_at=created_at,
-                    completed_at=datetime.now(timezone.utc),
-                    service_name="celery-worker",
                 )
                 raise
 
@@ -249,7 +223,7 @@ def _log_success(
         task_id=task_id,
         session_id=session_id,
         task_name=task_name,
-        action=action,
+        result=AuditResult.SUCCESS,
         content={
             **input_data,
             "time_diff_ms": elapsed_ms,
@@ -288,7 +262,7 @@ def _log_failure(
         task_id=task_id,
         session_id=session_id,
         task_name=task_name,
-        action=action,
+        result=AuditResult.FAILED,
         content={
             **input_data,
             "exception": str(ex),
