@@ -415,12 +415,25 @@ def _sanitize(value: Any) -> Any:
 
 
 def _large_value_summary(key: Any, value: Any) -> dict[str, Any]:
+    field = str(key)
     summary: dict[str, Any] = {
         "type": "summary",
-        "field": str(key),
+        "field": field,
         "reason": "large_field",
         "value_type": value.__class__.__name__ if value is not None else None,
     }
+
+    filename = getattr(value, "filename", None)
+    content_type = getattr(value, "content_type", None)
+    size = getattr(value, "size", None)
+    if filename is not None:
+        summary["filename"] = filename
+    if content_type is not None:
+        summary["content_type"] = content_type
+    if size is not None:
+        summary["size"] = size
+    if filename is not None or content_type is not None or size is not None:
+        return summary
 
     if isinstance(value, (bytes, bytearray, memoryview)):
         summary["size_bytes"] = len(value)
@@ -428,7 +441,6 @@ def _large_value_summary(key: Any, value: Any) -> dict[str, Any]:
 
     if isinstance(value, str):
         summary["length"] = len(value)
-        summary["preview"] = value[:80]
         return summary
 
     if isinstance(value, (list, tuple, set)):
@@ -439,13 +451,6 @@ def _large_value_summary(key: Any, value: Any) -> dict[str, Any]:
         summary["keys"] = list(value.keys())[:20]
         summary["key_count"] = len(value)
         return summary
-
-    filename = getattr(value, "filename", None)
-    content_type = getattr(value, "content_type", None)
-    if filename is not None:
-        summary["filename"] = filename
-    if content_type is not None:
-        summary["content_type"] = content_type
 
     return summary
 
