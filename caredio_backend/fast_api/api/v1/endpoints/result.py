@@ -26,6 +26,59 @@ log = structlog.get_logger("result")
 router = APIRouter()
 
 
+def _build_session_result_data(
+    db: Session,
+    session: RecordSession,
+) -> dict:
+    features = db.query(Feature, Preprocessing).join(
+        Preprocessing, Feature.id == Preprocessing.id
+    ).join(
+        Batch, Preprocessing.id == Batch.id
+    ).filter(
+        Batch.session_id == session.id,
+    ).order_by(Preprocessing.measured_at).all()
+
+    predicts = db.query(PredictResult).filter(
+        PredictResult.session_id == session.id,
+    ).order_by(PredictResult.measured_at).all()
+
+    signals = db.query(Signal).filter(
+        Signal.session_id == session.id
+    ).order_by(Signal.seq_no).all()
+
+    return {
+        "session_id": session.id,
+        "patient_id": session.patient_id,
+        "start_at": utc_isoformat(session.start_at),
+        "end_at": utc_isoformat(session.end_at),
+        "status": session.status,
+        "features": [
+            {
+                "measured_at": utc_isoformat(prep.measured_at),
+                **feat.features,
+            }
+            for feat, prep in features
+        ],
+        "predicts": [
+            {
+                "measured_at": utc_isoformat(p.measured_at),
+                "score": p.score,
+                "status": p.status,
+            }
+            for p in predicts
+        ],
+        "signal_segments": [
+            {
+                "seq_no": s.seq_no,
+                "start_at": utc_isoformat(s.start_at),
+                "end_at": utc_isoformat(s.end_at),
+                "status": s.status,
+            }
+            for s in signals
+        ],
+    }
+
+
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
 @access_log(task_name="result.list", action=AuditAction.RESULT_LIST)
@@ -195,21 +248,7 @@ def get_result_detail(
             detail="Recording이 아직 진행 중입니다",
         )
 
-    features = db.query(Feature, Preprocessing).join(
-        Preprocessing, Feature.id == Preprocessing.id
-    ).join(
-        Batch, Preprocessing.id == Batch.id
-    ).filter(
-        Batch.session_id == session_id,
-    ).order_by(Preprocessing.measured_at).all()
-
-    predicts = db.query(PredictResult).filter(
-        PredictResult.session_id == session_id,
-    ).order_by(PredictResult.measured_at).all()
-
-    signals = db.query(Signal).filter(
-        Signal.session_id == session_id
-    ).order_by(Signal.seq_no).all()
+    data = _build_session_result_data(db, session)
 
     access_step(
         AuditMessage.API_RESULT_DETAIL,
@@ -219,47 +258,14 @@ def get_result_detail(
         session_id=session_id,
         patient_id=session.patient_id,
         session_status=session.status,
-        feature_count=len(features),
-        predict_count=len(predicts),
-        signal_count=len(signals),
+        feature_count=len(data["features"]),
+        predict_count=len(data["predicts"]),
+        signal_count=len(data["signal_segments"]),
     )
 
     return {
         "status": "success",
-        "data": {
-            "session_id": session.id,
-            "patient_id": session.patient_id,
-            "start_at": utc_isoformat(session.start_at),
-            "end_at": utc_isoformat(session.end_at),
-            "status": session.status,
-
-            "features": [
-                {
-                    "measured_at": utc_isoformat(prep.measured_at),
-                    **feat.features,
-                }
-                for feat, prep in features
-            ],
-
-            "predicts": [
-                {
-                    "measured_at": utc_isoformat(p.measured_at),
-                    "score": p.score,
-                    "status": p.status,
-                }
-                for p in predicts
-            ],
-
-            "signal_segments": [
-                {
-                    "seq_no": s.seq_no,
-                    "start_at": utc_isoformat(s.start_at),
-                    "end_at": utc_isoformat(s.end_at),
-                    "status": s.status,
-                }
-                for s in signals
-            ],
-        },
+        "data": data,
     }
 
 
@@ -268,6 +274,7 @@ def get_result_detail(
 async def realtime_session(
     websocket: WebSocket,
     session_id: int,
+    db: Session = Depends(get_db),
 ):
     """
     실시간 분석 결과 스트리밍
@@ -319,7 +326,29 @@ async def realtime_session(
         client_host=client_host,
     )
 
-    await websocket.send_text(f"{session_id}번 세션이 연결되었습니다")
+    session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
+    if session:
+        snapshot_message = {
+            "status": "success",
+            "event_type": "SESSION_SNAPSHOT",
+            "data": {
+                **_build_session_result_data(db, session),
+                "occurred_at": now.isoformat(),
+            },
+        }
+        await websocket.send_text(json.dumps(snapshot_message))
+    else:
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "status": "error",
+                    "event_type": "SESSION_NOT_FOUND",
+                    "data": {"session_id": session_id},
+                }
+            )
+        )
+        await websocket.close(code=1008)
+        return
 
     redis = get_redis()
     pubsub = redis.pubsub()
