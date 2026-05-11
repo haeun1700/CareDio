@@ -240,6 +240,26 @@ def create_lost_signal(db: Session, batch_id: int, seq_no: int, session_id: int,
     return obj
 
 
+def bulk_create_lost_signals(
+    db: Session, batch_id: int, seq_nos: list[int], session_id: int, segment_seconds: int = 10
+) -> None:
+    """누락 구간 전체를 단일 트랜잭션으로 LOST placeholder 일괄 생성."""
+    if not seq_nos:
+        return
+    now = datetime.now(timezone.utc)
+    signals = [
+        Signal(session_id=session_id, seq_no=seq, duration=segment_seconds, status="LOST")
+        for seq in seq_nos
+    ]
+    db.add_all(signals)
+    db.flush()  # signal id 일괄 확보
+    db.add_all([
+        BatchSignal(signal_id=s.id, batch_id=batch_id, seq_no=s.seq_no, created_at=now)
+        for s in signals
+    ])
+    db.commit()
+
+
 
 def bulk_create_batch_signals(db: Session, batch_id: int, signals: list[dict]) -> None:
     """슬라이딩 윈도우 완성 시 batch_signal 레코드 bulk INSERT.

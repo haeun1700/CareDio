@@ -22,6 +22,7 @@ from packages.db.models.recording import Batch, BatchSignal, Signal
 from sqlalchemy import text
 from packages.db.crud.caredio import (
     create_lost_signal,
+    bulk_create_lost_signals,
     update_signal_status, bulk_update_signal_status,
 )
 
@@ -87,8 +88,7 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
             .first()
         )
         if batch:
-            for seq in range(missing_seq_no, lost_end):
-                create_lost_signal(db, batch.id, seq, session_id=int(session_id))
+            bulk_create_lost_signals(db, batch.id, list(range(missing_seq_no, lost_end)), session_id=int(session_id))
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
