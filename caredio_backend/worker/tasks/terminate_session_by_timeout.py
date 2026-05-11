@@ -17,12 +17,13 @@ import structlog
 from worker.celery_app import celery_app
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
-from packages.db.models.recording import RecordSession
+from packages.db.models.recording import RecordSession, Signal
 from packages.db.crud.caredio import update_session
 
 log = structlog.get_logger("worker.tasks.terminate_session_by_timeout")
 
-LIVE_STATUSES = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
+LIVE_STATUSES       = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
+SESSION_TIMEOUT_SEC = 3600
 
 
 @celery_app.task(name="worker.tasks.terminate_session_by_timeout")
@@ -41,6 +42,22 @@ def terminate_session_by_timeout(session_id: int):
                 status=session.status,
             )
             return
+
+        last_signal = (
+            db.query(Signal)
+            .filter(Signal.session_id == session_id)
+            .order_by(Signal.send_at.desc())
+            .first()
+        )
+        if last_signal and last_signal.send_at:
+            elapsed = (datetime.now(timezone.utc) - last_signal.send_at).total_seconds()
+            if elapsed < SESSION_TIMEOUT_SEC:
+                log.info(
+                    "session_terminate_skipped",
+                    session_id=session_id,
+                    elapsed_sec=int(elapsed),
+                )
+                return
 
         update_session(
             db,
