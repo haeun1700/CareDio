@@ -94,6 +94,35 @@ def _build_session_result_data(
         ],
     }
 
+# 가장 마지막 세션의 정보만 WS으로 보내기 위한 함수
+def _get_latest_session(db: Session, patient_id: int) -> RecordSession | None:
+    return db.query(RecordSession).filter(
+        RecordSession.patient_id == patient_id,
+    ).order_by(
+        RecordSession.id.desc(),
+        RecordSession.created_at.desc(),
+    ).first()
+
+
+def _build_patient_session_snapshot_data(db: Session, patient_id: int) -> dict:
+    latest_session = _get_latest_session(db, patient_id)
+
+    latest_payload = None
+    if latest_session:
+        latest_payload = {
+            "session_id": latest_session.id,
+            "status": latest_session.status,
+            "start_at": utc_isoformat(latest_session.start_at),
+            "end_at": utc_isoformat(latest_session.end_at),
+            "created_at": utc_isoformat(latest_session.created_at),
+        }
+
+    return {
+        "patient_id": patient_id,
+        "active_session": build_active_session_payload(db, patient_id),
+        "latest_session": latest_payload,
+    }
+
 
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
@@ -380,7 +409,7 @@ async def realtime_session(
             message = await asyncio.to_thread(
                 pubsub.get_message,
                 ignore_subscribe_messages=True,
-                timeout=30.0,
+                timeout=60.0,
             )
 
             if message and message.get("data"):
@@ -538,8 +567,7 @@ async def realtime_patient(
         "status": "success",
         "event_type": "PATIENT_SNAPSHOT",
         "data": {
-            "patient_id": patient_id,
-            "active_session": build_active_session_payload(db, patient_id),
+            **_build_patient_session_snapshot_data(db, patient_id),
             "occurred_at": now.isoformat(),
         },
     }
@@ -549,6 +577,16 @@ async def realtime_patient(
     pubsub = redis.pubsub()
     channel = get_patient_channel(patient_id)
     pubsub.subscribe(channel)
+
+    session_state_events = {
+        "SESSION_STARTED",
+        "SESSION_TIMEOUT",
+        "SESSION_TIMEOUT_PROCESSING",
+        "SESSION_FINISHING",
+        "SESSION_COMPLETED",
+        "SESSION_TERMINATED_BY_TIMEOUT",
+        "ACTIVE_SESSION_CHANGED",
+    }
 
     try:
         while True:
@@ -562,7 +600,37 @@ async def realtime_patient(
                 data = message["data"]
                 if isinstance(data, bytes):
                     data = data.decode()
-                await websocket.send_text(data)
+
+                try:
+                    payload = json.loads(data)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+
+                event_type = payload.get("event_type")
+                if event_type in session_state_events:
+                    payload_data = payload.get("data") or {}
+                    source_session_id = payload_data.get("session_id")
+
+                    latest_session = _get_latest_session(db, patient_id)
+                    if latest_session and source_session_id is not None:
+                        try:
+                            source_session_id = int(source_session_id)
+                        except (TypeError, ValueError):
+                            continue
+
+                        if source_session_id != latest_session.id:
+                            continue
+
+                    normalized = {
+                        "status": "success",
+                        "event_type": "ACTIVE_SESSION_CHANGED",
+                        "data": {
+                            **_build_patient_session_snapshot_data(db, patient_id),
+                            "reason": payload_data.get("reason") or event_type,
+                            "occurred_at": datetime.now(timezone.utc).isoformat(),
+                        },
+                    }
+                    await websocket.send_text(json.dumps(normalized))
 
     except WebSocketDisconnect:
         access_step(
