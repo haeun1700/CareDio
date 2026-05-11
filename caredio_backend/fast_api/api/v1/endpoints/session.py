@@ -12,7 +12,7 @@ from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -316,6 +316,7 @@ def start_record(
 @router.post("/send", response_model=SendRecordResponse)
 @access_log(task_name="session.send", action=AuditAction.SIGNAL_SEND)
 async def send_record(
+    request: Request,
     session_id: int = Form(...),
     seq_no: int = Form(...),
     start_at: datetime = Form(...),
@@ -335,7 +336,11 @@ async def send_record(
 
     signal_file: Path | None = None
     try:
-        server_received_at = datetime.now(timezone.utc)
+        server_received_at = getattr(request.state, "received_at", None)
+        if server_received_at is None:
+            server_received_at = datetime.now(timezone.utc)
+        else:
+            server_received_at = ensure_aware_utc(server_received_at, field_name="received_at")
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 

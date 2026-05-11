@@ -4,6 +4,7 @@ import os
 import structlog
 import time
 import uuid
+from datetime import datetime, timezone
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -55,8 +56,11 @@ app.add_middleware(
 @app.middleware("http")
 async def access_logger(request: Request, call_next):
     start = time.perf_counter()
+    request.state.received_at = datetime.now(timezone.utc)
     request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
     task_id = request.headers.get("X-Task-ID", str(uuid.uuid4()))
+    request.state.request_id = request_id
+    request.state.task_id = task_id
 
     # 공통 컨텍스트 바인딩
     structlog.contextvars.bind_contextvars(
