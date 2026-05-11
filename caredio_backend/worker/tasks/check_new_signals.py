@@ -21,7 +21,6 @@ from packages.db.session import SessionLocal
 from packages.db.models.recording import Batch, BatchSignal, Signal
 from sqlalchemy import text
 from packages.db.crud.caredio import (
-    create_lost_signal,
     bulk_create_lost_signals,
     update_signal_status, bulk_update_signal_status,
 )
@@ -98,13 +97,9 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
     if pending_raw:
         push_segment_front(session_id, pending_raw)
 
-    log.warning(
-        "signal_lost",
-        session_id=session_id,
-        missing_seq_no_range=f"{missing_seq_no}~{last_lost_seq}",
-        lost_count=lost_end - missing_seq_no,
-        dropped_signal_ids=window_signal_ids,
-    )
+    celery_step("signal_lost", task_name=TASK_NAME, level="warning",
+                session_id=session_id, missing_seq_no_range=f"{missing_seq_no}~{last_lost_seq}",
+                lost_count=lost_end - missing_seq_no, dropped_signal_ids=window_signal_ids)
 
 
 # ── 지연 수신 처리 ───────────────────────────────────────────────────
