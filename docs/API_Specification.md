@@ -130,6 +130,22 @@ Authorization: Bearer <access_token>
 `Auth = Not declared`는 OpenAPI 문서상 Bearer Token security schema가 선언되지 않았음을 의미한다.
 Medication Diary API는 추후 JWT 인증 적용 후 OpenAPI 원본과 API 명세서를 재생성한다.
 
+## 6.2 API 범위 구분
+
+본 API 명세서는 현재 배포된 FastAPI OpenAPI 원본을 기준으로 작성하므로,
+현재 서버에 등록된 endpoint 전체를 포함한다.
+
+다만 SRS/SDS 및 Validation Report의 공식 검증 범위와 현재 구현된 전체 API 범위는 다를 수 있으므로,
+endpoint를 다음과 같이 구분하여 관리한다.
+
+| 구분 | API Group | 처리 기준 |
+|---|---|---|
+| Core / Validation Scope | auth, session, result, audit | SRS/SDS 및 Validation Report와 직접 연결되는 핵심 API |
+| Additional / Implementation Scope | assignments, seizure-diary, diary, medication-diary | 현재 구현되어 OpenAPI에 노출된 API. SDS/Validation 공식 범위 반영 여부는 별도 확인 또는 후속 문서에서 관리 |
+
+Additional / Implementation Scope API는 실제 서버에 존재하므로 API 명세서에는 유지한다.
+단, SRS/SDS 또는 Validation Report에 반영되지 않은 경우 공식 검증 범위로 단정하지 않는다.
+
 ## 7. 공통 오류
 
 | HTTP Status | 설명 |
