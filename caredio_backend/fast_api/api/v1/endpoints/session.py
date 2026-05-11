@@ -335,6 +335,7 @@ async def send_record(
 
     signal_file: Path | None = None
     try:
+        server_received_at = datetime.now(timezone.utc)
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 
@@ -449,7 +450,6 @@ async def send_record(
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
-        server_received_at = datetime.now(timezone.utc)
         is_time_unreliable, receive_delay_sec = _is_unreliable_signal(send_time, server_received_at)
         unreliable_reasons = []
         if hash_unreliable_reason:
