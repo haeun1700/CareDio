@@ -49,6 +49,14 @@ def _is_missing_preprocessed_marker(path: Path) -> bool:
     )
 
 
+def _log_path(path: Path | str) -> str:
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
 def _delete_session_dir(root_dir: str, session_id: int) -> None:
     root = Path(root_dir).resolve()
     session_dir = (root / str(session_id)).resolve()
@@ -57,17 +65,17 @@ def _delete_session_dir(root_dir: str, session_id: int) -> None:
         log.error(
             "session_dir_delete_skipped",
             reason="PATH_OUTSIDE_ROOT",
-            root_dir=str(root),
-            session_dir=str(session_dir),
+            root_dir=_log_path(root),
+            session_dir=_log_path(session_dir),
         )
         return
 
     if not session_dir.exists():
-        log.debug("session_dir_delete_skipped", reason="DIR_NOT_EXIST", session_dir=str(session_dir))
+        log.debug("session_dir_delete_skipped", reason="DIR_NOT_EXIST", session_dir=_log_path(session_dir))
         return
 
     shutil.rmtree(session_dir)
-    log.debug("session_dir_deleted", session_dir=str(session_dir))
+    log.debug("session_dir_deleted", session_dir=_log_path(session_dir))
 
 
 def _cleanup_session_dirs(session_id: int) -> None:

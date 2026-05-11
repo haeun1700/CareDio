@@ -213,6 +213,8 @@ def task_audit_log(
     Celery 태스크 audit 데코레이터.
     현재는 기존 흐름을 새 audit 테이블 구조에 맞춘 최소 버전.
     """
+    # Celery tasks do not create Audit DB rows. FastAPI owns the single request
+    # audit row; request-linked Celery results update that parent row separately.
     success_message = action_success or f"{task_name}.success"
     failure_message = action_failure or f"{task_name}.failed"
 

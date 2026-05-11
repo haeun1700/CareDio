@@ -79,6 +79,12 @@ def update_audit_content_celery(
     task_name: str = "session.finish",
     result: str | None = None,
 ) -> bool:
+    """Merge Celery status into an existing FastAPI-owned audit row.
+
+    This helper intentionally does not create a fallback audit row. The audit
+    schema records one row per HTTP request, and Celery workers only enrich that
+    parent row when request correlation is available.
+    """
     if result is not None and result not in {AuditResult.SUCCESS, AuditResult.FAILED}:
         raise ValueError("audit result must be 'success' or 'failed'")
 
