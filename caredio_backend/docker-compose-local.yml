@@ -21,6 +21,24 @@ services:
       timeout: 5s
       retries: 5
 
+# ── Audit DB ─────────────────────────────
+  postgres-audit:          
+    image: postgres:15-alpine
+    container_name: caredio-postgres-audit
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${AUDIT_DB_NAME}
+    ports:
+      - "14030:5432"
+    volumes:
+      - postgres_audit_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${AUDIT_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   redis:
     image: redis:7-alpine
     container_name: caredio-redis
@@ -101,6 +119,7 @@ services:
 
 volumes:
   postgres_data:
+  postgres_audit_data:
   redis_data:
   # minio_data:
 
