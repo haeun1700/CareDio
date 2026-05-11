@@ -10,6 +10,8 @@ from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal
 from packages.db.crud.caredio import update_session
 
+log = structlog.get_logger("worker.tasks.mark_session_timeout")
+
 SESSION_MARK_TIMEOUT_SEC = 60
 
 
