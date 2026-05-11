@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ...db.models.clinical import MedicationUnitEnum
+from ...core.datetime_utils import ensure_aware_utc
 
 
 class MedicationDiaryCreateRequest(BaseModel):
@@ -14,6 +15,11 @@ class MedicationDiaryCreateRequest(BaseModel):
     taken_at: datetime = Field(..., description="복약 시간 (UTC)")
     note: Optional[str] = Field(default=None, description="메모")
 
+    @field_validator("taken_at")
+    @classmethod
+    def validate_taken_at(cls, v: datetime) -> datetime:
+        return ensure_aware_utc(v, field_name="taken_at")
+
 
 class MedicationDiaryUpdateRequest(BaseModel):
     medicine_name: Optional[str] = Field(default=None, max_length=100)
@@ -21,6 +27,13 @@ class MedicationDiaryUpdateRequest(BaseModel):
     unit: Optional[MedicationUnitEnum] = Field(default=None)
     taken_at: Optional[datetime] = Field(default=None)
     note: Optional[str] = Field(default=None)
+
+    @field_validator("taken_at")
+    @classmethod
+    def validate_taken_at(cls, v: Optional[datetime]) -> Optional[datetime]:
+        if v is None:
+            return None
+        return ensure_aware_utc(v, field_name="taken_at")
 
     class Config:
         from_attributes = True

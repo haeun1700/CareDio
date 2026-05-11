@@ -9,11 +9,14 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
-from fast_api.api.dependencies import get_current_user, require_role
-from packages.core.audit_log import insert_audit_log
+from fast_api.api.dependencies import require_role
+from packages.core.audit.audit_log import insert_audit_log
+from packages.core.audit.constants import AuditAction, AuditMessage, AuditResult
 from packages.core.auth_user import AuthUser
-from packages.core.log_helper import access_log, get_today_log_filename
+from packages.core.audit.log_helper import access_log, access_step, get_today_log_filename
+from packages.core.datetime_utils import utc_isoformat
 from packages.core.redis_client import get_redis
+from packages.core.realtime_events import get_patient_channel, build_active_session_payload
 from packages.db.session import get_db
 from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
 from packages.db.models.analysis import Feature, PredictResult
@@ -23,9 +26,78 @@ log = structlog.get_logger("result")
 router = APIRouter()
 
 
+def _build_session_result_data(
+    db: Session,
+    session: RecordSession,
+) -> dict:
+    features = db.query(Feature, Preprocessing).join(
+        Preprocessing, Feature.id == Preprocessing.id
+    ).join(
+        Batch, Preprocessing.id == Batch.id
+    ).filter(
+        Batch.session_id == session.id,
+    ).order_by(Preprocessing.measured_at).all()
+
+    predicts = db.query(PredictResult).filter(
+        PredictResult.session_id == session.id,
+    ).order_by(PredictResult.measured_at).all()
+
+    signals = db.query(Signal).filter(
+        Signal.session_id == session.id
+    ).order_by(Signal.seq_no).all()
+
+    preprocessings = db.query(Preprocessing, Batch).join(
+        Batch, Preprocessing.id == Batch.id
+    ).filter(
+        Batch.session_id == session.id,
+    ).order_by(Preprocessing.measured_at, Preprocessing.created_at).all()
+
+    return {
+        "session_id": session.id,
+        "patient_id": session.patient_id,
+        "start_at": utc_isoformat(session.start_at),
+        "end_at": utc_isoformat(session.end_at),
+        "status": session.status,
+        "features": [
+            {
+                "measured_at": utc_isoformat(prep.measured_at),
+                **feat.features,
+            }
+            for feat, prep in features
+        ],
+        "predicts": [
+            {
+                "measured_at": utc_isoformat(p.measured_at),
+                "score": p.score,
+                "status": p.status,
+            }
+            for p in predicts
+        ],
+        "signal_segments": [
+            {
+                "seq_no": s.seq_no,
+                "start_at": utc_isoformat(s.start_at),
+                "end_at": utc_isoformat(s.end_at),
+                "status": s.status,
+            }
+            for s in signals
+        ],
+        "preprocessings": [
+            {
+                "batch_id": batch.id,
+                "measured_at": utc_isoformat(prep.measured_at),
+                "status": prep.status,
+                "file_path": prep.file_path,
+                "hash": prep.hash,
+            }
+            for prep, batch in preprocessings
+        ],
+    }
+
+
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
-@access_log(task_name="result.list")
+@access_log(task_name="result.list", action=AuditAction.RESULT_LIST)
 def get_result_list(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -33,18 +105,23 @@ def get_result_list(
 ):
     """
     의료진이 특정 환자의 완료된 Recording 목록 조회
-    
+
     - doctor role만 접근 가능
     - 완료된 세션만 반환 (COMPLETED, COMPLETED_WITH_GAP, TERMINATED_BY_TIMEOUT)
-   
-    # 의료진이 담당 환자인지 확인
     """
     doctor = db.query(Doctor).filter(
         Doctor.keycloak_id == current_user.sub
     ).first()
 
     if not doctor:
-        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub)
+        access_step(
+            AuditMessage.API_RESULT_LIST,
+            step="validation_failed",
+            action=AuditAction.RESULT_LIST,
+            task_name="result.list",
+            reason="doctor_not_found",
+            keycloak_id=current_user.sub,
+        )
         raise HTTPException(status_code=404, detail="Doctor not found")
 
     patient = db.query(Patient).filter(
@@ -53,10 +130,18 @@ def get_result_list(
     ).first()
 
     if not patient:
-        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", patient_id=patient_id, doctor_id=doctor.id)
+        access_step(
+            AuditMessage.API_RESULT_LIST,
+            step="validation_failed",
+            action=AuditAction.RESULT_LIST,
+            task_name="result.list",
+            reason="patient_access_denied",
+            patient_id=patient_id,
+            doctor_id=doctor.id,
+        )
         raise HTTPException(
             status_code=403,
-            detail="해당 환자에 대한 접근 권한이 없습니다"
+            detail="해당 환자에 대한 접근 권한이 없습니다",
         )
 
     sessions = db.query(RecordSession).filter(
@@ -68,26 +153,36 @@ def get_result_list(
         ])
     ).order_by(RecordSession.created_at.desc()).all()
 
+    access_step(
+        AuditMessage.API_RESULT_LIST,
+        step="result_list_success",
+        action=AuditAction.RESULT_LIST,
+        task_name="result.list",
+        patient_id=patient_id,
+        doctor_id=doctor.id,
+        recording_count=len(sessions),
+    )
+
     return {
         "status": "success",
         "data": {
             "recordings": [
                 {
                     "session_id": s.id,
-                    "start_at": s.start_at,
-                    "end_at": s.end_at,
+                    "start_at": utc_isoformat(s.start_at),
+                    "end_at": utc_isoformat(s.end_at),
                     "status": s.status,
-                    "created_at": s.created_at,
+                    "created_at": utc_isoformat(s.created_at),
                 }
                 for s in sessions
             ]
-        }
+        },
     }
 
 
 # ── 상세 결과 조회 ─────────────────────────────────────────────────
 @router.get("/{session_id}")
-@access_log(task_name="result.detail")
+@access_log(task_name="result.detail", action=AuditAction.RESULT_DETAIL)
 def get_result_detail(
     session_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -95,32 +190,42 @@ def get_result_detail(
 ):
     """
     특정 Recording의 상세 분석 결과 조회
-    
+
     반환:
-      - feature 시계열 (HRV 값들 - CSV 형태와 동일한 데이터)
+      - feature 시계열
       - predict score 시계열
-      - signal 상태 구간 (POOR/UNRELIABLE/LOST/DROPPED/DELAYED)
-    
+      - signal 상태 구간
     """
-    # 세션 존재 확인
     session = db.query(RecordSession).filter(
         RecordSession.id == session_id
     ).first()
 
     if not session:
-        log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=session_id)
+        access_step(
+            AuditMessage.API_RESULT_DETAIL,
+            step="validation_failed",
+            action=AuditAction.RESULT_DETAIL,
+            task_name="result.detail",
+            reason="session_not_found",
+            session_id=session_id,
+        )
         raise HTTPException(status_code=404, detail="Recording not found")
 
-
-    # 의료진 권한 확인
     doctor = db.query(Doctor).filter(
         Doctor.keycloak_id == current_user.sub
     ).first()
 
     if not doctor:
-        log.warning("validation_failed", reason="DOCTOR_NOT_FOUND", keycloak_id=current_user.sub, session_id=session_id)
+        access_step(
+            AuditMessage.API_RESULT_DETAIL,
+            step="validation_failed",
+            action=AuditAction.RESULT_DETAIL,
+            task_name="result.detail",
+            reason="doctor_not_found",
+            keycloak_id=current_user.sub,
+            session_id=session_id,
+        )
         raise HTTPException(status_code=404, detail="Doctor not found")
-
 
     patient = db.query(Patient).filter(
         Patient.id == session.patient_id,
@@ -128,79 +233,55 @@ def get_result_detail(
     ).first()
 
     if not patient:
-        log.warning("validation_failed", reason="PATIENT_ACCESS_DENIED", session_id=session_id, doctor_id=doctor.id)
+        access_step(
+            AuditMessage.API_RESULT_DETAIL,
+            step="validation_failed",
+            action=AuditAction.RESULT_DETAIL,
+            task_name="result.detail",
+            reason="patient_access_denied",
+            session_id=session_id,
+            patient_id=session.patient_id,
+            doctor_id=doctor.id,
+        )
         raise HTTPException(
             status_code=403,
-            detail="해당 Recording에 대한 접근 권한이 없습니다"
+            detail="해당 Recording에 대한 접근 권한이 없습니다",
         )
-  
 
-    # RECORDING 중인 세션은 조회 불가
     if session.status == "RECORDING":
-        log.warning("validation_failed", reason="SESSION_STILL_RECORDING", status=session.status, session_id=session_id)
+        access_step(
+            AuditMessage.API_RESULT_DETAIL,
+            step="validation_failed",
+            action=AuditAction.RESULT_DETAIL,
+            task_name="result.detail",
+            reason="session_still_recording",
+            session_id=session_id,
+            patient_id=session.patient_id,
+            session_status=session.status,
+        )
         raise HTTPException(
             status_code=409,
-            detail="Recording이 아직 진행 중입니다"
+            detail="Recording이 아직 진행 중입니다",
         )
 
-    # feature 조회 (HRV 값들)
-    features = db.query(Feature, Preprocessing).join(
-        Preprocessing, Feature.id == Preprocessing.id
-    ).join(
-        Batch, Preprocessing.id == Batch.id
-    ).filter(
-        Batch.session_id == session_id,
-    ).order_by(Preprocessing.measured_at).all()
+    data = _build_session_result_data(db, session)
 
-    # predict 조회
-    predicts = db.query(PredictResult).filter(
-        PredictResult.session_id == session_id,
-    ).order_by(PredictResult.measured_at).all()
-
-    # signal 상태 구간 조회
-    signals = db.query(Signal).filter(
-        Signal.session_id == session_id
-    ).order_by(Signal.seq_no).all()
+    access_step(
+        AuditMessage.API_RESULT_DETAIL,
+        step="result_detail_success",
+        action=AuditAction.RESULT_DETAIL,
+        task_name="result.detail",
+        session_id=session_id,
+        patient_id=session.patient_id,
+        session_status=session.status,
+        feature_count=len(data["features"]),
+        predict_count=len(data["predicts"]),
+        signal_count=len(data["signal_segments"]),
+    )
 
     return {
         "status": "success",
-        "data": {
-            "session_id": session.id,
-            "patient_id": session.patient_id,
-            "start_at": session.start_at,
-            "end_at": session.end_at,
-            "status": session.status,
-
-            # HRV feature 시계열 (CSV와 동일한 컬럼)
-            "features": [
-                {
-                    "measured_at": prep.measured_at,
-                    **feat.features,  # HR, SDNN, RMSSD, LF, HF 등
-                }
-                for feat, prep in features
-            ],
-
-            # 예측 score 시계열
-            "predicts": [
-                {
-                    "measured_at": p.measured_at,
-                    "score": p.score,
-                    "status": p.status,
-                }
-                for p in predicts
-            ],
-
-            # 신호 상태 구간 (색깔 표시용)
-            "signal_segments": [
-                {
-                    "seq_no": s.seq_no,
-                    "start_at": s.start_at,
-                    "end_at": s.end_at,
-                    "status": s.status,  # POOR/UNRELIABLE/LOST/DROPPED/DELAYED/DONE
-                }
-                for s in signals
-            ],
-        }
+        "data": data,
     }
 
 
@@ -209,6 +290,7 @@ def get_result_detail(
 async def realtime_session(
     websocket: WebSocket,
     session_id: int,
+    db: Session = Depends(get_db),
 ):
     """
     실시간 분석 결과 스트리밍
@@ -218,26 +300,74 @@ async def realtime_session(
     """
     await websocket.accept()
 
-    # WebSocket은 연결 1회 = 1 audit row. 이후 메시지는 별도 기록 안 함.
-    # 현재 WS 인증 미적용 → keycloak_id는 None → audit_log.py가 ANONYMOUS로 채움.
     now = datetime.now(timezone.utc)
+    task_id = str(uuid.uuid4())
+    path = f"/ws/sessions/{session_id}"
+    client_host = websocket.client.host if websocket.client else None
+
     insert_audit_log(
         keycloak_id=None,
-        task_id=str(uuid.uuid4()),
+        task_id=task_id,
+        request_id=None,
+        session_id=session_id,
         task_name="ws.realtime_session",
-        action="ws.connect.success",
+        service_name="fastapi-server",
+        result=AuditResult.SUCCESS,
         content={
-            "session_id": session_id,
-            "path": f"/ws/sessions/{session_id}",
-            "client_host": websocket.client.host if websocket.client else None,
+            "method": "WS",
+            "path": path,
+            "input": {
+                "session_id": session_id,
+                "client_host": client_host,
+            },
+            "output": {
+                "connected": True,
+            },
+            "exception": None,
+            "http_status": None,
+            "elapsed_ms": 0,
         },
         access_log_path=get_today_log_filename(),
         created_at=now,
         completed_at=now,
-        session_id=session_id,
-        service_name="fastapi-server",
     )
-    log.info("ws_connected", session_id=session_id)
+
+    access_step(
+        "ws_connected",
+        step="ws_session_connected",
+        action=AuditAction.WS_SESSION_CONNECT,
+        task_name="ws.realtime_session",
+        task_id=task_id,
+        session_id=session_id,
+        client_host=client_host,
+    )
+
+    session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
+    if session:
+        # Keep the original connection message for backward compatibility.
+        await websocket.send_text(f"{session_id}번 세션이 연결되었습니다")
+
+        snapshot_message = {
+            "status": "success",
+            "event_type": "SESSION_SNAPSHOT",
+            "data": {
+                **_build_session_result_data(db, session),
+                "occurred_at": now.isoformat(),
+            },
+        }
+        await websocket.send_text(json.dumps(snapshot_message))
+    else:
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "status": "error",
+                    "event_type": "SESSION_NOT_FOUND",
+                    "data": {"session_id": session_id},
+                }
+            )
+        )
+        await websocket.close(code=1008)
+        return
 
     redis = get_redis()
     pubsub = redis.pubsub()
@@ -246,7 +376,11 @@ async def realtime_session(
 
     try:
         while True:
-            message = pubsub.get_message(ignore_subscribe_messages=True)
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
 
             if message and message.get("data"):
                 data = message["data"]
@@ -254,12 +388,196 @@ async def realtime_session(
                     data = data.decode()
                 await websocket.send_text(data)
 
-            await asyncio.sleep(0.1)
-
     except WebSocketDisconnect:
-        log.info("ws_disconnected", session_id=session_id)
+        access_step(
+            "ws_disconnected",
+            step="ws_session_disconnected",
+            action=AuditAction.WS_SESSION_CONNECT,
+            task_name="ws.realtime_session",
+            task_id=task_id,
+            session_id=session_id,
+        )
+
     except Exception as ex:
-        log.warning("ws_error", session_id=session_id, error=str(ex))
+        access_step(
+            "ws_error",
+            step="ws_session_error",
+            action=AuditAction.WS_SESSION_CONNECT,
+            task_name="ws.realtime_session",
+            task_id=task_id,
+            session_id=session_id,
+            error_type=ex.__class__.__name__,
+            error_message=str(ex),
+        )
+
     finally:
         pubsub.unsubscribe(channel)
         pubsub.close()
+
+
+@router.websocket("/ws/patients/{patient_id}")
+async def realtime_patient(
+    websocket: WebSocket,
+    patient_id: int,
+    db: Session = Depends(get_db),
+):
+    """
+    환자 단위 상태 스트리밍
+
+    - active session 변경
+    - 새 세션 시작/종료/timeout 감지
+    """
+    await websocket.accept()
+
+    task_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    path = f"/ws/patients/{patient_id}"
+    client_host = websocket.client.host if websocket.client else None
+
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    if not patient:
+        insert_audit_log(
+            keycloak_id=None,
+            task_id=task_id,
+            request_id=None,
+            session_id=None,
+            task_name="ws.realtime_patient",
+            service_name="fastapi-server",
+            result=AuditResult.FAILED,
+            content={
+                "method": "WS",
+                "path": path,
+                "input": {
+                    "patient_id": patient_id,
+                    "client_host": client_host,
+                },
+                "output": None,
+                "exception": {
+                    "type": "WebSocketValidationError",
+                    "reason": "patient_not_found",
+                    "message": "Patient not found",
+                },
+                "http_status": None,
+                "elapsed_ms": 0,
+            },
+            access_log_path=get_today_log_filename(),
+            created_at=now,
+            completed_at=datetime.now(timezone.utc),
+        )
+
+        access_step(
+            "ws_patient_error",
+            step="validation_failed",
+            action=AuditAction.WS_PATIENT_CONNECT,
+            task_name="ws.realtime_patient",
+            task_id=task_id,
+            patient_id=patient_id,
+            reason="patient_not_found",
+            client_host=client_host,
+        )
+
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "status": "error",
+                    "event_type": "PATIENT_NOT_FOUND",
+                    "data": {"patient_id": patient_id},
+                }
+            )
+        )
+        await websocket.close(code=1008)
+        return
+
+    insert_audit_log(
+        keycloak_id=None,
+        task_id=task_id,
+        request_id=None,
+        session_id=None,
+        task_name="ws.realtime_patient",
+        service_name="fastapi-server",
+        result=AuditResult.SUCCESS,
+        content={
+            "method": "WS",
+            "path": path,
+            "input": {
+                "patient_id": patient_id,
+                "client_host": client_host,
+            },
+            "output": {
+                "connected": True,
+            },
+            "exception": None,
+            "http_status": None,
+            "elapsed_ms": 0,
+        },
+        access_log_path=get_today_log_filename(),
+        created_at=now,
+        completed_at=now,
+    )
+
+    access_step(
+        "ws_patient_connected",
+        step="ws_patient_connected",
+        action=AuditAction.WS_PATIENT_CONNECT,
+        task_name="ws.realtime_patient",
+        task_id=task_id,
+        patient_id=patient_id,
+        client_host=client_host,
+    )
+
+    snapshot = {
+        "status": "success",
+        "event_type": "PATIENT_SNAPSHOT",
+        "data": {
+            "patient_id": patient_id,
+            "active_session": build_active_session_payload(db, patient_id),
+            "occurred_at": now.isoformat(),
+        },
+    }
+    await websocket.send_text(json.dumps(snapshot))
+
+    redis = get_redis()
+    pubsub = redis.pubsub()
+    channel = get_patient_channel(patient_id)
+    pubsub.subscribe(channel)
+
+    try:
+        while True:
+            message = await asyncio.to_thread(
+                pubsub.get_message,
+                ignore_subscribe_messages=True,
+                timeout=30.0,
+            )
+
+            if message and message.get("data"):
+                data = message["data"]
+                if isinstance(data, bytes):
+                    data = data.decode()
+                await websocket.send_text(data)
+
+    except WebSocketDisconnect:
+        access_step(
+            "ws_patient_disconnected",
+            step="ws_patient_disconnected",
+            action=AuditAction.WS_PATIENT_CONNECT,
+            task_name="ws.realtime_patient",
+            task_id=task_id,
+            patient_id=patient_id,
+        )
+
+    except Exception as ex:
+        access_step(
+            "ws_patient_error",
+            step="ws_patient_error",
+            action=AuditAction.WS_PATIENT_CONNECT,
+            task_name="ws.realtime_patient",
+            task_id=task_id,
+            patient_id=patient_id,
+            error_type=ex.__class__.__name__,
+            error_message=str(ex),
+        )
+
+    finally:
+        pubsub.unsubscribe(channel)
+        pubsub.close()
+        

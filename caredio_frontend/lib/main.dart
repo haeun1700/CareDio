@@ -70,13 +70,7 @@ class AuthController {
     final verifier = getStoredCodeVerifier();
     if (verifier == null) return;
 
-    final tokens = await exchangeToken(code, verifier);
-    if (tokens == null) return;
-
-    AuthToken.instance.setTokens(
-      access: tokens['access_token'],
-      refresh: tokens['refresh_token'],
-    );
+    await handleAuthorizationCode(code, verifier);
 
     // 라우팅 (여기서만)
     appRouter.go('/patient-root-tab');

@@ -4,12 +4,14 @@ from datetime import datetime
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from starlette import status
 from sqlalchemy.orm import Session
 
 # 인증 관련 import 삭제됨
 from packages.db.session import get_audit_db
 from packages.db.models.system import Audit
+from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 
 log = structlog.get_logger("audit")
 router = APIRouter()
@@ -21,7 +23,6 @@ def get_audit_logs(
     keycloak_id: str | None = Query(None),
     session_id: int | None = Query(None),
     task_name: str | None = Query(None),
-    action: str | None = Query(None),
     service_name: str | None = Query(None),
     from_dt: datetime | None = Query(None, description="created_at 시작 (ISO 8601)"),
     to_dt: datetime | None = Query(None, description="created_at 종료 (ISO 8601)"),
@@ -37,6 +38,14 @@ def get_audit_logs(
     """
     query = audit_db.query(Audit)
 
+    try:
+        if from_dt is not None:
+            from_dt = ensure_aware_utc(from_dt, field_name="from_dt")
+        if to_dt is not None:
+            to_dt = ensure_aware_utc(to_dt, field_name="to_dt")
+    except ValueError as ex:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
+
     # 검색 필터 적용
     if keycloak_id:
         query = query.filter(Audit.keycloak_id == keycloak_id)
@@ -44,8 +53,6 @@ def get_audit_logs(
         query = query.filter(Audit.session_id == session_id)
     if task_name:
         query = query.filter(Audit.task_name == task_name)
-    if action:
-        query = query.filter(Audit.action == action)
     if service_name:
         query = query.filter(Audit.service_name == service_name)
     if from_dt:
@@ -75,14 +82,15 @@ def get_audit_logs(
                 "id": r.id,
                 "keycloak_id": r.keycloak_id,
                 "task_id": r.task_id,
+                "request_id": r.request_id,
                 "session_id": r.session_id,
                 "task_name": r.task_name,
-                "action": r.action,
                 "service_name": r.service_name,
+                "result": r.result,
                 "content": r.content,
                 "access_log_path": r.access_log_path,
-                "created_at": r.created_at.isoformat() if r.created_at else None,
-                "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+                "created_at": utc_isoformat(r.created_at),
+                "completed_at": utc_isoformat(r.completed_at),
             }
             for r in rows
         ],

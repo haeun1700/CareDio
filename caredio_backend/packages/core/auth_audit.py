@@ -8,9 +8,10 @@ import jwt
 import structlog
 from fastapi import Request
 
-from packages.core.audit_log import insert_audit_log
+from packages.core.audit.audit_log import insert_audit_log
+from packages.core.audit.constants import AuditResult
 from packages.core.auth_user import AuthUser
-from packages.core.log_helper import get_today_log_filename
+from packages.core.audit.log_helper import get_today_log_filename
 
 log = structlog.get_logger()
 
@@ -59,16 +60,17 @@ def record_auth_audit_event(
         insert_audit_log(
             keycloak_id=_keycloak_id(user=user, token_claims=token_claims),
             task_id=request_id,
+            request_id=request_id,
             session_id=None,
             task_name=TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN,
-            action=action,
+            result=AuditResult.FAILED,
             content=content,
             access_log_path=get_today_log_filename(),
             created_at=created_at,
             completed_at=created_at,
         )
     except Exception as exc:
-        log.warning("auth_audit_record_failed", error=str(exc), action=action, code=code)
+        log.warning("auth_audit_record_failed", error=str(exc), task_name=TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN, code=code)
 
 
 def _request_id(request: Request | None) -> str:

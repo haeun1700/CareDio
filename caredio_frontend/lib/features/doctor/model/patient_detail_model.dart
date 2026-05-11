@@ -1,14 +1,16 @@
 class HrvData {
-  final String interval;
-  final List<double> values;
+  final DateTime measuredAt;
+  final Map<String, double?> features;
 
-  HrvData({required this.interval, required this.values});
+  HrvData({required this.measuredAt, required this.features});
 
-  factory HrvData.fromRow(List<String> cols) {
-    double parse(String v) => double.tryParse(v.trim()) ?? 0.0;
+  factory HrvData.fromJson(Map<String, dynamic> json) {
+    final rawFeatures = json['data']['features'] as Map<String, dynamic>;
     return HrvData(
-      interval: cols[0].trim(),
-      values: cols.sublist(4).map(parse).toList(),
+      measuredAt: DateTime.parse(json['data']['measured_at']),
+      features: rawFeatures.map(
+        (k, v) => MapEntry(k, v == null ? null : (v as num).toDouble()),
+      ),
     );
   }
 }

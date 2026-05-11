@@ -7,6 +7,7 @@ from ..models.recording import RecordSession, Batch, Preprocessing, Signal, Batc
 from ..models.analysis import Feature, PredictResult, PredictFeature
 from ..models.alert import Alert
 from ..models.user import Patient
+from ...core.datetime_utils import ensure_aware_utc
 
 
 def _commit(db: Session, obj):
@@ -42,11 +43,31 @@ def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
     return db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
 
+def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    latest_session = (
+        db.query(RecordSession)
+        .filter(RecordSession.patient_id == patient_id)
+        .order_by(RecordSession.created_at.desc())
+        .first()
+    )
+
+    if latest_session is None:
+        return None
+
+    if latest_session.status in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
+        return latest_session
+
+    return None
+
+
 def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSession]:
     obj = get_session(db, session_id)
     if not obj:
         return None
+    datetime_fields = {"start_at", "end_at", "created_at"}
     for key, value in kwargs.items():
+        if key in datetime_fields and value is not None:
+            value = ensure_aware_utc(value, field_name=key)
         setattr(obj, key, value)
     try:
         db.commit()
@@ -174,6 +195,14 @@ def get_patient_by_session(db: Session, session_id: int) -> Optional[Patient]:
     return db.query(Patient).filter(Patient.id == session.patient_id).first()
 
 
+def get_patient_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Patient]:
+    return (
+        db.query(Patient)
+        .filter(Patient.keycloak_id == keycloak_id, Patient.deleted_at.is_(None))
+        .first()
+    )
+
+
 def create_alert(
     db: Session,
     doctor_id: int,
@@ -194,9 +223,9 @@ def create_alert(
     return _commit(db, obj)
 
 
-def create_lost_signal(db: Session, batch_id: int, seq_no: int, segment_seconds: int = 10) -> Signal:
+def create_lost_signal(db: Session, batch_id: int, seq_no: int, session_id: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal + BatchSignal 생성."""
-    obj = Signal(seq_no=seq_no, duration=segment_seconds, status="LOST")
+    obj = Signal(session_id=session_id, seq_no=seq_no, duration=segment_seconds, status="LOST")
     db.add(obj)
     db.flush()  # obj.id 확보
     bs = BatchSignal(
@@ -237,6 +266,13 @@ def bulk_update_signal_status(db: Session, signal_ids: list[int], status: str) -
     db.commit()
 
 
+def bulk_update_feature_status(db: Session, feature_ids: list[int], status: str) -> None:
+    if not feature_ids:
+        return
+    db.query(Feature).filter(Feature.id.in_(feature_ids)).update({"status": status}, synchronize_session=False)
+    db.commit()
+
+
 def create_signal_with_batch(
     db: Session,
     session_id: int,
@@ -248,7 +284,15 @@ def create_signal_with_batch(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
+    status: str = "BUFFERED",
 ) -> tuple[Signal, Batch]:
+    if start_at is not None:
+        start_at = ensure_aware_utc(start_at, field_name="start_at")
+    if end_at is not None:
+        end_at = ensure_aware_utc(end_at, field_name="end_at")
+    if send_at is not None:
+        send_at = ensure_aware_utc(send_at, field_name="send_at")
+
     signal = Signal(
         session_id=session_id,
         seq_no=seq_no,
@@ -258,7 +302,7 @@ def create_signal_with_batch(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
-        status="BUFFERED",
+        status=status,
     )
     batch = Batch(
         session_id=session_id,
@@ -288,6 +332,13 @@ def create_signal(
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
 ) -> Signal:
+    if start_at is not None:
+        start_at = ensure_aware_utc(start_at, field_name="start_at")
+    if end_at is not None:
+        end_at = ensure_aware_utc(end_at, field_name="end_at")
+    if send_at is not None:
+        send_at = ensure_aware_utc(send_at, field_name="send_at")
+
     obj = Signal(
         session_id=session_id,
         seq_no=seq_no,

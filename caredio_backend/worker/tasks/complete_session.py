@@ -1,17 +1,19 @@
 # worker/tasks/complete_session.py
 
+import pickle
 import structlog
-from sqlalchemy import func
 
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
-from worker.pipeline.signal import window_length, clear_window
-from worker.pipeline.feature import clear_features
+from worker.pipeline.signal import window_length, get_window, clear_window
+from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
-from packages.core.log_helper import task_audit_log
+from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
+from packages.core.audit.log_helper import task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, Batch, BatchSignal, RecordSession
-from packages.db.crud.caredio import update_session
+from packages.db.models.recording import Signal, BatchSignal, RecordSession
+from packages.db.models.analysis import Feature, PredictFeature
+from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
 
 log = structlog.get_logger("worker.tasks.complete_session")
@@ -20,15 +22,37 @@ RETRY_COUNTDOWN = 5   # 미처리 신호 남아있을 때 재시도 간격(초)
 MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 
+def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
+    """Return the target status and whether it waits for S3 migration."""
+    if session_status == "TERMINATED_BY_TIMEOUT":
+        return "TERMINATED_BY_TIMEOUT", False
+
+    if session_status == "COMPLETING":
+        return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
+
+    if session_status == "COMPLETING_WITH_TIMEOUT":
+        return "COMPLETED_WITH_TIMEOUT", True
+
+    if session_status in {"TIMEOUT", "TIMEOUT_PROCESSING"}:
+        return "COMPLETED_WITH_TIMEOUT", True
+
+    if has_gap:
+        return "COMPLETED_WITH_GAP", False
+
+    return session_status or "COMPLETED", False
+
+
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
 @task_audit_log(task_name="celery.complete_session")
 def complete_session(self, session_id: int):
     sid = str(session_id)
 
-    # 1. buffer / signal window 처리가 완료될 때까지 대기
+    # 1. 수신 buffer(redis_buffer)가 비워질 때까지 대기
+    #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
     buf_len = buffer_length(sid)
     win_len = window_length(sid)
-    if buf_len > 0 or win_len > 0:
+    if buf_len > 0:
+    # if buf_len > 0:
         log.info(
             "complete_session_waiting",
             session_id=session_id,
@@ -37,48 +61,118 @@ def complete_session(self, session_id: int):
         )
         raise self.retry(countdown=RETRY_COUNTDOWN)
 
+    log.info(
+        "complete_session_ready_for_migration",
+        session_id=session_id,
+        buf_len=buf_len,
+        win_len=win_len,
+    )
+
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
+    patient_id = None
     try:
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
         session_status = session.status if session else None
+        patient_id = session.patient_id if session else None
 
-        # LOST는 항상 BatchSignal 레코드를 가짐 (create_lost_signal 보장)
-        # DROPPED는 window 완성 전 gap 시 BatchSignal 없을 수 있어 제외
         has_gap = (
             db.query(Signal)
-            .join(BatchSignal, Signal.id == BatchSignal.signal_id)
-            .join(Batch, BatchSignal.batch_id == Batch.id)
-            .filter(
-                Batch.session_id == session_id,
-                Signal.status == "LOST",
-            )
+            .filter(Signal.session_id == session_id, Signal.status == "LOST")
             .first()
             is not None
         )
 
-        if session_status == "TIMEOUT_PROCESSING":
-            final_status = "COMPLETED_WITH_TIMEOUT"
-        elif has_gap:
-            final_status = "COMPLETED_WITH_GAP"
-        else:
-            final_status = "COMPLETED"
+        final_status, defer_status_update_until_s3 = _completion_status(session_status, has_gap)
 
-        update_session(db, session_id, status=final_status)
-        log.info("session_completed", session_id=session_id, status=final_status)
+        if defer_status_update_until_s3:
+            log.info(
+                "session_completion_waiting_for_s3",
+                session_id=session_id,
+                current_status=session_status,
+                final_status=final_status,
+            )
+        else:
+            update_session(db, session_id, status=final_status)
+            log.info("session_completed", session_id=session_id, status=final_status)
+
+            if patient_id is not None:
+                publish_patient_event(
+                    patient_id=patient_id,
+                    event_type="SESSION_COMPLETED",
+                    data={
+                        "session_id": session_id,
+                        "session_status": final_status,
+                    },
+                )
+                publish_active_session_changed(db, patient_id, reason="SESSION_COMPLETED")
     finally:
         db.close()
 
-    # 3. Redis 정리
+    # 3. window 잔여 신호 DROPPED 처리 후 Redis 정리
+    window_raw = get_window(sid)
+    if window_raw:
+        remaining_ids = [pickle.loads(r)["signal_id"] for r in window_raw]
+        db = SessionLocal()
+        try:
+            done_ids = {
+                row[0] for row in
+                db.query(BatchSignal.signal_id)
+                .filter(BatchSignal.signal_id.in_(remaining_ids))
+                .distinct()
+                .all()
+            }
+            dropped_ids = [i for i in remaining_ids if i not in done_ids]
+            if done_ids:
+                bulk_update_signal_status(db, list(done_ids), "DONE")
+            if dropped_ids:
+                bulk_update_signal_status(db, dropped_ids, "DROPPED")
+        finally:
+            db.close()
+
     clear_window(sid)
+
+    # feature 잔여 처리: PredictFeature 기록 있음(예측 기여) → DONE, 없음 → DROPPED
+    features_raw = get_features(sid)
+    if features_raw:
+        remaining_feature_ids = [pickle.loads(r)["batch_id"] for r in features_raw]
+        db = SessionLocal()
+        try:
+            done_feature_ids = {
+                row[0] for row in
+                db.query(PredictFeature.feature_id)
+                .filter(PredictFeature.feature_id.in_(remaining_feature_ids))
+                .distinct()
+                .all()
+            }
+            dropped_feature_ids = [i for i in remaining_feature_ids if i not in done_feature_ids]
+            if done_feature_ids:
+                bulk_update_feature_status(db, list(done_feature_ids), "DONE")
+            if dropped_feature_ids:
+                bulk_update_feature_status(db, dropped_feature_ids, "DROPPED")
+        finally:
+            db.close()
+
     clear_features(sid)
     redis_buffer.delete(f"last_seq:{sid}")
     redis_buffer.delete(f"gap_wait:{sid}")
 
+    # timeout task 취소 (정상 종료 시 불필요한 강제 종료 방지)
+    timeout_task_id = redis_buffer.get(f"timeout_task:{sid}")
+    if timeout_task_id:
+        celery_app.control.revoke(timeout_task_id.decode())
+        redis_buffer.delete(f"timeout_task:{sid}")
+
     # 4. NFS → S3 이관 (세션 완전 종료 후 단 한 번)
     db = SessionLocal()
     try:
+        log.info("s3_migration_call_start", session_id=session_id)
         result = migrate_session_to_s3(db, session_id)
+        log.info(
+            "s3_migration_call_complete",
+            session_id=session_id,
+            result=result,
+        )
         log.info(
             "s3_migration_complete",
             session_id=session_id,
@@ -90,6 +184,14 @@ def complete_session(self, session_id: int):
                 "s3_migration_partial_failure",
                 session_id=session_id,
                 failed_items=result["failed_items"],
+            )
+        elif defer_status_update_until_s3:
+            update_session(db, session_id, status=final_status)
+            log.info(
+                "session_completed",
+                session_id=session_id,
+                status=final_status,
+                completed_after="s3_migration",
             )
     except Exception as ex:
         log.error("s3_migration_failed", session_id=session_id, error=str(ex))
