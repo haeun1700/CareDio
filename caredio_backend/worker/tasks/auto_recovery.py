@@ -84,7 +84,7 @@ def _recover_session(db, session) -> None:
 
     # BUFFERED 신호 → redis_buffer 복원, seq_no 순
     buffered = sorted(
-        [s for s in non_lost_signals if s.status == "BUFFERED"],
+        [s for s in non_lost_signals if s.status in {"WAITING", "BUFFERED"}],
         key=lambda s: s.seq_no,
     )
     for signal in buffered:

@@ -11,6 +11,7 @@
 
 import time
 import pickle
+import structlog
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_buffer, redis_signal, SEGMENT_SECONDS, BATCH_WINDOW_KEY_PREFIX
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
@@ -27,6 +28,7 @@ from packages.db.crud.caredio import (
 )
 
 TASK_NAME           = "celery.check_new_signals"
+log = structlog.get_logger("worker.tasks.check_new_signals")
 LOCK_KEY            = "processing_lock"
 LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
 LAST_SEQ_PREFIX     = "last_seq:"
@@ -137,6 +139,46 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
 
 # ── window push ───────────────────────────────────────────────────
 
+def _handle_unreliable(
+    session_id: str,
+    signal_id: int,
+    seq_no: int,
+    receive_delay_sec: float | None = None,
+    unreliable_reasons: list[str] | None = None,
+) -> None:
+    """UNRELIABLE signal: reset analysis windows and advance seq continuity."""
+    window_signal_ids = [
+        pickle.loads(raw)["signal_id"]
+        for raw in get_window(session_id)
+    ]
+
+    clear_window(session_id)
+    clear_features(session_id)
+    redis_buffer.delete(_gap_wait_key(session_id))
+
+    db = SessionLocal()
+    try:
+        update_signal_status(db, signal_id, "UNRELIABLE")
+        if window_signal_ids:
+            bulk_update_signal_status(db, window_signal_ids, "DROPPED")
+    finally:
+        db.close()
+
+    _set_last_seq(session_id, seq_no)
+
+    celery_step(
+        "signal_unreliable",
+        task_name=TASK_NAME,
+        level="warning",
+        session_id=session_id,
+        signal_id=signal_id,
+        seq_no=seq_no,
+        receive_delay_sec=receive_delay_sec,
+        unreliable_reasons=unreliable_reasons or [],
+        dropped_signal_ids=window_signal_ids,
+    )
+
+
 def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: bytes, config) -> None:
     N = config.redis_signals_max_count
     current_len = push_to_window(session_id, segment_raw)
@@ -208,7 +250,16 @@ def _process_session(session_id: str, config) -> None:
             if segment["seq_no"] == expected_seq:
                 # 기다리던 segment 도착
                 redis_buffer.delete(_gap_wait_key(session_id))
-                _push_to_signals(session_id, segment["signal_id"], expected_seq, segment_raw, config)
+                if segment.get("status") == "UNRELIABLE":
+                    _handle_unreliable(
+                        session_id,
+                        segment["signal_id"],
+                        expected_seq,
+                        segment.get("receive_delay_sec"),
+                        segment.get("unreliable_reasons"),
+                    )
+                else:
+                    _push_to_signals(session_id, segment["signal_id"], expected_seq, segment_raw, config)
 
                 # 보관해둔 out-of-order segment를 buffer 앞에 되돌려 다음 틱에서 처리
                 pending_raw = gap_info.get("pending_raw")
@@ -246,6 +297,16 @@ def _process_session(session_id: str, config) -> None:
             })
             redis_buffer.set(_gap_wait_key(session_id), gap_info)
             return
+
+    if segment.get("status") == "UNRELIABLE":
+        _handle_unreliable(
+            session_id,
+            signal_id,
+            seq_no,
+            segment.get("receive_delay_sec"),
+            segment.get("unreliable_reasons"),
+        )
+        return
 
     _push_to_signals(session_id, signal_id, seq_no, segment_raw, config)
 

@@ -1,6 +1,5 @@
 import io
 import pickle
-from packages.core.integrity import compute_and_verify_on_upload
 import structlog
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +7,8 @@ from typing import Optional
 from packages.core.audit.log_helper import access_log, access_step
 from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
+from packages.core.integrity import compute_and_verify_on_upload
+from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
@@ -18,7 +19,7 @@ from starlette import status
 from fast_api.api.dependencies import require_patient, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
-from packages.core.redis_client import get_redis_buffer
+from packages.core.redis_client import get_redis_buffer, get_redis_signal, get_redis_feature
 from fast_api.celery_client import celery_app, complete_session, terminate_session_by_timeout, mark_session_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
@@ -31,6 +32,8 @@ from packages.db.crud.caredio import (
     get_last_signal,
     create_signal_with_batch,
     get_patient_by_keycloak_id,
+    bulk_update_signal_status,
+    bulk_update_feature_status,
 )
 from packages.db.crud.system import get_latest_config
 from packages.schemas.session import (
@@ -44,6 +47,11 @@ router = APIRouter()
 
 MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
 SESSION_MARK_TIMEOUT_SEC = 60
+SIGNAL_UNRELIABLE_THRESHOLD_SEC = 5
+
+
+def _is_sha256_hex(value: str) -> bool:
+    return len(value) == 64 and all(char in "0123456789abcdef" for char in value)
 
 
 def _schedule_session_mark_timeout(session_id: int) -> None:
@@ -69,6 +77,127 @@ def _get_signal_window_count(db: Session) -> int:
             detail="Analysis config is not configured.",
         )
     return config.redis_signals_max_count
+
+
+def _is_unreliable_signal(send_time: datetime, received_at: datetime) -> tuple[bool, float]:
+    receive_delay_sec = abs((received_at - send_time).total_seconds())
+    return receive_delay_sec >= SIGNAL_UNRELIABLE_THRESHOLD_SEC, receive_delay_sec
+
+
+def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -> tuple[str, str | None]:
+    computed_hash = compute_sha256_from_bytes(raw_bytes)
+    normalized_hash = (expected_hash or "").strip().lower()
+
+    if not _is_sha256_hex(normalized_hash):
+        access_step(
+            "hash_invalid_on_upload",
+            step="hash_verify",
+            action="hash.upload_verify",
+            task_name="integrity.upload_hash_verify",
+            level="warning",
+            target=target_id,
+            reason="invalid_hash_format",
+            expected_len=len(normalized_hash),
+            actual_len=len(computed_hash),
+        )
+        return computed_hash, "hash_invalid"
+
+    if computed_hash != normalized_hash:
+        access_step(
+            "hash_mismatch_on_upload",
+            step="hash_verify",
+            action="hash.upload_verify",
+            task_name="integrity.upload_hash_verify",
+            level="warning",
+            target=target_id,
+            reason="hash_mismatch",
+            expected_prefix=normalized_hash[:16],
+            expected_suffix=normalized_hash[-8:],
+            actual_prefix=computed_hash[:16],
+            actual_suffix=computed_hash[-8:],
+        )
+        return computed_hash, "hash_mismatch"
+
+    access_step(
+        "hash_verified_on_upload",
+        step="hash_verify",
+        action="hash.upload_verify",
+        task_name="integrity.upload_hash_verify",
+        target=target_id,
+        sha256=computed_hash[:12],
+    )
+    return computed_hash, None
+
+
+def _decode_redis_items(raw_items: list[bytes]) -> list[dict]:
+    items = []
+    for raw in raw_items:
+        try:
+            item = pickle.loads(raw)
+        except Exception:
+            continue
+        if isinstance(item, dict):
+            items.append(item)
+    return items
+
+
+def _clear_analysis_windows_for_unreliable(db: Session, session_id: int, seq_no: int) -> tuple[list[int], list[int]]:
+    sid = str(session_id)
+    signal_redis = get_redis_signal()
+    feature_redis = get_redis_feature()
+    buffer_redis = get_redis_buffer()
+
+    signal_key = f"signals:{sid}"
+    feature_key = f"features:{sid}"
+
+    signal_items = _decode_redis_items(signal_redis.lrange(signal_key, 0, -1))
+    feature_items = _decode_redis_items(feature_redis.lrange(feature_key, 0, -1))
+
+    signal_ids = [
+        item["signal_id"]
+        for item in signal_items
+        if item.get("signal_id") is not None
+    ]
+    feature_ids = [
+        item["batch_id"]
+        for item in feature_items
+        if item.get("batch_id") is not None
+    ]
+
+    if signal_ids:
+        bulk_update_signal_status(db, signal_ids, "DROPPED")
+    if feature_ids:
+        bulk_update_feature_status(db, feature_ids, "DROPPED")
+
+    signal_redis.delete(signal_key)
+    feature_redis.delete(feature_key)
+    buffer_redis.delete(f"gap_wait:{sid}")
+    buffer_redis.set(f"last_seq:{sid}", seq_no)
+
+    return signal_ids, feature_ids
+
+
+def _validate_signal_timing(db: Session, session_id: int, start_at: datetime) -> None:
+    previous = (
+        db.query(Signal)
+        .filter(Signal.session_id == session_id, Signal.end_at.isnot(None))
+        .filter(~Signal.status.in_(("UNRELIABLE", "DELAYED", "LOST", "DROPPED")))
+        .order_by(Signal.end_at.desc())
+        .first()
+    )
+    if previous and previous.end_at and start_at < previous.end_at:
+        log.warning(
+            "validation_failed",
+            reason="SIGNAL_START_BEFORE_PREVIOUS_END",
+            session_id=session_id,
+            previous_seq_no=previous.seq_no,
+            previous_end_at=previous.end_at.isoformat(),
+            start_at=start_at.isoformat(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="start_at must be greater than or equal to previous signal end_at.",
+        )
 
 
 def _get_current_patient(db: Session, current_user: AuthUser):
@@ -191,6 +320,8 @@ async def send_record(
     seq_no: int = Form(...),
     start_at: datetime = Form(...),
     duration: int = Form(...),
+    send_time: datetime = Form(...),
+    fs: Optional[int] = Form(None),
     file: UploadFile = File(..., description="CSV 신호 파일"),
     hash: str = Form(..., description="SHA-256 무결성 해시"),
     current_user: AuthUser = Depends(require_patient),
@@ -209,8 +340,11 @@ async def send_record(
 
         try:
             start_at = ensure_aware_utc(start_at, field_name="start_at")
+            send_time = ensure_aware_utc(send_time, field_name="send_time")
         except ValueError as ex:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
+        if duration <= 0:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="duration must be greater than 0.")
 
         # 1. 세션 유효성 검사
         # 활성 세션은 end_at 이 비어 있고 RECORDING / TIMEOUT / TIMEOUT_PROCESSING 상태만 허용한다.
@@ -226,6 +360,12 @@ async def send_record(
         if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
             log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
+        if fs is not None:
+            if fs <= 0:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="fs must be greater than 0.")
+            if session.fs is not None and fs != session.fs:
+                log.warning("validation_failed", reason="FS_MISMATCH", session_id=session_id, session_fs=session.fs, signal_fs=fs)
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="fs does not match session fs.")
 
         # 2. seq_no 연속성 검증 + 60초 갭 검사
         last_signal = get_last_signal(db, session_id)
@@ -283,6 +423,7 @@ async def send_record(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Duplicate seq_no={seq_no} for session {session_id}.",
             )
+        _validate_signal_timing(db, session_id, start_at)
 
         # 3. CSV 파일 읽기 및 NFS 저장
         raw_bytes = await file.read()
@@ -298,26 +439,28 @@ async def send_record(
         #     signal_file.unlink(missing_ok=True)
         #     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
         # 4. ★ 해시 검증 (새 hash_util 사용) ★
-        try:
-            computed_hash = compute_and_verify_on_upload(
-                raw_data=raw_bytes,
-                expected_hash=hash,
-                target_id=f"session_id={session_id}, seq_no={seq_no}",
-            )
-        except ValueError:
-            signal_file.unlink(missing_ok=True)
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Hash mismatch."
-            )
+        computed_hash, hash_unreliable_reason = _compute_hash_status(
+            raw_bytes,
+            hash,
+            target_id=f"session_id={session_id}, seq_no={seq_no}",
+        )
 
         # 5. signal DB 기록 — batch 매핑은 후속 단계(슬라이딩 윈도우 로직)에서 batch_signal 로 처리
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
+        server_received_at = datetime.now(timezone.utc)
+        is_time_unreliable, receive_delay_sec = _is_unreliable_signal(send_time, server_received_at)
+        unreliable_reasons = []
+        if hash_unreliable_reason:
+            unreliable_reasons.append(hash_unreliable_reason)
+        if is_time_unreliable:
+            unreliable_reasons.append("receive_time_gap")
+        is_unreliable = bool(unreliable_reasons)
 
         # TIMEOUT / TIMEOUT_PROCESSING: 한번 갭 발생 후 수신된 신호는 전부 DELAYED
         if entry_status in ("TIMEOUT", "TIMEOUT_PROCESSING"):
+            signal_status = "UNRELIABLE" if is_unreliable else "DELAYED"
             signal, batch = create_signal_with_batch(
                 db,
                 session_id=session_id,
@@ -328,16 +471,41 @@ async def send_record(
                 end_at=end_at,
                 file_path=str(signal_file),
                 hash_value=computed_hash,
-                send_at=datetime.now(timezone.utc),
-                status="DELAYED",
+                send_at=server_received_at,
+                status=signal_status,
             )
-            log.warning("signal_delayed_on_timeout", session_id=session_id, seq_no=seq_no, signal_id=signal.id)
+            log.warning(
+                "signal_unreliable" if is_unreliable else "signal_delayed_on_timeout",
+                session_id=session_id,
+                seq_no=seq_no,
+                signal_id=signal.id,
+                send_time=send_time.isoformat(),
+                server_received_at=server_received_at.isoformat(),
+                receive_delay_sec=round(receive_delay_sec, 3),
+                unreliable_reasons=unreliable_reasons,
+            )
+            if is_unreliable:
+                dropped_signal_ids, dropped_feature_ids = _clear_analysis_windows_for_unreliable(db, session_id, seq_no)
+                access_step(
+                    "signal_unreliable",
+                    step="signal_unreliable",
+                    action=AuditAction.SIGNAL_SEND,
+                    task_name="session.send",
+                    level="warning",
+                    session_id=session_id,
+                    signal_id=signal.id,
+                    seq_no=seq_no,
+                    unreliable_reasons=unreliable_reasons,
+                    receive_delay_sec=round(receive_delay_sec, 3),
+                    dropped_signal_ids=dropped_signal_ids,
+                    dropped_feature_ids=dropped_feature_ids,
+                )
             return SendRecordResponse(
                 session_id=session_id,
                 seq_no=seq_no,
                 signal_id=signal.id,
-                status="DELAYED",
-                message="Signal delayed due to session timeout.",
+                status=signal_status,
+                message="Signal received but marked unreliable." if is_unreliable else "Signal delayed due to session timeout.",
             )
 
         signal, batch = create_signal_with_batch(
@@ -350,8 +518,48 @@ async def send_record(
             end_at=end_at,
             file_path=str(signal_file),
             hash_value=computed_hash,
-            send_at=datetime.now(timezone.utc),
+            send_at=server_received_at,
+            status="UNRELIABLE" if is_unreliable else "WAITING",
         )
+
+        if is_unreliable:
+            dropped_signal_ids, dropped_feature_ids = _clear_analysis_windows_for_unreliable(db, session_id, seq_no)
+            log.warning(
+                "signal_unreliable",
+                session_id=session_id,
+                seq_no=seq_no,
+                signal_id=signal.id,
+                batch_id=batch.id,
+                send_time=send_time.isoformat(),
+                server_received_at=server_received_at.isoformat(),
+                receive_delay_sec=round(receive_delay_sec, 3),
+                threshold_sec=SIGNAL_UNRELIABLE_THRESHOLD_SEC,
+                unreliable_reasons=unreliable_reasons,
+                dropped_signal_ids=dropped_signal_ids,
+                dropped_feature_ids=dropped_feature_ids,
+            )
+            access_step(
+                "signal_unreliable",
+                step="signal_unreliable",
+                action=AuditAction.SIGNAL_SEND,
+                task_name="session.send",
+                level="warning",
+                session_id=session_id,
+                signal_id=signal.id,
+                seq_no=seq_no,
+                unreliable_reasons=unreliable_reasons,
+                receive_delay_sec=round(receive_delay_sec, 3),
+                dropped_signal_ids=dropped_signal_ids,
+                dropped_feature_ids=dropped_feature_ids,
+            )
+            _schedule_session_mark_timeout(session_id)
+            return SendRecordResponse(
+                session_id=session_id,
+                seq_no=seq_no,
+                signal_id=signal.id,
+                status="UNRELIABLE",
+                message="Signal discarded as unreliable. Please correct device time and retry with synchronized UTC send_time.",
+            )
 
         # 6. CSV → numpy array → Redis buffer push
         # shape 고정: (2500, n_channels) — 250Hz × 10초
@@ -363,6 +571,11 @@ async def send_record(
             "seq_no": seq_no,
             "data": arr.tobytes(),
             "start_at": utc_isoformat(start_at),
+            "send_time": utc_isoformat(send_time),
+            "fs": fs if fs is not None else session.fs,
+            "status": signal.status,
+            "receive_delay_sec": receive_delay_sec,
+            "unreliable_reasons": unreliable_reasons,
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
         _schedule_session_mark_timeout(session_id)
