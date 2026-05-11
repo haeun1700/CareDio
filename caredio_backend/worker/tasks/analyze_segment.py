@@ -63,7 +63,7 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
 
 def _handle_soft_limit(session_id: str, task_name: str) -> None:
     count = increment_soft_limit_fail(session_id)
-    log.error("soft_time_limit_exceeded", session_id=session_id, task=task_name, consecutive=count)
+    celery_step("soft_time_limit_exceeded", task_name=task_name, level="error", session_id=session_id, consecutive=count)
     if count >= SOFT_LIMIT_MAX_CONSECUTIVE:
         reset_soft_limit_fail(session_id)
         db = SessionLocal()
@@ -177,18 +177,11 @@ def analyze_segment(session_id: str, batch_id: int):
             if feature_name not in result.hrv
         ]
         if null_hrv_features or missing_hrv_features:
-            log.warning(
-                "analyze_hrv_feature_quality_issue",
-                session_id=session_id,
-                batch_id=batch_id,
-                n_signals=len(signal_ids),
-                n_peaks_raw=result.n_raw,
-                n_peaks_cleaned=result.n_cleaned,
-                rr_count=max(result.n_cleaned - 1, 0),
-                null_features=null_hrv_features,
-                missing_features=missing_hrv_features,
-                hrv_error=result.error or None,
-            )
+            celery_step("analyze_hrv_feature_quality_issue", task_name=TASK_NAME, level="warning",
+                        session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids),
+                        n_peaks_raw=result.n_raw, n_peaks_cleaned=result.n_cleaned,
+                        rr_count=max(result.n_cleaned - 1, 0), null_features=null_hrv_features,
+                        missing_features=missing_hrv_features, hrv_error=result.error or None)
 
         create_feature(db, batch_id, features=result.hrv, status="QUEUED")
 

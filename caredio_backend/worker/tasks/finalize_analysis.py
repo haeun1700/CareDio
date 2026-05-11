@@ -29,7 +29,7 @@ ALERT_THRESHOLD = 0.5
 
 def _handle_soft_limit(session_id: str) -> None:
     count = increment_soft_limit_fail(session_id)
-    log.error("soft_time_limit_exceeded", session_id=session_id, task="finalize_analysis", consecutive=count)
+    celery_step("soft_time_limit_exceeded", task_name="celery.finalize_analysis", level="error", session_id=session_id, consecutive=count)
     if count >= SOFT_LIMIT_MAX_CONSECUTIVE:
         reset_soft_limit_fail(session_id)
         db = SessionLocal()

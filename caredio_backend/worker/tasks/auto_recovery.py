@@ -5,6 +5,7 @@
 
 import pickle
 import numpy as np
+from datetime import datetime, timezone
 from pathlib import Path
 from celery.signals import worker_ready
 
@@ -138,7 +139,6 @@ def _recover_session(db, session) -> None:
             default=session.start_at,
         )
         if last_active:
-            from datetime import datetime, timezone
             elapsed = (datetime.now(timezone.utc) - last_active).total_seconds()
             remaining = max(int(3600 - elapsed), 60)
             celery_app.send_task(
