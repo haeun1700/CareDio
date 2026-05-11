@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
+import structlog
 
 from packages.core.config import settings
 from packages.core.hash_util import compute_sha256_from_file
@@ -44,6 +45,7 @@ from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
 
 TASK_NAME = "celery.analyze_segment"
+log = structlog.get_logger("worker.tasks.analyze_segment")
 
 
 # ── NFS 저장 ──────────────────────────────────────────────────────
