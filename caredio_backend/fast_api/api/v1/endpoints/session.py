@@ -133,7 +133,7 @@ def start_record(
         update_session(db, session.id, file_path=str(session_dir))
 
         # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
-        batch = create_batch(db, session_id=session.id, batch_duration=300)
+        batch = create_batch(db, session_id=session.id, batch_duration=10 * _get_signal_window_count(db))
         create_preprocessing(db, batch_id=batch.id)
 
         mark_session_timeout.apply_async(args=[session.id], countdown=60)
