@@ -41,10 +41,13 @@ Docker 이미지 및 주요 오픈소스 의존성의 추적성을 확보하기 
 
 ### 2.4 Admin / DevOps
 
-- Jenkins
-- Flower
-- n8n
-- Filebrowser
+다음 구성요소는 CI/CD, 모니터링, 자동화, 파일 관리 등 운영 보조 목적의 Admin / DevOps 도구로,
+SBOM 범위에는 포함한다. 다만 ECG 분석 서비스의 필수 런타임 구성요소로 분류하지 않는다.
+
+- Jenkins: CI/CD 운영 도구. SBOM 범위에 포함
+- Flower: Celery 모니터링 도구. 필수 런타임 구성요소에서는 제외
+- n8n: 운영 자동화 도구. 필수 런타임 구성요소에서는 제외
+- Filebrowser: 파일 관리 보조 도구. 필수 런타임 구성요소에서는 제외
 
 ## 3. 생성 기준
 
