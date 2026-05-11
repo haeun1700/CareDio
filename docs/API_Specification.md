@@ -117,6 +117,19 @@ Authorization: Bearer <access_token>
 `Auth`가 `Not declared`인 API는 OpenAPI 문서상 보안 스키마가 선언되지 않은 상태를 의미한다.
 실제 접근 제어 여부는 구현 코드와 운영 정책 기준으로 별도 확인한다.
 
+### 6.1 인증 미선언 API 관리
+
+다음 API는 현재 OpenAPI 문서상 `security` 항목이 선언되어 있지 않다.
+
+| Endpoint | Method | 현재 상태 | 관리 방침 |
+|---|---|---|---|
+| `/api/v1/audit-logs` | GET | 내부 개발용 API로 인증 미선언 의도됨 | 운영 외부 공개 대상 아님 |
+| `/api/v1/medication-diary/` | GET, POST | 현재 JWT 인증 미적용 상태 | 기업 연계 기능 반영 후 JWT 인증 추가 예정 |
+| `/api/v1/medication-diary/{diary_id}` | GET, PATCH, DELETE | 현재 JWT 인증 미적용 상태 | 기업 연계 기능 반영 후 JWT 인증 추가 예정 |
+
+`Auth = Not declared`는 OpenAPI 문서상 Bearer Token security schema가 선언되지 않았음을 의미한다.
+Medication Diary API는 추후 JWT 인증 적용 후 OpenAPI 원본과 API 명세서를 재생성한다.
+
 ## 7. 공통 오류
 
 | HTTP Status | 설명 |
