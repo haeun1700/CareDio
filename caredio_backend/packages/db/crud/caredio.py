@@ -325,6 +325,7 @@ def create_signal_with_batch(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
+    received_at: Optional[datetime] = None,
     status: str = "BUFFERED",
 ) -> tuple[Signal, Batch]:
     if start_at is not None:
@@ -333,6 +334,8 @@ def create_signal_with_batch(
         end_at = ensure_aware_utc(end_at, field_name="end_at")
     if send_at is not None:
         send_at = ensure_aware_utc(send_at, field_name="send_at")
+    if received_at is not None:
+        received_at = ensure_aware_utc(received_at, field_name="received_at")
 
     signal = Signal(
         session_id=session_id,
@@ -343,6 +346,7 @@ def create_signal_with_batch(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
+        received_at=received_at,
         status=status,
     )
     batch = Batch(
@@ -372,6 +376,7 @@ def create_signal(
     file_path: Optional[str] = None,
     hash_value: Optional[str] = None,
     send_at: Optional[datetime] = None,
+    received_at: Optional[datetime] = None,
 ) -> Signal:
     if start_at is not None:
         start_at = ensure_aware_utc(start_at, field_name="start_at")
@@ -379,6 +384,8 @@ def create_signal(
         end_at = ensure_aware_utc(end_at, field_name="end_at")
     if send_at is not None:
         send_at = ensure_aware_utc(send_at, field_name="send_at")
+    if received_at is not None:
+        received_at = ensure_aware_utc(received_at, field_name="received_at")
 
     obj = Signal(
         session_id=session_id,
@@ -389,6 +396,7 @@ def create_signal(
         file_path=file_path,
         hash=hash_value,
         send_at=send_at,
+        received_at=received_at,
         status="BUFFERED",
     )
     return _commit(db, obj)

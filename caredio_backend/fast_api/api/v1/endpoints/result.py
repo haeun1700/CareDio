@@ -149,6 +149,7 @@ def get_result_list(
         RecordSession.status.in_([
             "COMPLETED",
             "COMPLETED_WITH_GAP",
+            "COMPLETED_WITH_TIMEOUT",
             "TERMINATED_BY_TIMEOUT",
         ])
     ).order_by(RecordSession.created_at.desc()).all()

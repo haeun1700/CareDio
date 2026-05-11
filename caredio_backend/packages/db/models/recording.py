@@ -90,6 +90,7 @@ class Signal(Base):
     hash = Column(Text, nullable=True)
     status = Column(String(50), nullable=True, default="WAITING")
     send_at = Column(DateTime(timezone=True), nullable=True)
+    received_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 

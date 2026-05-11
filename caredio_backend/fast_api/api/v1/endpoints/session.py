@@ -471,7 +471,8 @@ async def send_record(
                 end_at=end_at,
                 file_path=str(signal_file),
                 hash_value=computed_hash,
-                send_at=server_received_at,
+                send_at=send_time,
+                received_at=server_received_at,
                 status=signal_status,
             )
             log.warning(
@@ -518,7 +519,8 @@ async def send_record(
             end_at=end_at,
             file_path=str(signal_file),
             hash_value=computed_hash,
-            send_at=server_received_at,
+            send_at=send_time,
+            received_at=server_received_at,
             status="UNRELIABLE" if is_unreliable else "WAITING",
         )
 
@@ -646,6 +648,13 @@ def finish_record(
                 reason="FINAL_SEQ_NO_MISMATCH",
                 expected=last_signal.seq_no,
                 received=body.final_seq_no,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"final_seq_no must match the last received seq_no "
+                    f"({last_signal.seq_no})."
+                ),
             )
 
         # 3. 세션 완료 처리
