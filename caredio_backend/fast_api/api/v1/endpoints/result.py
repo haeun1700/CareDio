@@ -16,12 +16,11 @@ from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_log, access_step, get_today_log_filename
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.redis_client import get_redis
-from packages.core.realtime_events import get_patient_channel
+from packages.core.realtime_events import get_patient_channel, build_active_session_payload
 from packages.db.session import get_db
 from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
 from packages.db.models.analysis import Feature, PredictResult
 from packages.db.models.user import Doctor, Patient
-from packages.db.crud.caredio import get_active_session_by_patient
 
 log = structlog.get_logger("result")
 router = APIRouter()
@@ -484,7 +483,7 @@ async def realtime_patient(
         "event_type": "PATIENT_SNAPSHOT",
         "data": {
             "patient_id": patient_id,
-            "active_session": get_active_session_by_patient(db, patient_id),
+            "active_session": build_active_session_payload(db, patient_id),
             "occurred_at": now.isoformat(),
         },
     }
