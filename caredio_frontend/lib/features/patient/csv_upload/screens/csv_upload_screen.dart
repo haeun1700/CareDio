@@ -129,8 +129,12 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
           'seq_no': seq,
           'start_at': DateTime.now().toUtc().toIso8601String(),
           'duration': 10,
-          'file': MultipartFile.fromBytes(bytes, filename: 'chunk_$seq.csv'),
+          'file': await MultipartFile.fromBytes(
+            bytes,
+            filename: 'chunk_$seq.csv',
+          ),
           'hash': hash,
+          'send_time': DateTime.now().toUtc().toIso8601String(),
         });
 
         await dio.post('/api/v1/session/send', data: formData);
