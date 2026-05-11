@@ -64,7 +64,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
 
     int? sessionId;
     int lastSentSeq = -1;
-    const chunkSize = 250; // ✅ 맨 위로
+    const chunkSize = 2500; // ✅ 맨 위로
 
     try {
       final sessionRes = await dio.post(
