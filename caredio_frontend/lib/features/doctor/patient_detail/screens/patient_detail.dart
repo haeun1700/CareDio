@@ -31,8 +31,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   WebSocketChannel? patientChannel;
   WebSocketChannel? resultChannel;
 
-  final StreamController<HrvData> _liveController =
-      StreamController<HrvData>.broadcast();
+  final StreamController<LiveEvent> _liveController =
+      StreamController<LiveEvent>.broadcast();
 
   final List<String> _liveHeaders = [
     'MeanNN',
@@ -103,42 +103,85 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
     print('[WS] 결과 소켓 연결 시도: $url');
     resultChannel = WebSocketChannel.connect(Uri.parse(url));
 
-    resultChannel!.stream.listen(
-      (message) {
-        try {
-          print('[WS] 결과 소켓 원본: $message');
+    resultChannel!.stream.listen((message) {
+      try {
+        print('[WS] 결과 소켓 원본: $message');
 
-          if (message is! String || !message.startsWith('{')) {
-            print('[WS] JSON 아님, 스킵');
+        if (message is! String || !message.startsWith('{')) {
+          print('[WS] JSON 아님, 스킵');
+          return;
+        }
+
+        final decoded = jsonDecode(message) as Map<String, dynamic>;
+        final eventType = decoded['event_type'];
+
+        // ===== 초기 스냅샷 처리 =====
+        if (eventType == 'SESSION_SNAPSHOT') {
+          print('[WS] SESSION_SNAPSHOT 처리 시작');
+
+          final features = decoded['data']?['features'] as List<dynamic>?;
+
+          if (features == null || features.isEmpty) {
+            print('[WS] snapshot feature 없음');
             return;
           }
 
-          final decoded = jsonDecode(message) as Map<String, dynamic>;
+          final snapshotPoints = features.map<HrvData>((item) {
+            return HrvData(
+              measuredAt: DateTime.parse(item['measured_at']),
+              features: {
+                'MeanNN': item['MeanNN'],
+                'SDNN': item['SDNN'],
+                'RMSSD': item['RMSSD'],
+                'pNN20': item['pNN20'],
+                'pNN50': item['pNN50'],
+                'LF': item['LF'],
+                'HF': item['HF'],
+                'LFHF': item['LFHF'],
+                'SD1': item['SD1'],
+                'SD2': item['SD2'],
+                'SD1SD2': item['SD1SD2'],
+                'ApEn': item['ApEn'],
+                'SampEn': item['SampEn'],
+                'DFA1': item['DFA1'],
+                'DFA2': item['DFA2'],
+                'CorrDim': item['CorrDim'],
+                'MSE': item['MSE'],
+              },
+            );
+          }).toList();
 
-          if (decoded['event_type'] != 'ANALYSIS_UPDATE') {
-            print('[WS] ANALYSIS_UPDATE 아님: ${decoded['event_type']}');
-            return;
-          }
-
-          print('[WS] ANALYSIS_UPDATE 파싱 시도');
-          final point = HrvData.fromJson(decoded);
-
-          print(
-            '[WS] 파싱 성공: measuredAt=${point.measuredAt}, features=${point.features}',
+          _liveController.add(
+            LiveEvent(points: snapshotPoints, isSnapshot: true),
           );
 
-          if (!_liveController.isClosed) {
-            _liveController.add(point);
-            print('[WS] 스트림에 추가 완료');
-          }
-        } catch (e, stack) {
-          print('[WS] 결과 소켓 오류: $e');
-          print(stack);
+          print('[WS] snapshot ${snapshotPoints.length}개 추가 완료');
+
+          print('[WS] snapshot ${features.length}개 추가 완료');
+          return;
         }
-      },
-      onDone: () => print('[WS] 결과 소켓 종료'),
-      onError: (e) => print('[WS] 결과 소켓 에러: $e'),
-    );
+
+        // ===== 실시간 업데이트 처리 =====
+        if (eventType != 'ANALYSIS_UPDATE') {
+          print('[WS] ANALYSIS_UPDATE 아님: $eventType');
+          return;
+        }
+
+        print('[WS] ANALYSIS_UPDATE 파싱 시도');
+
+        final point = HrvData.fromJson(decoded);
+
+        print('[WS] 파싱 성공: measuredAt=${point.measuredAt}');
+
+        if (!_liveController.isClosed) {
+          _liveController.add(LiveEvent(points: [point]));
+          print('[WS] 스트림에 추가 완료');
+        }
+      } catch (e, stack) {
+        print('[WS] 결과 소켓 오류: $e');
+        print(stack);
+      }
+    });
   }
 
   @override
@@ -200,7 +243,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
 }
 
 class _LiveView extends StatefulWidget {
-  final Stream<HrvData> stream;
+  final Stream<LiveEvent> stream;
   final List<String> headers;
 
   const _LiveView({required this.stream, required this.headers});
@@ -211,14 +254,34 @@ class _LiveView extends StatefulWidget {
 
 class _LiveViewState extends State<_LiveView> {
   final List<HrvData> _liveData = [];
-  StreamSubscription<HrvData>? _sub;
+  StreamSubscription<LiveEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
-    _sub = widget.stream.listen((point) {
-      print('[UI] 새 포인트 수신, 총 ${_liveData.length + 1}개');
-      if (mounted) setState(() => _liveData.add(point));
+    _sub = widget.stream.listen((event) {
+      if (!mounted) return;
+
+      setState(() {
+        if (event.isSnapshot) {
+          print('[UI] snapshot ${event.points.length}개 추가');
+
+          _liveData.addAll(event.points);
+        } else {
+          final point = event.points.first;
+
+          final exists = _liveData.any((e) => e.measuredAt == point.measuredAt);
+
+          if (!exists) {
+            _liveData.add(point);
+          }
+        }
+
+        // 시간순 정렬
+        _liveData.sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
+      });
+
+      print('[UI] 현재 총 ${_liveData.length}개');
     });
   }
 
@@ -270,4 +333,11 @@ class EmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+class LiveEvent {
+  final List<HrvData> points;
+  final bool isSnapshot;
+
+  LiveEvent({required this.points, this.isSnapshot = false});
 }
