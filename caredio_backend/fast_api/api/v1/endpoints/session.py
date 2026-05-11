@@ -28,8 +28,6 @@ from packages.db.crud.caredio import (
     get_session,
     get_active_session_by_patient,
     update_session,
-    create_batch,
-    create_preprocessing,
     get_last_signal,
     create_signal_with_batch,
     get_patient_by_keycloak_id,
@@ -131,10 +129,6 @@ def start_record(
         # 2. 세션 디렉토리 경로 기록
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
-
-        # 3. 첫 번째 batch + preprocessing 생성 (session과 원자적으로 묶임)
-        batch = create_batch(db, session_id=session.id, batch_duration=300)
-        create_preprocessing(db, batch_id=batch.id)
 
         mark_session_timeout.apply_async(args=[session.id], countdown=60)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
