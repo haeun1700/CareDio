@@ -1,0 +1,129 @@
+# worker/tasks/auto_recovery.py
+#
+# Worker 재시작 시 Redis에서 소실된 미처리 신호를 DB 기반으로 복원한다.
+# Celery worker_ready 시그널에 연결되어 worker 기동 시 1회 실행된다.
+
+import pickle
+import structlog
+import numpy as np
+from pathlib import Path
+from celery.signals import worker_ready
+
+from worker.celery_app import celery_app
+from worker.pipeline.buffer import push_segment
+from worker.pipeline.signal import push_to_window
+from worker.task_common import redis_buffer
+from packages.core.datetime_utils import utc_isoformat
+from packages.db.session import SessionLocal
+from packages.db.models.recording import RecordSession, Signal, Batch
+
+log = structlog.get_logger("worker.tasks.auto_recovery")
+
+ACTIVE_STATUSES     = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
+COMPLETING_STATUSES = {"COMPLETING", "COMPLETING_WITH_TIMEOUT"}
+RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
+
+
+@worker_ready.connect
+def on_worker_ready(sender, **kwargs):
+    log.info("worker_recovery_start")
+    db = SessionLocal()
+    try:
+        sessions = (
+            db.query(RecordSession)
+            .filter(RecordSession.status.in_(RECOVERY_STATUSES))
+            .all()
+        )
+        for session in sessions:
+            _recover_session(db, session)
+        log.info("worker_recovery_done", session_count=len(sessions))
+    finally:
+        db.close()
+
+
+def _recover_session(db, session) -> None:
+    sid = str(session.id)
+
+    # LOST placeholder를 제외한 실수신 신호 (id 순 = 생성 순)
+    non_lost_signals = (
+        db.query(Signal)
+        .filter(Signal.session_id == session.id, Signal.status != "LOST")
+        .order_by(Signal.id)
+        .all()
+    )
+
+    signal_batches = (
+        db.query(Batch)
+        .filter(Batch.session_id == session.id)
+        .order_by(Batch.id)
+        .all()
+    )
+
+    # 생성 순서 1:1 매핑: non_lost_signals[i] ↔ signal_batches[i]
+    signal_batch_map = {s.id: b.id for s, b in zip(non_lost_signals, signal_batches)}
+
+    # QUEUED 신호 → redis_signal (슬라이딩 윈도우) 복원, seq_no 순
+    queued = sorted(
+        [s for s in non_lost_signals if s.status == "QUEUED"],
+        key=lambda s: s.seq_no,
+    )
+    for signal in queued:
+        batch_id = signal_batch_map.get(signal.id)
+        data = _read_ecg(signal.file_path)
+        if batch_id is None or data is None:
+            log.warning("recovery_signal_skip", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            continue
+        push_to_window(sid, pickle.dumps({
+            "signal_id": signal.id,
+            "batch_id":  batch_id,
+            "seq_no":    signal.seq_no,
+            "data":      data,
+            "start_at":  utc_isoformat(signal.start_at),
+        }))
+
+    # BUFFERED 신호 → redis_buffer 복원, seq_no 순
+    buffered = sorted(
+        [s for s in non_lost_signals if s.status == "BUFFERED"],
+        key=lambda s: s.seq_no,
+    )
+    for signal in buffered:
+        batch_id = signal_batch_map.get(signal.id)
+        data = _read_ecg(signal.file_path)
+        if batch_id is None or data is None:
+            log.warning("recovery_signal_skip", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            continue
+        push_segment(sid, pickle.dumps({
+            "signal_id": signal.id,
+            "batch_id":  batch_id,
+            "seq_no":    signal.seq_no,
+            "data":      data,
+            "start_at":  utc_isoformat(signal.start_at),
+        }))
+
+    # last_seq 복원: check_new_signals seq_no 연속성 검증 기준점
+    done_queued = [s for s in non_lost_signals if s.status in ("DONE", "QUEUED")]
+    if done_queued:
+        last_seq = max(s.seq_no for s in done_queued)
+        redis_buffer.set(f"last_seq:{sid}", last_seq)
+
+    # COMPLETING 세션: complete_session 재트리거
+    if session.status in COMPLETING_STATUSES:
+        celery_app.send_task("worker.tasks.complete_session", args=[session.id])
+
+    log.info(
+        "session_recovered",
+        session_id=session.id,
+        status=session.status,
+        queued_count=len(queued),
+        buffered_count=len(buffered),
+    )
+
+
+def _read_ecg(file_path: str | None) -> bytes | None:
+    if not file_path:
+        return None
+    path = Path(file_path)
+    if not path.exists():
+        return None
+    arr = np.genfromtxt(path, delimiter=",")
+    return arr.tobytes()

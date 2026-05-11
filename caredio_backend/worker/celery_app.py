@@ -14,6 +14,7 @@ celery_app = Celery(
         "worker.tasks.complete_session",
         "worker.tasks.mark_session_timeout",
         "worker.tasks.terminate_session_by_timeout",
+        "worker.tasks.auto_recovery",
     ],
 )
 
