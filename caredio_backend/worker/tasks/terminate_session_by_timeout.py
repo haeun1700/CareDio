@@ -36,7 +36,7 @@ def terminate_session_by_timeout(session_id: int):
             return
 
         if session.status not in LIVE_STATUSES:
-            log.info(
+            log.debug(
                 "session_already_ended",
                 session_id=session_id,
                 status=session.status,
@@ -52,10 +52,17 @@ def terminate_session_by_timeout(session_id: int):
         if last_signal and last_signal.send_at:
             elapsed = (datetime.now(timezone.utc) - last_signal.send_at).total_seconds()
             if elapsed < SESSION_TIMEOUT_SEC:
+                remaining = int(SESSION_TIMEOUT_SEC - elapsed)
+                celery_app.send_task(
+                    "worker.tasks.terminate_session_by_timeout",
+                    args=[session_id],
+                    countdown=remaining,
+                )
                 log.info(
-                    "session_terminate_skipped",
+                    "session_terminate_rescheduled",
                     session_id=session_id,
                     elapsed_sec=int(elapsed),
+                    retry_after_sec=remaining,
                 )
                 return
 

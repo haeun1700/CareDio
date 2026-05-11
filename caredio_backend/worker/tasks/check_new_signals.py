@@ -190,17 +190,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     finally:
         db.close()
 
-    # 신호 수신마다 timeout task 리셋 (기존 취소 → 새로 예약)
-    old_task_id = redis_buffer.get(f"{TIMEOUT_TASK_PREFIX}{session_id}")
-    if old_task_id:
-        celery_app.control.revoke(old_task_id.decode())
-    result = celery_app.send_task(
-        "worker.tasks.terminate_session_by_timeout",
-        args=[int(session_id)],
-        countdown=SESSION_TIMEOUT_SEC,
-    )
-    redis_buffer.set(f"{TIMEOUT_TASK_PREFIX}{session_id}", result.id, ex=SESSION_TIMEOUT_SEC + 60)
-
     if batch_id is not None:
         # analyze_segment가 async 실행될 때 window가 이미 밀려있을 수 있으므로 스냅샷 보관
         redis_signal.set(
