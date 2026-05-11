@@ -8,9 +8,9 @@ import jwt
 import structlog
 from fastapi import Request
 
-from packages.core.audit_log import insert_audit_log
+from packages.core.audit.audit_log import insert_audit_log
 from packages.core.auth_user import AuthUser
-from packages.core.log_helper import get_today_log_filename
+from packages.core.audit.log_helper import get_today_log_filename
 
 log = structlog.get_logger()
 

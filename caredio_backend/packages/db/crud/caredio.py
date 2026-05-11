@@ -44,16 +44,20 @@ def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
 
 
 def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
-    return (
+    latest_session = (
         db.query(RecordSession)
-        .filter(
-            RecordSession.patient_id == patient_id,
-            RecordSession.end_at.is_(None),
-            RecordSession.status.in_(("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING")),
-        )
+        .filter(RecordSession.patient_id == patient_id)
         .order_by(RecordSession.created_at.desc())
         .first()
     )
+
+    if latest_session is None:
+        return None
+
+    if latest_session.status in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
+        return latest_session
+
+    return None
 
 
 def update_session(db: Session, session_id: int, **kwargs) -> Optional[RecordSession]:

@@ -16,7 +16,7 @@ from packages.db.crud.caredio import (
     get_patient_by_session,
     create_alert,
 )
-from packages.core.log_helper import task_audit_log
+from packages.core.audit.log_helper import task_audit_log
 from packages.core.redis_client import get_redis
 
 log = structlog.get_logger("worker.tasks.finalize_analysis")

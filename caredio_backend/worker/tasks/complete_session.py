@@ -9,7 +9,7 @@ from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
-from packages.core.log_helper import task_audit_log
+from packages.core.audit.log_helper import task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, BatchSignal, RecordSession
 from packages.db.models.analysis import Feature, PredictFeature

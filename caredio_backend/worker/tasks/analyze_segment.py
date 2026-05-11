@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import pickle
 import time
 from datetime import datetime, timezone
@@ -22,6 +21,7 @@ import numpy as np
 import structlog
 
 from packages.core.config import settings
+from packages.core.hash_util import compute_sha256_from_file
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession
 from packages.db.crud.caredio import (
@@ -32,7 +32,7 @@ from packages.db.crud.caredio import (
 
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX
-from packages.core.log_helper import task_audit_log
+from packages.core.audit.log_helper import task_audit_log
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
@@ -152,9 +152,8 @@ def analyze_segment(session_id: str, batch_id: int):
         )
 
         # 4. 해시 + NFS 저장 + Preprocessing 'WAITING' (SDS-3.3.3)
-        cleaned_bytes = cleaned.tobytes()
-        file_hash = hashlib.sha256(cleaned_bytes).hexdigest()
         file_path = _save_cleaned_to_nfs(session_id, batch_id, cleaned)
+        file_hash = compute_sha256_from_file(file_path)
 
         get_or_create_preprocessing(db, batch_id)
         update_preprocessing(

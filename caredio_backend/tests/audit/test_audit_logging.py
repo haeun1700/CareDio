@@ -75,8 +75,7 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import get_current_user
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
-from packages.core.exceptions import HashMismatchError
-from packages.core.log_helper import get_today_log_filename
+from packages.core.audit.log_helper import get_today_log_filename
 from packages.db.session import get_db
 
 # ── 상수 ──────────────────────────────────────────────────────────────
@@ -167,7 +166,7 @@ class TestNormalRequestAudit:
         """POST /session/start 성공 → insert_audit_log 정확히 1번 호출."""
         mock_session, mock_batch, patches = _session_start_patches()
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
             for p in patches:
                 p.start()
             try:
@@ -184,7 +183,7 @@ class TestNormalRequestAudit:
         """session.start.success action + task_name + service_name 기록."""
         mock_session, mock_batch, patches = _session_start_patches()
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
             for p in patches:
                 p.start()
             try:
@@ -207,7 +206,7 @@ class TestNormalRequestAudit:
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
@@ -235,7 +234,7 @@ class TestErrorAudit:
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
@@ -253,7 +252,7 @@ class TestErrorAudit:
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
@@ -271,7 +270,7 @@ class TestErrorAudit:
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
@@ -296,8 +295,8 @@ class TestHashMismatchAudit:
             local_path = f.name
 
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
-                with pytest.raises(HashMismatchError):
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+                with pytest.raises(ValueError):
                     migrate_file_to_s3(
                         local_path=local_path,
                         s3_key="ecg/raw/test.csv",
@@ -334,8 +333,8 @@ class TestHashMismatchAudit:
 
         wf_id = str(uuid.uuid4())
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
-                with pytest.raises(HashMismatchError):
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+                with pytest.raises(ValueError):
                     migrate_file_to_s3(
                         local_path=local_path,
                         s3_key="ecg/raw/test.csv",
@@ -362,7 +361,7 @@ class TestHashMismatchAudit:
             local_path = f.name
 
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3"), \
                  patch(f"{_S3_MOD}.delete_local_file"):
 
@@ -394,7 +393,7 @@ class TestHashMismatchAudit:
 
         wf_id = str(uuid.uuid4())
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3"), \
                  patch(f"{_S3_MOD}.delete_local_file"):
 
@@ -422,7 +421,7 @@ class TestHashMismatchAudit:
             local_path = f.name
 
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3",
                        side_effect=ConnectionError("S3 timeout")):
 
@@ -457,7 +456,7 @@ class TestHashMismatchAudit:
             local_path = f.name
 
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3"), \
                  patch(f"{_S3_MOD}.delete_local_file"):
 
@@ -566,7 +565,7 @@ class TestSeqNoDuplicateLog:
 
         app.dependency_overrides[get_db] = _db
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_session", return_value=mock_session_obj), \
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
@@ -843,7 +842,7 @@ class TestAccessLogFile:
 
     def test_log_filename_changes_by_utc_date(self):
         """파일명의 날짜가 UTC 기준임을 확인 (strftime 호출 결과와 일치)."""
-        with patch("packages.core.log_helper.datetime") as mock_dt:
+        with patch("packages.core.audit.log_helper.datetime") as mock_dt:
             mock_now = MagicMock()
             mock_now.strftime.return_value = "2026-05-07"
             mock_dt.now.return_value = mock_now
@@ -928,7 +927,7 @@ class TestAccessLogRequiredFields:
         mock_session, mock_batch, patches = _session_start_patches()
 
         with structlog.testing.capture_logs() as logs, \
-             patch("packages.core.audit_log.insert_audit_log"):
+             patch("packages.core.audit.audit_log.insert_audit_log"):
             for p in patches:
                 p.start()
             try:
@@ -954,7 +953,7 @@ class TestAccessLogRequiredFields:
         mock_session, mock_batch, patches = _session_start_patches()
 
         with structlog.testing.capture_logs() as logs, \
-             patch("packages.core.audit_log.insert_audit_log"):
+             patch("packages.core.audit.audit_log.insert_audit_log"):
             for p in patches:
                 p.start()
             try:
@@ -972,7 +971,7 @@ class TestAccessLogRequiredFields:
         mock_session, mock_batch, patches = _session_start_patches()
 
         with structlog.testing.capture_logs() as logs, \
-             patch("packages.core.audit_log.insert_audit_log"):
+             patch("packages.core.audit.audit_log.insert_audit_log"):
             for p in patches:
                 p.start()
             try:
@@ -1003,7 +1002,7 @@ class TestAuditAccessLogPath:
 
         mock_session, mock_batch, patches = _session_start_patches()
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
             for p in patches:
                 p.start()
             try:
@@ -1016,7 +1015,7 @@ class TestAuditAccessLogPath:
 
     def test_celery_task_audit_also_stores_access_log_path(self):
         """task_audit_log 데코레이터 audit row에도 access_log_path 저장."""
-        from packages.core.log_helper import task_audit_log
+        from packages.core.audit.log_helper import task_audit_log
 
         @task_audit_log(
             action_success="test.task.success",
@@ -1028,7 +1027,7 @@ class TestAuditAccessLogPath:
 
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-        with patch("packages.core.audit_log.insert_audit_log") as mock_audit:
+        with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
             dummy_task("42")
 
         assert mock_audit.call_args.kwargs["access_log_path"] == f"access-{today}.log"
@@ -1044,7 +1043,7 @@ class TestAuditAccessLogPath:
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3"), \
                  patch(f"{_S3_MOD}.delete_local_file"):
 
@@ -1239,7 +1238,7 @@ class TestSignalTraceability:
              patch(f"{_SESSION_MOD}.get_last_signal", return_value=None), \
              patch(f"{_SESSION_MOD}.update_session"), \
              patch(f"{_SESSION_MOD}.compute_and_verify_on_upload",
-                   side_effect=HashMismatchError("expected", "actual", "target")):
+                   side_effect=ValueError("Hash mismatch for target")):
 
             resp = client.post(
                 "/api/v1/session/send",
@@ -1306,7 +1305,7 @@ class TestSignalTraceability:
 
         signal_id = 42
         try:
-            with patch("packages.core.audit_log.insert_audit_log") as mock_audit, \
+            with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
                  patch(f"{_S3_MOD}.upload_to_s3"), \
                  patch(f"{_S3_MOD}.delete_local_file"):
 
