@@ -15,6 +15,7 @@ from packages.db.models.recording import Signal, BatchSignal, RecordSession
 from packages.db.models.analysis import Feature, PredictFeature
 from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
+from worker.tasks.retry_s3_migration import enqueue_s3_migration_retry_if_needed
 
 log = structlog.get_logger("worker.tasks.complete_session")
 
@@ -185,6 +186,7 @@ def complete_session(self, session_id: int):
                 session_id=session_id,
                 failed_items=result["failed_items"],
             )
+            enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
         elif defer_status_update_until_s3:
             update_session(db, session_id, status=final_status)
             log.info(
@@ -195,5 +197,6 @@ def complete_session(self, session_id: int):
             )
     except Exception as ex:
         log.error("s3_migration_failed", session_id=session_id, error=str(ex))
+        enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
     finally:
         db.close()
