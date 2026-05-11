@@ -99,7 +99,7 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
         업로드된 S3 키
     """
     local = Path(local_path)
-    log.info(
+    log.debug(
         "s3_upload_prepare",
         bucket=settings.S3_BUCKET_NAME,
         key=s3_key,
@@ -133,7 +133,7 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
             )
             raise
 
-        log.info(
+        log.debug(
             "s3_upload_success",
             storage_type="S3_LOCAL",
             key=s3_key,
@@ -146,7 +146,7 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
     s3 = get_s3_client()
 
     try:
-        log.info(
+        log.debug(
             "s3_upload_file_call_start",
             bucket=settings.S3_BUCKET_NAME,
             key=s3_key,
@@ -169,7 +169,7 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
         )
         raise
 
-    log.info(
+    log.debug(
         "s3_upload_success",
         bucket=settings.S3_BUCKET_NAME,
         key=s3_key,
@@ -194,7 +194,7 @@ def delete_local_file(file_path: str) -> None:
         log.exception("local_file_delete_failed", reason="OS_ERROR", file_path=file_path, error=str(ex))
         raise
 
-    log.info("local_file_deleted", file_path=file_path)
+    log.debug("local_file_deleted", file_path=file_path)
 
 
 def delete_s3_file(s3_key: str) -> None:

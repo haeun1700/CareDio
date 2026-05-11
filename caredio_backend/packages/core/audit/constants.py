@@ -26,6 +26,7 @@ class AuditAction:
     AUTH_REQUIRE_ROLE = "auth.require_role"
 
     SECURITY_TOKEN_VALIDATE = "security_token_validate"
+    CELERY_COMPLETE_SESSION = "complete_session"
 
 
 class AuditMessage:
@@ -40,3 +41,4 @@ class AuditMessage:
     API_AUTH = "api_auth"
 
     SECURITY_TOKEN_VALIDATE = "security_token_validate"
+    CELERY_COMPLETE_SESSION = "celery_complete_session"

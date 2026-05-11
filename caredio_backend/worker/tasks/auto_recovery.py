@@ -4,7 +4,6 @@
 # Celery worker_ready 시그널에 연결되어 worker 기동 시 1회 실행된다.
 
 import pickle
-import structlog
 import numpy as np
 from pathlib import Path
 from celery.signals import worker_ready
@@ -14,24 +13,21 @@ from worker.pipeline.buffer import push_segment
 from worker.pipeline.signal import push_to_window
 from worker.pipeline.feature import push_feature
 from worker.task_common import redis_buffer, redis_signal, redis_feature
+from packages.core.audit.log_helper import celery_step
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal, Batch
 from packages.db.models.analysis import Feature
 
-log = structlog.get_logger("worker.tasks.auto_recovery")
-
 ACTIVE_STATUSES     = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
 COMPLETING_STATUSES = {"COMPLETING", "COMPLETING_WITH_TIMEOUT"}
 RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
+TASK_NAME = "celery.auto_recovery"
 
 
 @worker_ready.connect
 def on_worker_ready(sender, **kwargs):
-    log.info("worker_recovery_start")
-    redis_buffer.flushdb()
-    redis_signal.flushdb()
-    redis_feature.flushdb()
+    celery_step("worker_recovery_start", task_name=TASK_NAME)
     db = SessionLocal()
     try:
         sessions = (
@@ -41,7 +37,7 @@ def on_worker_ready(sender, **kwargs):
         )
         for session in sessions:
             _recover_session(db, session)
-        log.info("worker_recovery_done", session_count=len(sessions))
+        celery_step("worker_recovery_done", task_name=TASK_NAME, session_count=len(sessions))
     finally:
         db.close()
 
@@ -76,7 +72,7 @@ def _recover_session(db, session) -> None:
         batch_id = signal_batch_map.get(signal.id)
         data = _read_ecg(signal.file_path)
         if batch_id is None or data is None:
-            log.warning("recovery_signal_skip", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
             continue
         push_to_window(sid, pickle.dumps({
             "signal_id": signal.id,
@@ -95,7 +91,7 @@ def _recover_session(db, session) -> None:
         batch_id = signal_batch_map.get(signal.id)
         data = _read_ecg(signal.file_path)
         if batch_id is None or data is None:
-            log.warning("recovery_signal_skip", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
             continue
         push_segment(sid, pickle.dumps({
             "signal_id": signal.id,
@@ -131,14 +127,7 @@ def _recover_session(db, session) -> None:
     if session.status in COMPLETING_STATUSES:
         celery_app.send_task("worker.tasks.complete_session", args=[session.id])
 
-    log.info(
-        "session_recovered",
-        session_id=session.id,
-        status=session.status,
-        queued_count=len(queued),
-        buffered_count=len(buffered),
-        feature_count=len(queued_features),
-    )
+    celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_count=len(queued), buffered_count=len(buffered))
 
 
 def _read_ecg(file_path: str | None) -> bytes | None:

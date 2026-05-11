@@ -456,7 +456,6 @@ async def realtime_patient(
                     "type": "WebSocketValidationError",
                     "reason": "patient_not_found",
                     "message": "Patient not found",
-                    "http_status": None,
                 },
                 "http_status": None,
                 "elapsed_ms": 0,

@@ -2,7 +2,6 @@
 
 import json
 import pickle
-import structlog
 from datetime import datetime, timezone
 
 from worker.celery_app import celery_app
@@ -16,10 +15,8 @@ from packages.db.crud.caredio import (
     get_patient_by_session,
     create_alert,
 )
-from packages.core.audit.log_helper import task_audit_log
+from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.core.redis_client import get_redis
-
-log = structlog.get_logger("worker.tasks.finalize_analysis")
 
 ALERT_THRESHOLD = 0.5
 
@@ -27,12 +24,14 @@ ALERT_THRESHOLD = 0.5
 @celery_app.task(name="worker.tasks.finalize_analysis")
 @task_audit_log(task_name="celery.finalize_analysis")
 def finalize_analysis(session_id: str):
+    task_name = "celery.finalize_analysis"
     config = get_config()
+    celery_step("finalize_analysis_start", task_name=task_name, session_id=session_id)
 
     # 1. redis_features에서 max_count개 읽기
     features_raw = get_features(session_id)
     if len(features_raw) < config.redis_features_max_count:
-        log.warning("features_not_enough", session_id=session_id, feature_len=len(features_raw))
+        celery_step("features_not_enough", task_name=task_name, level="warning", session_id=session_id, feature_len=len(features_raw), feature_max=config.redis_features_max_count)
         return
 
     window_raw = features_raw[:config.redis_features_max_count]
@@ -61,12 +60,7 @@ def finalize_analysis(session_id: str):
         # 4. PredictFeature INSERT (predict_result ↔ feature 연결)
         create_predict_features(db, predict_result.id, feature_ids)
 
-        log.info(
-            "predict_result_saved",
-            session_id=session_id,
-            predict_result_id=predict_result.id,
-            score=score,
-        )
+        celery_step("predict_result_saved", task_name=task_name, session_id=session_id, predict_result_id=predict_result.id, score=score)
     finally:
         db.close()
 
@@ -88,6 +82,7 @@ def finalize_analysis(session_id: str):
             }
         }),
     )
+    celery_step("analysis_update_published", task_name=task_name, session_id=session_id, score=score, predict_result_id=predict_result.id)
 
     # 6. 슬라이딩: 가장 오래된 feature 1개 pop
     oldest_raw = pop_feature(session_id)
@@ -98,6 +93,7 @@ def finalize_analysis(session_id: str):
         db = SessionLocal()
         try:
             update_feature_status(db, oldest["batch_id"], "DONE")
+            celery_step("feature_marked_done", task_name=task_name, session_id=session_id, batch_id=oldest["batch_id"])
         finally:
             db.close()
 
@@ -110,9 +106,9 @@ def finalize_analysis(session_id: str):
             if patient and patient.doctor_id:
                 level = "CRITICAL" if score >= 0.8 else "WARNING"
                 create_alert(db, patient.doctor_id, patient.id, score, level=level)
-                log.warning("alert_created", session_id=session_id, score=score, level=level)
+                celery_step("alert_created", task_name=task_name, level="warning", session_id=session_id, score=score, alert_level=level)
             else:
-                log.warning("alert_skipped_no_doctor", session_id=session_id)
+                celery_step("alert_skipped_no_doctor", task_name=task_name, level="warning", session_id=session_id)
         finally:
             db.close()
 

@@ -11,12 +11,12 @@
 
 import time
 import pickle
-import structlog
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_buffer, redis_signal, SEGMENT_SECONDS, BATCH_WINDOW_KEY_PREFIX
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
 from worker.pipeline.signal import push_to_window, pop_from_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
+from packages.core.audit.log_helper import celery_step
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Batch, BatchSignal, Signal
 from sqlalchemy import text
@@ -25,8 +25,7 @@ from packages.db.crud.caredio import (
     update_signal_status, bulk_update_signal_status,
 )
 
-log = structlog.get_logger("worker.tasks.check_new_signals")
-
+TASK_NAME           = "celery.check_new_signals"
 LOCK_KEY            = "processing_lock"
 LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
 LAST_SEQ_PREFIX     = "last_seq:"
@@ -134,12 +133,6 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
     finally:
         db.close()
 
-    log.warning(
-        "signal_delayed",
-        session_id=session_id,
-        signal_id=signal_id,
-        seq_no=seq_no,
-    )
 
 
 # ── window push ───────────────────────────────────────────────────
@@ -148,15 +141,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     N = config.redis_signals_max_count
     current_len = push_to_window(session_id, segment_raw)
     _set_last_seq(session_id, seq_no)
-
-    log.info(
-        "segment_to_window",
-        session_id=session_id,
-        signal_id=signal_id,
-        seq_no=seq_no,
-        window_len=current_len,
-        window_max=N,
-    )
 
     batch_id = None
     window_snapshot = None
@@ -209,13 +193,6 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             ex=3600,
         )
         celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id])
-        log.info(
-            "analyze_triggered",
-            session_id=session_id,
-            batch_id=batch_id,
-            window_len=len(window_snapshot) if window_snapshot else None,
-            signal_ids=window_signal_ids,
-        )
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────
@@ -250,12 +227,6 @@ def _process_session(session_id: str, config) -> None:
                 # 여전히 기대하는 seq_no가 아님 — 되돌리기
                 push_segment_front(session_id, segment_raw)
 
-        log.info(
-            "gap_waiting",
-            session_id=session_id,
-            expected_seq=expected_seq,
-            elapsed_sec=round(time.time() - wait_since, 2),
-        )
         return
 
     # 일반 처리
@@ -282,12 +253,6 @@ def _process_session(session_id: str, config) -> None:
                 "pending_raw":  segment_raw,
             })
             redis_buffer.set(_gap_wait_key(session_id), gap_info)
-            log.warning(
-                "seq_gap_detected",
-                session_id=session_id,
-                expected=last_seq + 1,
-                got=seq_no,
-            )
             return
 
     _push_to_signals(session_id, signal_id, seq_no, segment_raw, config)
@@ -311,7 +276,7 @@ def check_new_signals(self):
             _process_session(session_id, config)
 
     except Exception as ex:
-        log.error("check_new_signals_error", error=str(ex))
+        celery_step("check_new_signals_error", task_name=TASK_NAME, level="exception", error_type=ex.__class__.__name__, error_message=str(ex))
 
     finally:
         redis_buffer.delete(LOCK_KEY)

@@ -49,6 +49,14 @@ def _is_missing_preprocessed_marker(path: Path) -> bool:
     )
 
 
+def _log_path(path: Path | str) -> str:
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
 def _delete_session_dir(root_dir: str, session_id: int) -> None:
     root = Path(root_dir).resolve()
     session_dir = (root / str(session_id)).resolve()
@@ -57,17 +65,17 @@ def _delete_session_dir(root_dir: str, session_id: int) -> None:
         log.error(
             "session_dir_delete_skipped",
             reason="PATH_OUTSIDE_ROOT",
-            root_dir=str(root),
-            session_dir=str(session_dir),
+            root_dir=_log_path(root),
+            session_dir=_log_path(session_dir),
         )
         return
 
     if not session_dir.exists():
-        log.info("session_dir_delete_skipped", reason="DIR_NOT_EXIST", session_dir=str(session_dir))
+        log.debug("session_dir_delete_skipped", reason="DIR_NOT_EXIST", session_dir=_log_path(session_dir))
         return
 
     shutil.rmtree(session_dir)
-    log.info("session_dir_deleted", session_dir=str(session_dir))
+    log.debug("session_dir_deleted", session_dir=_log_path(session_dir))
 
 
 def _cleanup_session_dirs(session_id: int) -> None:
@@ -115,7 +123,7 @@ def _select_preprocessed_local_file(prep: Preprocessing, session_id: int) -> str
     expected_path = Path(settings.ECG_PREPROCESS_DIR) / str(session_id) / f"{prep.id}.npy"
     candidate_paths.append(expected_path)
 
-    log.info(
+    log.debug(
         "preprocessed_candidate_paths",
         session_id=session_id,
         preprocessing_id=prep.id,
@@ -128,7 +136,7 @@ def _select_preprocessed_local_file(prep: Preprocessing, session_id: int) -> str
     for path in candidate_paths:
         resolved = _resolve_existing_path(str(path))
         if resolved:
-            log.info(
+            log.debug(
                 "preprocessed_existing_file_selected",
                 session_id=session_id,
                 preprocessing_id=prep.id,
@@ -149,7 +157,7 @@ def migrate_file_to_s3(
     단일 파일을 S3로 이관.
     업로드 성공 후에만 로컬 파일 삭제.
     """
-    log.info(
+    log.debug(
         "migration_start",
         target=target_id,
         local_path=local_path,
@@ -167,7 +175,7 @@ def migrate_file_to_s3(
         action="s3.hash_verify",
     )
 
-    log.info(
+    log.debug(
         "s3_upload_call_start",
         target=target_id,
         local_path=local_path,
@@ -176,7 +184,7 @@ def migrate_file_to_s3(
 
     upload_to_s3(local_path=local_path, s3_key=s3_key)
 
-    log.info(
+    log.debug(
         "s3_upload_success",
         target=target_id,
         s3_key=s3_key,
@@ -184,7 +192,7 @@ def migrate_file_to_s3(
 
     delete_local_file(local_path)
 
-    log.info(
+    log.debug(
         "migration_complete",
         target=target_id,
         s3_key=s3_key,
@@ -207,7 +215,7 @@ def _create_merged_file(signals: list[Signal], session_id: int) -> tuple[str, st
 
     local_signals = sorted(local_signals, key=lambda item: item[0].seq_no)
 
-    log.info(
+    log.debug(
         "raw_signal_local_exists_count",
         session_id=session_id,
         count=len(local_signals),
@@ -222,7 +230,7 @@ def _create_merged_file(signals: list[Signal], session_id: int) -> tuple[str, st
     merge_dir.mkdir(parents=True, exist_ok=True)
     merged_path = merge_dir / "merged.csv"
 
-    log.info(
+    log.debug(
         "merge_start",
         session_id=session_id,
         merged_path=str(merged_path),
@@ -235,7 +243,7 @@ def _create_merged_file(signals: list[Signal], session_id: int) -> tuple[str, st
 
     file_hash = compute_sha256_from_file(str(merged_path))
 
-    log.info(
+    log.debug(
         "merge_complete",
         session_id=session_id,
         n_segments=len(local_signals),
@@ -252,11 +260,17 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
     raw / preprocessed / merged를 이관한다.
     preprocessed 실제 파일이 없을 때만 placeholder를 업로드한다.
     """
-    log.info("session_migration_start", session_id=session_id)
+    log.debug("session_migration_start", session_id=session_id)
 
     success_count = 0
     failed_count = 0
     failed_items = []
+    raw_uploaded = 0
+    preprocessed_uploaded = 0
+    merged_uploaded = 0
+    raw_failed = 0
+    preprocessed_failed = 0
+    merged_failed = 0
 
     # 1. raw signal 목록 조회
     # 중요: raw 이관 기준은 BatchSignal이 아니라 Signal.session_id다.
@@ -273,7 +287,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         .all()
     )
 
-    log.info(
+    log.debug(
         "raw_signal_query_count",
         session_id=session_id,
         count=len(signals),
@@ -291,7 +305,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
             s3_key = _build_s3_key("raw", session_id, local_path.name)
 
-            log.info(
+            log.debug(
                 "raw_upload_candidate",
                 session_id=session_id,
                 signal_id=signal.id,
@@ -310,7 +324,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             signal.file_path = s3_key
             db.commit()
 
-            log.info(
+            log.debug(
                 "raw_db_update_complete",
                 session_id=session_id,
                 signal_id=signal.id,
@@ -318,11 +332,13 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             )
 
             success_count += 1
+            raw_uploaded += 1
 
         except Exception as ex:
             db.rollback()
             failed_count += 1
-            failed_items.append({"type": "signal", "id": signal.id, "error": str(ex)})
+            raw_failed += 1
+            failed_items.append({"type": "raw", "id": signal.id, "error": str(ex)})
             log.error("signal_migration_failed", signal_id=signal.id, error=str(ex))
 
     # 4. preprocessed 파일 S3 이관
@@ -341,7 +357,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         .all()
     )
 
-    log.info(
+    log.debug(
         "preprocessed_query_count",
         session_id=session_id,
         count=len(preprocessings),
@@ -378,7 +394,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
                 expected_hash = compute_sha256_from_file(selected_path)
 
-                log.info(
+                log.debug(
                     "preprocessed_existing_file_hash_ready",
                     session_id=session_id,
                     preprocessing_id=prep.id,
@@ -389,7 +405,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
             s3_key = _build_s3_key("preprocessed", session_id, Path(selected_path).name)
 
-            log.info(
+            log.debug(
                 "preprocessed_upload_candidate",
                 session_id=session_id,
                 preprocessing_id=prep.id,
@@ -408,7 +424,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             prep.hash = expected_hash
             db.commit()
 
-            log.info(
+            log.debug(
                 "preprocessed_db_update_complete",
                 session_id=session_id,
                 preprocessing_id=prep.id,
@@ -416,11 +432,13 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             )
 
             success_count += 1
+            preprocessed_uploaded += 1
 
         except Exception as ex:
             db.rollback()
             failed_count += 1
-            failed_items.append({"type": "preprocessing", "id": prep.id, "error": str(ex)})
+            preprocessed_failed += 1
+            failed_items.append({"type": "preprocessed", "id": prep.id, "error": str(ex)})
 
             log.error(
                 "preprocessing_migration_failed",
@@ -434,7 +452,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         try:
             s3_key = _build_s3_key("merged", session_id, "merged.csv")
 
-            log.info(
+            log.debug(
                 "merged_upload_candidate",
                 session_id=session_id,
                 local_path=merged_local_path,
@@ -449,7 +467,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
                 target_id=f"session_id={session_id}_merged",
             )
 
-            log.info(
+            log.debug(
                 "merged_upload_success_before_db_update",
                 session_id=session_id,
                 s3_key=s3_key,
@@ -460,17 +478,19 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             )
             db.commit()
 
-            log.info(
+            log.debug(
                 "merged_db_update_complete",
                 session_id=session_id,
                 s3_key=s3_key,
             )
 
             success_count += 1
+            merged_uploaded += 1
 
         except Exception as ex:
             db.rollback()
             failed_count += 1
+            merged_failed += 1
             failed_items.append({"type": "merged", "id": session_id, "error": str(ex)})
             log.error("merged_migration_failed", session_id=session_id, error=str(ex))
 
@@ -484,11 +504,18 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             failed_count=failed_count,
         )
 
-    log.info(
+    log.debug(
         "migration_result_summary",
         session_id=session_id,
-        success=success_count,
-        failed=failed_count,
+        success_count=success_count,
+        failed_count=failed_count,
+        failed_types=sorted({item["type"] for item in failed_items}),
+        raw_uploaded=raw_uploaded,
+        preprocessed_uploaded=preprocessed_uploaded,
+        merged_uploaded=merged_uploaded,
+        raw_failed=raw_failed,
+        preprocessed_failed=preprocessed_failed,
+        merged_failed=merged_failed,
         failed_items=failed_items,
     )
 
@@ -496,5 +523,12 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         "session_id": session_id,
         "success_count": success_count,
         "failed_count": failed_count,
+        "failed_types": sorted({item["type"] for item in failed_items}),
+        "raw_uploaded": raw_uploaded,
+        "preprocessed_uploaded": preprocessed_uploaded,
+        "merged_uploaded": merged_uploaded,
+        "raw_failed": raw_failed,
+        "preprocessed_failed": preprocessed_failed,
+        "merged_failed": merged_failed,
         "failed_items": failed_items,
     }
