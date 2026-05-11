@@ -390,23 +390,31 @@ async def realtime_session(
                 await websocket.send_text(data)
 
     except WebSocketDisconnect:
+        elapsed_s = round((datetime.now(timezone.utc) - now).total_seconds(), 2)
         access_step(
             "ws_disconnected",
             step="ws_session_disconnected",
             action=AuditAction.WS_SESSION_CONNECT,
             task_name="ws.realtime_session",
+            level="warning",
             task_id=task_id,
             session_id=session_id,
+            client_host=client_host,
+            connected_duration_s=elapsed_s,
         )
 
     except Exception as ex:
+        elapsed_s = round((datetime.now(timezone.utc) - now).total_seconds(), 2)
         access_step(
             "ws_error",
             step="ws_session_error",
             action=AuditAction.WS_SESSION_CONNECT,
             task_name="ws.realtime_session",
+            level="error",
             task_id=task_id,
             session_id=session_id,
+            client_host=client_host,
+            connected_duration_s=elapsed_s,
             error_type=ex.__class__.__name__,
             error_message=str(ex),
         )

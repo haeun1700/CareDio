@@ -42,6 +42,10 @@ def _is_s3_preprocessed_path(file_path: str | None) -> bool:
     return _is_s3_path(file_path, settings.S3_PREFIX_PREPROCESSED)
 
 
+def _is_s3_raw_path(file_path: str | None) -> bool:
+    return _is_s3_path(file_path, settings.S3_PREFIX_RAW)
+
+
 def _is_missing_preprocessed_marker(path: Path) -> bool:
     filename = path.name.lower()
     return filename == "no.txt" or (
@@ -299,6 +303,15 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
     # 3. raw 개별 파일 S3 이관
     for signal in signals:
         try:
+            if _is_s3_raw_path(signal.file_path):
+                log.debug(
+                    "raw_upload_skipped_already_s3",
+                    session_id=session_id,
+                    signal_id=signal.id,
+                    s3_key=signal.file_path,
+                )
+                continue
+
             local_path = _resolve_existing_path(signal.file_path)
             if not local_path:
                 raise FileNotFoundError(f"Raw signal file not found: {signal.file_path}")
@@ -365,6 +378,15 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
     for prep in preprocessings:
         try:
+            if _is_s3_preprocessed_path(prep.file_path):
+                log.debug(
+                    "preprocessed_upload_skipped_already_s3",
+                    session_id=session_id,
+                    preprocessing_id=prep.id,
+                    s3_key=prep.file_path,
+                )
+                continue
+
             selected_path = _select_preprocessed_local_file(prep, session_id)
             is_placeholder = selected_path is None
 
