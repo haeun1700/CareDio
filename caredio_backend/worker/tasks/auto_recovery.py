@@ -131,6 +131,10 @@ def _recover_session(db, session) -> None:
     if session.status in COMPLETING_STATUSES:
         celery_app.send_task("worker.tasks.complete_session", args=[session.id])
 
+    # 신호 0개 RECORDING 세션: mark_session_timeout 재스케줄
+    if session.status == "RECORDING" and not non_lost_signals:
+        celery_app.send_task("worker.tasks.mark_session_timeout", args=[session.id], countdown=60)
+
     log.info(
         "session_recovered",
         session_id=session.id,
