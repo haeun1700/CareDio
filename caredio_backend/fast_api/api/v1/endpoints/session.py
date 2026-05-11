@@ -19,7 +19,7 @@ from fast_api.api.dependencies import require_patient, require_role
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer
-from fast_api.celery_client import complete_session, terminate_session_by_timeout, mark_session_timeout
+from fast_api.celery_client import celery_app, complete_session, terminate_session_by_timeout, mark_session_timeout
 from packages.db.session import get_db
 from packages.db.models.recording import Signal
 from packages.db.models.user import Doctor, Patient
@@ -41,6 +41,23 @@ from packages.schemas.session import (
 
 log = structlog.get_logger("session")
 router = APIRouter()
+
+MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
+SESSION_MARK_TIMEOUT_SEC = 60
+
+
+def _schedule_session_mark_timeout(session_id: int) -> None:
+    redis = get_redis_buffer()
+    key = f"{MARK_TIMEOUT_TASK_PREFIX}{session_id}"
+    old_task_id = redis.get(key)
+    if old_task_id:
+        celery_app.control.revoke(old_task_id.decode())
+
+    result = mark_session_timeout.apply_async(
+        args=[session_id],
+        countdown=SESSION_MARK_TIMEOUT_SEC,
+    )
+    redis.set(key, result.id, ex=SESSION_MARK_TIMEOUT_SEC + 60)
 
 
 def _get_signal_window_count(db: Session) -> int:
@@ -130,7 +147,7 @@ def start_record(
         session_dir = Path(settings.ECG_MERGE_DIR) / str(session.id)
         update_session(db, session.id, file_path=str(session_dir))
 
-        mark_session_timeout.apply_async(args=[session.id], countdown=60)
+        _schedule_session_mark_timeout(session.id)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
         access_step(AuditMessage.API_SESSION_START, step="session_start_success", action=AuditAction.SESSION_START, task_name="session.start", patient_id=patient.id, session_id=session.id, session_status="RECORDING", fs=body.fs, upload_type="STREAM")
@@ -348,6 +365,7 @@ async def send_record(
             "start_at": utc_isoformat(start_at),
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
+        _schedule_session_mark_timeout(session_id)
 
         log.info(
             "signal_received",
