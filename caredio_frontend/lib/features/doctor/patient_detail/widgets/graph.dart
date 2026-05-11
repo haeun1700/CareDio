@@ -25,7 +25,10 @@ class Graph extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(featureKey, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            getUnitLabel(featureKey),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           const Text('데이터 없음', style: TextStyle(color: Colors.grey)),
         ],
@@ -40,7 +43,10 @@ class Graph extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(featureKey, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(
+          getUnitLabel(featureKey),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 8),
         SizedBox(
           height: 200,
@@ -106,5 +112,27 @@ class Graph extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+String getUnitLabel(String label) {
+  switch (label) {
+    case 'MeanNN':
+    case 'SDNN':
+    case 'RMSSD':
+    case 'SD1':
+    case 'SD2':
+      return '$label (ms)';
+
+    case 'pNN50':
+    case 'pNN20':
+      return '$label (%)';
+
+    case 'LF':
+    case 'HF':
+      return '$label (ms²)';
+
+    default:
+      return label;
   }
 }
