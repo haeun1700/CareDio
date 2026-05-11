@@ -203,6 +203,27 @@ def get_patient_by_keycloak_id(db: Session, keycloak_id: str) -> Optional[Patien
     )
 
 
+def create_system_alert(
+    db: Session,
+    doctor_id: int,
+    patient_id: int,
+    title: str,
+    message: str,
+    level: str = "WARNING",
+) -> Alert:
+    obj = Alert(
+        doctor_id=doctor_id,
+        patient_id=patient_id,
+        alert_type="SYSTEM",
+        alert_level=level,
+        title=title,
+        message=message,
+        triggered_at=datetime.now(timezone.utc),
+        status="CREATED",
+    )
+    return _commit(db, obj)
+
+
 def create_alert(
     db: Session,
     doctor_id: int,

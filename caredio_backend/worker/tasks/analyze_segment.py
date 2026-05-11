@@ -24,14 +24,21 @@ from packages.core.config import settings
 from packages.core.hash_util import compute_sha256_from_file
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession
+from celery.exceptions import SoftTimeLimitExceeded
+
 from packages.db.crud.caredio import (
     get_or_create_preprocessing,
     update_preprocessing,
     create_feature,
+    get_patient_by_session,
+    create_system_alert,
 )
 
 from worker.celery_app import celery_app
-from worker.task_common import get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX
+from worker.task_common import (
+    get_config, redis_signal, BATCH_WINDOW_KEY_PREFIX,
+    increment_soft_limit_fail, reset_soft_limit_fail, SOFT_LIMIT_MAX_CONSECUTIVE,
+)
 from packages.core.audit.log_helper import task_audit_log
 from worker.pipeline.feature import push_feature
 from worker.ai.processing.ecg.pipeline import ECGPipeline
@@ -67,6 +74,25 @@ def _save_cleaned_to_nfs(session_id: str, batch_id: int, cleaned: np.ndarray) ->
 
 
 # ── Celery 태스크 ─────────────────────────────────────────────────
+
+def _handle_soft_limit(session_id: str, task_name: str) -> None:
+    count = increment_soft_limit_fail(session_id)
+    log.error("soft_time_limit_exceeded", session_id=session_id, task=task_name, consecutive=count)
+    if count >= SOFT_LIMIT_MAX_CONSECUTIVE:
+        reset_soft_limit_fail(session_id)
+        db = SessionLocal()
+        try:
+            patient = get_patient_by_session(db, int(session_id))
+            if patient and patient.doctor_id:
+                create_system_alert(
+                    db, patient.doctor_id, patient.id,
+                    title="분석 타임아웃",
+                    message=f"{task_name} SoftTimeLimitExceeded {SOFT_LIMIT_MAX_CONSECUTIVE}회 연속 발생",
+                    level="CRITICAL",
+                )
+        finally:
+            db.close()
+
 
 @celery_app.task(name="worker.tasks.analyze_segment")
 @task_audit_log(task_name="celery.analyze_segment")
@@ -111,6 +137,7 @@ def analyze_segment(session_id: str, batch_id: int):
     db = SessionLocal()
     try:
         import neurokit2 as nk
+
 
         # 3. fs ≠ TARGET_FS 인 경우 리샘플링 (병합 후, 전처리 전)
         # signal이 존재하면 session은 FK 무결성상 반드시 존재해야 함.
@@ -224,6 +251,11 @@ def analyze_segment(session_id: str, batch_id: int):
             n_signals=len(signal_ids), n_peaks=result.n_cleaned,
             hrv_keys=list(result.hrv.keys()),
         )
+    except SoftTimeLimitExceeded:
+        _handle_soft_limit(session_id, "analyze_segment")
+        raise
+    else:
+        reset_soft_limit_fail(session_id)
     finally:
         db.close()
 
@@ -232,5 +264,6 @@ def analyze_segment(session_id: str, batch_id: int):
 
     # finalize_analysis 트리거 (redis_features가 max_count 이상일 때만)
     if feature_len >= config.redis_features_max_count:
-        celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id])
+        celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id],
+                             soft_time_limit=config.soft_time_limit_sec)
         log.info("finalize_triggered", session_id=session_id)

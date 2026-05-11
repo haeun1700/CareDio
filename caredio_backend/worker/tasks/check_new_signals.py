@@ -208,7 +208,8 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             pickle.dumps(window_snapshot),
             ex=3600,
         )
-        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id])
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id],
+                             soft_time_limit=config.soft_time_limit_sec)
         log.info(
             "analyze_triggered",
             session_id=session_id,
