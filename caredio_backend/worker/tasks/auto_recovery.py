@@ -13,7 +13,7 @@ from worker.celery_app import celery_app
 from worker.pipeline.buffer import push_segment
 from worker.pipeline.signal import push_to_window
 from worker.pipeline.feature import push_feature
-from worker.task_common import redis_buffer
+from worker.task_common import redis_buffer, redis_signal, redis_feature
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal, Batch
@@ -29,6 +29,9 @@ RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
 @worker_ready.connect
 def on_worker_ready(sender, **kwargs):
     log.info("worker_recovery_start")
+    redis_buffer.flushdb()
+    redis_signal.flushdb()
+    redis_feature.flushdb()
     db = SessionLocal()
     try:
         sessions = (
