@@ -12,10 +12,12 @@ from celery.signals import worker_ready
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import push_segment
 from worker.pipeline.signal import push_to_window
+from worker.pipeline.feature import push_feature
 from worker.task_common import redis_buffer
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal, Batch
+from packages.db.models.analysis import Feature
 
 log = structlog.get_logger("worker.tasks.auto_recovery")
 
@@ -100,6 +102,22 @@ def _recover_session(db, session) -> None:
             "start_at":  utc_isoformat(signal.start_at),
         }))
 
+    # QUEUED feature → redis_feature (예측 슬라이딩 윈도우) 복원
+    # Feature.id = batch_id, session 범위는 signal_batches의 id로 제한
+    batch_ids = [b.id for b in signal_batches]
+    queued_features = (
+        db.query(Feature)
+        .filter(Feature.id.in_(batch_ids), Feature.status == "QUEUED")
+        .order_by(Feature.id)
+        .all()
+    )
+    for feature in queued_features:
+        push_feature(sid, pickle.dumps({
+            "batch_id": feature.id,
+            "features": feature.features,
+            "n_peaks":  0,
+        }))
+
     # last_seq 복원: check_new_signals seq_no 연속성 검증 기준점
     done_queued = [s for s in non_lost_signals if s.status in ("DONE", "QUEUED")]
     if done_queued:
@@ -116,6 +134,7 @@ def _recover_session(db, session) -> None:
         status=session.status,
         queued_count=len(queued),
         buffered_count=len(buffered),
+        feature_count=len(queued_features),
     )
 
 
