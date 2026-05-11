@@ -46,6 +46,12 @@ def _build_session_result_data(
         Signal.session_id == session.id
     ).order_by(Signal.seq_no).all()
 
+    preprocessings = db.query(Preprocessing, Batch).join(
+        Batch, Preprocessing.id == Batch.id
+    ).filter(
+        Batch.session_id == session.id,
+    ).order_by(Preprocessing.measured_at, Preprocessing.created_at).all()
+
     return {
         "session_id": session.id,
         "patient_id": session.patient_id,
@@ -75,6 +81,16 @@ def _build_session_result_data(
                 "status": s.status,
             }
             for s in signals
+        ],
+        "preprocessings": [
+            {
+                "batch_id": batch.id,
+                "measured_at": utc_isoformat(prep.measured_at),
+                "status": prep.status,
+                "file_path": prep.file_path,
+                "hash": prep.hash,
+            }
+            for prep, batch in preprocessings
         ],
     }
 
@@ -328,6 +344,9 @@ async def realtime_session(
 
     session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
     if session:
+        # Keep the original connection message for backward compatibility.
+        await websocket.send_text(f"{session_id}번 세션이 연결되었습니다")
+
         snapshot_message = {
             "status": "success",
             "event_type": "SESSION_SNAPSHOT",
