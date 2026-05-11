@@ -49,6 +49,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
     'ApEn',
     'SampEn',
     'DFA1',
+    'DFA2',
     'CorrDim',
     'MSE',
   ];
@@ -395,7 +396,14 @@ class _HistoryViewState extends State<_HistoryView> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        FilterBar(recordings: _recordings),
+        FilterBar(
+          recordings: _recordings,
+          onSessionLoaded: (data) {
+            setState(() {
+              _sessionData = data;
+            });
+          },
+        ),
         Expanded(
           child: _sessionData.isEmpty
               ? const EmptyState(message: '분석 이력이 없습니다')
@@ -416,8 +424,13 @@ class _HistoryViewState extends State<_HistoryView> {
 
 class FilterBar extends StatefulWidget {
   final List<dynamic> recordings;
+  final void Function(List<HrvData>) onSessionLoaded;
 
-  const FilterBar({super.key, required this.recordings});
+  const FilterBar({
+    super.key,
+    required this.recordings,
+    required this.onSessionLoaded,
+  });
 
   @override
   State<FilterBar> createState() => _FilterBarState();
@@ -489,15 +502,42 @@ class _FilterBarState extends State<FilterBar> {
                                 selectedText = '$dateStr $endTimeStr';
                               });
                               _hideDropdown();
-
-                              // 실제 데이터 조회 시에는 rec['session_id'] 등을 활용하세요.
-                              print(
-                                "Selected Session ID: ${rec['session_id']}",
-                              );
                               final res = await dio.get(
                                 '/api/v1/results/${rec['session_id']}',
                               );
-                              print(res);
+                              if (res.data['status'] == 'success') {
+                                final features =
+                                    res.data['data']['features']
+                                        as List<dynamic>;
+                                final hrvList = features.map<HrvData>((item) {
+                                  return HrvData(
+                                    measuredAt: DateTime.parse(
+                                      item['measured_at'],
+                                    ),
+                                    features: {
+                                      'MeanNN': item['MeanNN'],
+                                      'SDNN': item['SDNN'],
+                                      'RMSSD': item['RMSSD'],
+                                      'pNN20': item['pNN20'],
+                                      'pNN50': item['pNN50'],
+                                      'LF': item['LF'],
+                                      'HF': item['HF'],
+                                      'LFHF': item['LFHF'],
+                                      'SD1': item['SD1'],
+                                      'SD2': item['SD2'],
+                                      'SD1SD2': item['SD1SD2'],
+                                      'ApEn': item['ApEn'],
+                                      'SampEn': item['SampEn'],
+                                      'DFA1': item['DFA1'],
+                                      'DFA2': item['DFA2'],
+                                      'CorrDim': item['CorrDim'],
+                                      'MSE': item['MSE'],
+                                    },
+                                  );
+                                }).toList();
+
+                                widget.onSessionLoaded(hrvList);
+                              }
                             },
                           );
                         }).toList(),
