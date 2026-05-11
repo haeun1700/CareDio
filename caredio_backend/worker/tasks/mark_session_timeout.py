@@ -1,7 +1,7 @@
 # worker/tasks/mark_session_timeout.py
-#
-# 신호 수신마다 countdown=60으로 재예약.
-# 60초 동안 신호가 없으면 RECORDING → TIMEOUT 으로 마킹.
+
+import structlog
+from datetime import datetime, timezone
 
 from worker.celery_app import celery_app
 from packages.core.audit.log_helper import celery_step
@@ -21,10 +21,34 @@ def mark_session_timeout(session_id: int):
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
         if not session or session.status != "RECORDING":
             return
-        # 신호가 한 번이라도 왔으면 /send gap check가 담당
-        last_signal = db.query(Signal).filter(Signal.session_id == session_id).first()
-        if last_signal:
+
+        last_signal = (
+            db.query(Signal)
+            .filter(Signal.session_id == session_id)
+            .order_by(Signal.seq_no.desc())
+            .first()
+        )
+        last_seen_at = (
+            last_signal.send_at
+            if last_signal and last_signal.send_at
+            else session.start_at or session.created_at
+        )
+        if not last_seen_at:
             return
+
+        if last_seen_at.tzinfo is None:
+            last_seen_at = last_seen_at.replace(tzinfo=timezone.utc)
+        else:
+            last_seen_at = last_seen_at.astimezone(timezone.utc)
+        elapsed_sec = (datetime.now(timezone.utc) - last_seen_at).total_seconds()
+        if elapsed_sec < SESSION_MARK_TIMEOUT_SEC:
+            log.info(
+                "session_timeout_skipped_recent_signal",
+                session_id=session_id,
+                elapsed_sec=round(elapsed_sec, 3),
+            )
+            return
+
         update_session(db, session_id, status="TIMEOUT")
         celery_step("session_marked_timeout", task_name=task_name, level="warning", session_id=session_id)
         publish_patient_event(

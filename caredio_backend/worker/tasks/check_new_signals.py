@@ -56,7 +56,11 @@ def _set_last_seq(session_id: str, seq_no: int) -> None:
 # ── 유실 처리 ─────────────────────────────────────────────────────
 
 def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None = None) -> None:
-    """순서 유실: window/features 초기화, LOST placeholder 생성, pending segment 복원."""
+    """순서 유실: window/features 초기화, LOST placeholder 일괄 생성, pending segment 복원.
+
+    pending_raw가 있으면 그 seq_no까지의 모든 누락 구간을 한 번에 처리한다.
+    2초 대기는 첫 gap에서 1회만 하고, 이후 연속 누락은 즉시 일괄 LOST 처리.
+    """
     window_signal_ids = [
         pickle.loads(raw)["signal_id"]
         for raw in get_window(session_id)
@@ -65,6 +69,13 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
     clear_window(session_id)
     clear_features(session_id)
     redis_buffer.delete(_gap_wait_key(session_id))
+
+    # pending_raw가 있으면 해당 seq_no 직전까지 전부 LOST
+    pending_seq = None
+    if pending_raw:
+        pending_seq = pickle.loads(pending_raw)["seq_no"]
+
+    lost_end = pending_seq if pending_seq is not None else missing_seq_no + 1
 
     db = SessionLocal()
     try:
@@ -75,18 +86,25 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
             .first()
         )
         if batch:
-            create_lost_signal(db, batch.id, missing_seq_no, session_id=int(session_id))
+            for seq in range(missing_seq_no, lost_end):
+                create_lost_signal(db, batch.id, seq, session_id=int(session_id))
         bulk_update_signal_status(db, window_signal_ids, "DROPPED")
     finally:
         db.close()
 
-    # last_seq 갱신 → 늦게 도착한 missing_seq_no 재수신 방지
-    _set_last_seq(session_id, missing_seq_no)
+    last_lost_seq = lost_end - 1
+    _set_last_seq(session_id, last_lost_seq)
 
-    # out-of-order로 보류된 segment를 buffer 앞에 복원 → 3번부터 이어서 처리
     if pending_raw:
         push_segment_front(session_id, pending_raw)
 
+    log.warning(
+        "signal_lost",
+        session_id=session_id,
+        missing_seq_no_range=f"{missing_seq_no}~{last_lost_seq}",
+        lost_count=lost_end - missing_seq_no,
+        dropped_signal_ids=window_signal_ids,
+    )
 
 
 # ── 지연 수신 처리 ───────────────────────────────────────────────────

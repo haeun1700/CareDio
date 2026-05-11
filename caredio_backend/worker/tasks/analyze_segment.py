@@ -138,6 +138,31 @@ def analyze_segment(session_id: str, batch_id: int):
             celery_step("analyze_hrv_partial", task_name=TASK_NAME, level="warning", session_id=session_id, batch_id=batch_id, error=result.error)
 
         # Feature 'QUEUED' 저장 (SDS-3.3.4) — DONE 전이는 Redis_features 밀려나갈 때
+        expected_hrv_features = list(pipeline._FEATURE_MAP.keys())
+        null_hrv_features = [
+            feature_name
+            for feature_name, value in result.hrv.items()
+            if value is None
+        ]
+        missing_hrv_features = [
+            feature_name
+            for feature_name in expected_hrv_features
+            if feature_name not in result.hrv
+        ]
+        if null_hrv_features or missing_hrv_features:
+            log.warning(
+                "analyze_hrv_feature_quality_issue",
+                session_id=session_id,
+                batch_id=batch_id,
+                n_signals=len(signal_ids),
+                n_peaks_raw=result.n_raw,
+                n_peaks_cleaned=result.n_cleaned,
+                rr_count=max(result.n_cleaned - 1, 0),
+                null_features=null_hrv_features,
+                missing_features=missing_hrv_features,
+                hrv_error=result.error or None,
+            )
+
         create_feature(db, batch_id, features=result.hrv, status="QUEUED")
 
         # 6. HRV 완료 → Preprocessing 'DONE' (SDS-3.3.4)
