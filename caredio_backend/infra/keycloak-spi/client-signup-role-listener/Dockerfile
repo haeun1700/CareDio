@@ -5,7 +5,7 @@ COPY pom.xml .
 COPY src ./src
 RUN mvn -q clean package
 
-FROM quay.io/keycloak/keycloak:24.0
+FROM quay.io/keycloak/keycloak:25.0.6
 
 COPY --from=builder /build/target/client-signup-role-listener-1.0.0.jar /opt/keycloak/providers/client-signup-role-listener.jar
 RUN /opt/keycloak/bin/kc.sh build
