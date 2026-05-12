@@ -23,7 +23,10 @@ from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_step
 from packages.core.security import claims_to_auth_user, verify_token
-from packages.db.crud.auth_profile import get_or_create_patient_profile
+from packages.db.crud.auth_profile import (
+    get_or_create_doctor_profile,
+    get_or_create_patient_profile,
+)
 from packages.db.session import get_db
 
 logger = logging.getLogger(__name__)
@@ -186,7 +189,30 @@ def require_role(required_role: str) -> Callable[..., Any]:
     return role_dependency
 
 
-async def require_doctor(current_user: AuthUser = Depends(require_role("doctor"))) -> AuthUser:
+async def ensure_doctor_profile(
+    current_user: AuthUser,
+    db: Session,
+) -> AuthUser:
+    if "doctor" not in current_user.roles:
+        return current_user
+
+    doctor = get_or_create_doctor_profile(db, current_user)
+    access_step(
+        AuditMessage.API_AUTH,
+        step="doctor_profile_ready",
+        action=AuditAction.AUTH_REQUIRE_ROLE,
+        task_name="auth.ensure_doctor_profile",
+        keycloak_id=current_user.sub,
+        doctor_id=doctor.id,
+    )
+    return current_user
+
+
+async def require_doctor(
+    current_user: AuthUser = Depends(require_role("doctor")),
+    db: Session = Depends(get_db),
+) -> AuthUser:
+    await ensure_doctor_profile(current_user, db)
     return current_user
 
 

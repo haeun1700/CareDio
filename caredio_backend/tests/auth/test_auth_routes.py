@@ -33,6 +33,7 @@ os.environ.setdefault("KEYCLOAK_ANDROID_CLIENT_ID", "oceansbio-android")
 from fastapi.testclient import TestClient
 
 from fast_api.api.dependencies import get_current_user
+from fast_api.api.v1 import auth as auth_routes
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
 from packages.db.session import get_db
@@ -59,11 +60,16 @@ def client():
 
 
 def auth_user(role: str) -> AuthUser:
+    return auth_user_with_roles([role])
+
+
+def auth_user_with_roles(roles: list[str]) -> AuthUser:
+    primary_role = roles[0]
     return AuthUser(
-        sub=f"{role}-sub",
-        username=f"{role}_test",
-        email=f"{role}_test@example.com",
-        roles=[role],
+        sub=f"{primary_role}-sub",
+        username=f"{primary_role}_test",
+        email=f"{primary_role}_test@example.com",
+        roles=roles,
         client_id="oceansbio-windows",
     )
 
@@ -129,3 +135,45 @@ def test_patient_cannot_access_doctor_only(client):
     response = client.get("/api/v1/auth/doctor-only")
 
     assert response.status_code == 403
+
+
+def test_me_syncs_doctor_profile_before_patient_profile_for_dual_role(client, monkeypatch):
+    calls = []
+
+    async def fake_doctor_sync(current_user, db):
+        calls.append("doctor")
+        return current_user
+
+    async def fake_patient_sync(current_user, db):
+        calls.append("patient")
+        return current_user
+
+    monkeypatch.setattr(auth_routes, "ensure_doctor_profile", fake_doctor_sync)
+    monkeypatch.setattr(auth_routes, "ensure_patient_profile", fake_patient_sync)
+    override_current_user(auth_user_with_roles(["doctor", "patient"]))
+
+    response = client.get("/api/v1/auth/me")
+
+    assert response.status_code == 200
+    assert calls == ["doctor"]
+
+
+def test_me_does_not_sync_profile_for_pending_doctor_only(client, monkeypatch):
+    calls = []
+
+    async def fake_doctor_sync(current_user, db):
+        calls.append("doctor")
+        return current_user
+
+    async def fake_patient_sync(current_user, db):
+        calls.append("patient")
+        return current_user
+
+    monkeypatch.setattr(auth_routes, "ensure_doctor_profile", fake_doctor_sync)
+    monkeypatch.setattr(auth_routes, "ensure_patient_profile", fake_patient_sync)
+    override_current_user(auth_user_with_roles(["pending_doctor"]))
+
+    response = client.get("/api/v1/auth/me")
+
+    assert response.status_code == 200
+    assert calls == []
