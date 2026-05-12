@@ -84,6 +84,20 @@ def _is_unreliable_signal(send_time: datetime, received_at: datetime) -> tuple[b
     return receive_delay_sec >= SIGNAL_UNRELIABLE_THRESHOLD_SEC, receive_delay_sec
 
 
+def _is_hash_unreliable(reason: str | None) -> bool:
+    return reason in {"hash_invalid", "hash_mismatch"}
+
+
+def _hash_rejection_detail(reason: str, signal_id: int, seq_no: int) -> dict[str, object]:
+    return {
+        "code": reason.upper(),
+        "message": "Hash mismatch." if reason == "hash_mismatch" else "Invalid hash format.",
+        "signal_id": signal_id,
+        "seq_no": seq_no,
+        "signal_status": "UNRELIABLE",
+    }
+
+
 def _signal_seen_at(signal: Signal | None) -> datetime | None:
     if signal is None:
         return None
@@ -549,6 +563,11 @@ async def send_record(
                     dropped_signal_ids=dropped_signal_ids,
                     dropped_feature_ids=dropped_feature_ids,
                 )
+                if _is_hash_unreliable(hash_unreliable_reason):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=_hash_rejection_detail(hash_unreliable_reason, signal.id, seq_no),
+                    )
             return SendRecordResponse(
                 session_id=session_id,
                 seq_no=seq_no,
@@ -603,6 +622,11 @@ async def send_record(
                 dropped_feature_ids=dropped_feature_ids,
             )
             _schedule_session_mark_timeout(session_id)
+            if _is_hash_unreliable(hash_unreliable_reason):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=_hash_rejection_detail(hash_unreliable_reason, signal.id, seq_no),
+                )
             return SendRecordResponse(
                 session_id=session_id,
                 seq_no=seq_no,
