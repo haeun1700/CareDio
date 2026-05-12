@@ -28,7 +28,7 @@ CREATE TABLE patient (
     birthday      DATE,
     gender        gender_enum,
     phone_number  VARCHAR(50),
-    keycloak_id   VARCHAR(36)  NOT NULL,
+    keycloak_id   VARCHAR(36)  NOT NULL UNIQUE,
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ,
     deleted_at    TIMESTAMPTZ

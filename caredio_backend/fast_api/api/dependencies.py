@@ -4,6 +4,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
 from packages.core.auth_audit import (
     AUTH_FAILED,
@@ -22,6 +23,8 @@ from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_step
 from packages.core.security import claims_to_auth_user, verify_token
+from packages.db.crud.auth_profile import get_or_create_patient_profile
+from packages.db.session import get_db
 
 logger = logging.getLogger(__name__)
 
@@ -187,5 +190,29 @@ async def require_doctor(current_user: AuthUser = Depends(require_role("doctor")
     return current_user
 
 
-async def require_patient(current_user: AuthUser = Depends(require_role("patient"))) -> AuthUser:
+async def ensure_patient_profile(
+    current_user: AuthUser,
+    db: Session,
+) -> AuthUser:
+    if "patient" not in current_user.roles:
+        return current_user
+
+    patient = get_or_create_patient_profile(db, current_user)
+    access_step(
+        AuditMessage.API_AUTH,
+        step="patient_profile_ready",
+        action=AuditAction.AUTH_REQUIRE_ROLE,
+        task_name="auth.ensure_patient_profile",
+        keycloak_id=current_user.sub,
+        patient_id=patient.id,
+        doctor_id=patient.doctor_id,
+    )
+    return current_user
+
+
+async def require_patient(
+    current_user: AuthUser = Depends(require_role("patient")),
+    db: Session = Depends(get_db),
+) -> AuthUser:
+    await ensure_patient_profile(current_user, db)
     return current_user

@@ -35,11 +35,24 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import get_current_user
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
+from packages.db.session import get_db
 
 
 @pytest.fixture
 def client():
     app.dependency_overrides.clear()
+
+    def _db_override():
+        from unittest.mock import MagicMock
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.first.return_value = MagicMock(
+            id=1,
+            doctor_id=None,
+        )
+        yield db
+
+    app.dependency_overrides[get_db] = _db_override
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
