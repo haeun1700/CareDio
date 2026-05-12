@@ -7,6 +7,17 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
   void setDateTime(DateTime value) {
     state = SeizureLogModel(
       dateTime: value,
+      duration: state.duration,
+      seizureType: state.seizureType,
+      detail: state.detail,
+      description: state.description,
+    );
+  }
+
+  void setDuration(int value) {
+    state = SeizureLogModel(
+      dateTime: state.dateTime,
+      duration: value,
       seizureType: state.seizureType,
       detail: state.detail,
       description: state.description,
@@ -16,6 +27,7 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
   void setSeizureType(String value) {
     state = SeizureLogModel(
       dateTime: state.dateTime,
+      duration: state.duration,
       seizureType: value,
       detail: state.detail,
       description: state.description,
@@ -25,6 +37,7 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
   void setDetail(String value) {
     state = SeizureLogModel(
       dateTime: state.dateTime,
+      duration: state.duration,
       seizureType: state.seizureType,
       detail: value,
       description: state.description,
@@ -34,6 +47,7 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
   void setDescription(String value) {
     state = SeizureLogModel(
       dateTime: state.dateTime,
+      duration: state.duration,
       seizureType: state.seizureType,
       detail: state.detail,
       description: value,
