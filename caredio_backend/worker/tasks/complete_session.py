@@ -9,8 +9,8 @@ from worker.task_common import redis_buffer
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, BatchSignal, RecordSession
-from packages.db.models.analysis import Feature, PredictFeature
+from packages.db.models.recording import Signal, RecordSession
+from packages.db.models.analysis import Feature
 from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
 from worker.tasks.retry_s3_migration import enqueue_s3_migration_retry_if_needed
@@ -92,47 +92,26 @@ def complete_session(self, session_id: int):
     finally:
         db.close()
 
-    # 3. window 잔여 신호 DROPPED 처리 후 Redis 정리
+    # 3. window 잔여 신호 전부 DROPPED 처리 후 Redis 정리
+    # pop될 때 이미 DONE 처리됐으므로 window에 남은 것은 분석에 기여 못 한 신호
     window_raw = get_window(sid)
     if window_raw:
         remaining_ids = [pickle.loads(r)["signal_id"] for r in window_raw]
         db = SessionLocal()
         try:
-            done_ids = {
-                row[0] for row in
-                db.query(BatchSignal.signal_id)
-                .filter(BatchSignal.signal_id.in_(remaining_ids))
-                .distinct()
-                .all()
-            }
-            dropped_ids = [i for i in remaining_ids if i not in done_ids]
-            if done_ids:
-                bulk_update_signal_status(db, list(done_ids), "DONE")
-            if dropped_ids:
-                bulk_update_signal_status(db, dropped_ids, "DROPPED")
+            bulk_update_signal_status(db, remaining_ids, "DROPPED")
         finally:
             db.close()
 
     clear_window(sid)
 
-    # feature 잔여 처리: PredictFeature 기록 있음(예측 기여) → DONE, 없음 → DROPPED
+    # feature 잔여 처리: pop될 때 이미 DONE 처리됐으므로 window에 남은 것은 전부 DROPPED
     features_raw = get_features(sid)
     if features_raw:
         remaining_feature_ids = [pickle.loads(r)["batch_id"] for r in features_raw]
         db = SessionLocal()
         try:
-            done_feature_ids = {
-                row[0] for row in
-                db.query(PredictFeature.feature_id)
-                .filter(PredictFeature.feature_id.in_(remaining_feature_ids))
-                .distinct()
-                .all()
-            }
-            dropped_feature_ids = [i for i in remaining_feature_ids if i not in done_feature_ids]
-            if done_feature_ids:
-                bulk_update_feature_status(db, list(done_feature_ids), "DONE")
-            if dropped_feature_ids:
-                bulk_update_feature_status(db, dropped_feature_ids, "DROPPED")
+            bulk_update_feature_status(db, remaining_feature_ids, "DROPPED")
         finally:
             db.close()
 
