@@ -1,0 +1,70 @@
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+os.environ.setdefault("APP_ENV", "dev")
+os.environ.setdefault("LOG_FORMAT", "dev")
+os.environ.setdefault("DB_HOST", "localhost")
+os.environ.setdefault("DB_PORT", "5432")
+os.environ.setdefault("DB_USER", "test")
+os.environ.setdefault("DB_PASSWORD", "test")
+os.environ.setdefault("APP_DB_NAME", "test")
+os.environ.setdefault("AUDIT_DB_NAME", "test")
+os.environ.setdefault("REDIS_HOST", "localhost")
+os.environ.setdefault("REDIS_PORT", "6379")
+os.environ.setdefault("ECG_SEGMENT_DIR", "test")
+os.environ.setdefault("ECG_PREPROCESS_DIR", "test")
+os.environ.setdefault("ECG_MERGE_DIR", "test")
+os.environ.setdefault("AWS_ACCESS_KEY_ID", "test")
+os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
+os.environ.setdefault("S3_BUCKET_NAME", "test")
+os.environ.setdefault("KEYCLOAK_ISSUER_URL", "http://127.0.0.1:8080/realms/oceansbio")
+os.environ.setdefault("KEYCLOAK_JWKS_URL", "http://127.0.0.1:8080/realms/oceansbio/protocol/openid-connect/certs")
+os.environ.setdefault("KEYCLOAK_AUDIENCE", "oceansbio-backend")
+
+from fast_api.api.v1.endpoints.audit import get_audit_logs
+from fast_api.api.v1.endpoints.assignments.patient_assignment import assign_patient
+from packages.core.auth_user import AuthUser
+from packages.schemas.assignments.patient_assignment import PatientAssignmentRequest
+
+
+DOCTOR_USER = AuthUser(sub="doctor-keycloak-uuid", username="doctor", email="doctor@example.com", roles=["doctor"], client_id="oceansbio-windows")
+
+
+def test_assignment_create_uses_common_access_log():
+    doctor = SimpleNamespace(id=3, name="doctor-name")
+    patient = SimpleNamespace(id=12, name="patient-name", doctor_id=None)
+    assigned = SimpleNamespace(id=12, name="patient-name")
+    assigned_at = datetime(2026, 5, 12, tzinfo=timezone.utc)
+
+    with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, patch("fast_api.api.v1.endpoints.assignments.patient_assignment.get_doctor_by_keycloak_id", return_value=doctor), patch("fast_api.api.v1.endpoints.assignments.patient_assignment.get_patient", return_value=patient), patch("fast_api.api.v1.endpoints.assignments.patient_assignment.assign_patient_to_doctor", return_value=(assigned, assigned_at)):
+        response = assign_patient(body=PatientAssignmentRequest(patient_id=12), current_user=DOCTOR_USER, db=MagicMock())
+
+    assert response.status == "success"
+    assert mock_audit.call_count == 1
+    assert mock_audit.call_args.kwargs["task_name"] == "assignment.create"
+    assert mock_audit.call_args.kwargs["keycloak_id"] == DOCTOR_USER.sub
+
+
+def test_audit_list_uses_common_access_log():
+    query = MagicMock()
+    query.filter.return_value = query
+    query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = []
+    query.count.return_value = 0
+    audit_db = MagicMock()
+    audit_db.query.return_value = query
+    request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+
+    with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+        response = get_audit_logs(request=request, keycloak_id=None, session_id=None, task_name=None, service_name=None, from_dt=None, to_dt=None, skip=0, limit=50, audit_db=audit_db)
+
+    assert response["total"] == 0
+    assert mock_audit.call_count == 1
+    assert mock_audit.call_args.kwargs["task_name"] == "audit.list"
