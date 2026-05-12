@@ -21,6 +21,9 @@ CREATE TABLE doctor (
     deleted_at   TIMESTAMPTZ
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_doctor_keycloak_id
+ON public.doctor (keycloak_id);
+
 CREATE TABLE patient (
     id            SERIAL PRIMARY KEY,
     doctor_id     INTEGER      REFERENCES doctor(id),
