@@ -20,7 +20,7 @@ CREATE TABLE patient (
     doctor_id     INTEGER      REFERENCES doctor(id),
     name          VARCHAR(50)  NOT NULL,
     phone_number  VARCHAR(50),
-    keycloak_id   VARCHAR(36)  NOT NULL,
+    keycloak_id   VARCHAR(36)  NOT NULL UNIQUE,
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ,
     deleted_at    TIMESTAMPTZ
