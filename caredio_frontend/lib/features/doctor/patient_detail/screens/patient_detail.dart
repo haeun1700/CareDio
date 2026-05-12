@@ -8,13 +8,17 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-Future<dynamic> fetchPatientResults() async {
+Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
-    final response = await dio.get('/api/v1/results?patient_id=2');
-    return response.data;
+    // 하드코딩된 '2' 대신 인자로 받은 patientId 사용
+    final response = await dio.get('/api/v1/results?patient_id=$patientId');
+    if (response.data['status'] == 'success') {
+      return response.data['data']['recordings'] ?? [];
+    }
+    return [];
   } catch (e) {
-    print('Error fetching data: $e');
-    return null;
+    print('Error fetching recordings: $e');
+    return [];
   }
 }
 
@@ -266,7 +270,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                       stream: _liveController.stream,
                       headers: _liveHeaders,
                     ),
-                    _HistoryView(),
+                    _HistoryView(patientId: widget.patientId),
                   ],
                 ),
               ),
@@ -348,6 +352,10 @@ class _LiveViewState extends State<_LiveView> {
 }
 
 class _HistoryView extends StatefulWidget {
+  final String patientId;
+
+  const _HistoryView({required this.patientId});
+
   @override
   State<_HistoryView> createState() => _HistoryViewState();
 }
@@ -375,7 +383,7 @@ class _HistoryViewState extends State<_HistoryView> {
   ];
 
   List<dynamic> _recordings = [];
-
+  bool _isLoading = true;
   @override
   void initState() {
     super.initState();
@@ -383,13 +391,15 @@ class _HistoryViewState extends State<_HistoryView> {
   }
 
   Future<void> _loadInitialData() async {
-    // 3. 진입 시 데이터 호출 (patientId가 2라고 가정)
-    final res = await dio.get('/api/v1/results?patient_id=2');
-    if (res.data['status'] == 'success') {
-      setState(() {
-        _recordings = res.data['data']['recordings'];
-      });
-    }
+    setState(() => _isLoading = true);
+
+    // 외부로 뺀 함수 호출 (전달받은 patientId 사용)
+    final data = await fetchPatientRecordings(widget.patientId);
+
+    setState(() {
+      _recordings = data;
+      _isLoading = false;
+    });
   }
 
   @override
