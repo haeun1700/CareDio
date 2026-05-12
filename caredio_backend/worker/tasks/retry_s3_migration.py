@@ -12,8 +12,9 @@ from packages.db.session import SessionLocal
 TASK_NAME = "celery.retry_s3_migration"
 
 MIGRATION_RECOVERY_STATUSES = {
-    "TIMEOUT",
-    "TIMEOUT_PROCESSING",
+    "COMPLETED",
+    "COMPLETED_WITH_GAP",
+    "COMPLETED_WITH_TIMEOUT",
     "TERMINATED_BY_TIMEOUT",
 }
 
