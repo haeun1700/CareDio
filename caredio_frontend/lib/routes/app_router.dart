@@ -3,6 +3,7 @@ import 'package:caredio_frontend/features/doctor/patient_detail/screens/patient_
 import 'package:caredio_frontend/features/doctor/patient_list/screens/patient_list_screen.dart';
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:caredio_frontend/features/patient/patient_root_tab.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/routes/seizure_log_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +11,7 @@ final GoRouter appRouter = GoRouter(
   initialLocation: '/',
   routes: [
     GoRoute(path: '/', builder: (context, state) => const LoginScreen()),
+    ...seizureLogRoutes,
     GoRoute(
       path: '/patients',
       builder: (context, state) => const PatientListScreen(),
@@ -26,7 +28,11 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/patient-root-tab',
-      builder: (context, state) => const PatientRootTab(),
+      builder: (context, state) {
+        final tab = int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+
+        return PatientRootTab(initialIndex: tab);
+      },
     ),
     GoRoute(
       path: '/history',
