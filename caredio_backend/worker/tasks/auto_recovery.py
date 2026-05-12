@@ -78,11 +78,12 @@ def _recover_session(db, session) -> None:
         [s for s in non_lost_signals if s.status == "QUEUED"],
         key=lambda s: s.seq_no,
     )
+    queued_pushed = 0
     for signal in queued:
         batch_id = signal_batch_map.get(signal.id)
         data = _read_ecg(signal.file_path)
         if batch_id is None or data is None:
-            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no, reason="no_batch_id" if batch_id is None else "file_not_found", file_path=signal.file_path)
             continue
         push_to_window(sid, pickle.dumps({
             "signal_id": signal.id,
@@ -91,17 +92,19 @@ def _recover_session(db, session) -> None:
             "data":      data,
             "start_at":  utc_isoformat(signal.start_at),
         }))
+        queued_pushed += 1
 
     # BUFFERED 신호 → redis_buffer 복원, seq_no 순
     buffered = sorted(
         [s for s in non_lost_signals if s.status in {"WAITING", "BUFFERED"}],
         key=lambda s: s.seq_no,
     )
+    buffered_pushed = 0
     for signal in buffered:
         batch_id = signal_batch_map.get(signal.id)
         data = _read_ecg(signal.file_path)
         if batch_id is None or data is None:
-            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no)
+            celery_step("recovery_signal_skip", task_name=TASK_NAME, level="warning", session_id=session.id, signal_id=signal.id, seq_no=signal.seq_no, reason="no_batch_id" if batch_id is None else "file_not_found", file_path=signal.file_path)
             continue
         push_segment(sid, pickle.dumps({
             "signal_id": signal.id,
@@ -110,6 +113,7 @@ def _recover_session(db, session) -> None:
             "data":      data,
             "start_at":  utc_isoformat(signal.start_at),
         }))
+        buffered_pushed += 1
 
     # QUEUED feature → redis_feature (예측 슬라이딩 윈도우) 복원
     # Feature.id = batch_id, session 범위는 signal_batches의 id로 제한
@@ -156,7 +160,7 @@ def _recover_session(db, session) -> None:
                 countdown=remaining,
             )
 
-    celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_count=len(queued), buffered_count=len(buffered), feature_count=len(queued_features))
+    celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_found=len(queued), queued_pushed=queued_pushed, buffered_found=len(buffered), buffered_pushed=buffered_pushed, feature_count=len(queued_features))
 
 
 def _has_nfs_session_dir(session_id: int) -> bool:

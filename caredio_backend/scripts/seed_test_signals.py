@@ -12,6 +12,7 @@ import argparse
 import pickle
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 from sqlalchemy import func
@@ -56,7 +57,17 @@ def seed_once(db, session_id: int, count: int) -> int:
         db.refresh(signal)
 
         import neurokit2 as nk
-        data = nk.ecg_simulate(duration=SEGMENT_SECONDS, sampling_rate=settings.TARGET_FS).astype(np.float64).tobytes()
+        ecg_arr = nk.ecg_simulate(duration=SEGMENT_SECONDS, sampling_rate=settings.TARGET_FS).astype(np.float64)
+
+        segment_dir = Path(settings.ECG_SEGMENT_DIR) / str(session_id)
+        segment_dir.mkdir(parents=True, exist_ok=True)
+        signal_file = segment_dir / f"{seq_no}.csv"
+        np.savetxt(str(signal_file), ecg_arr, delimiter=",")
+
+        signal.file_path = str(signal_file)
+        db.commit()
+
+        data = ecg_arr.tobytes()
         payload = pickle.dumps({
             "signal_id": signal.id,
             "batch_id":  batch.id,

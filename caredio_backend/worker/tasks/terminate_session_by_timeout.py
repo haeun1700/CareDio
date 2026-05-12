@@ -67,7 +67,7 @@ def terminate_session_by_timeout(session_id: int):
         if last_seen_at:
             elapsed = (datetime.now(timezone.utc) - last_seen_at).total_seconds()
             if elapsed < SESSION_TIMEOUT_SEC:
-                remaining = int(SESSION_TIMEOUT_SEC - elapsed)
+                remaining = max(int(SESSION_TIMEOUT_SEC - elapsed), 60)
                 celery_app.send_task(
                     "worker.tasks.terminate_session_by_timeout",
                     args=[session_id],
