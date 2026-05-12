@@ -82,6 +82,32 @@ public class ClientSignupRoleEventListenerProvider implements EventListenerProvi
             return;
         }
 
+        /*
+         * 대체 정책: Windows 가입자 doctor 직접 부여
+         *
+         * 현재는 비활성화된 예시 코드입니다. 이 정책을 활성화하면 oceansbio-windows로
+         * 회원가입한 사용자가 pending_doctor가 아니라 doctor role을 바로 받습니다.
+         * 이 경우 Keycloak 관리자 수동 승인 절차가 생략되므로, Windows 가입 경로 자체를
+         * 신뢰 가능한 의료진 등록 경로로 확정한 경우에만 사용해야 합니다.
+         *
+         * 활성화하려면 아래 변경이 필요합니다.
+         * 1. DOCTOR_ROLE = "doctor" 상수 추가
+         * 2. APPROVED_DOCTOR = "approved_doctor" 상수 추가
+         * 3. Windows branch에서 PENDING_DOCTOR_ROLE 대신 DOCTOR_ROLE 부여
+         * 4. approval_status를 pending_doctor 대신 approved_doctor로 설정
+         *
+         * 예시:
+         *
+         * private static final String DOCTOR_ROLE = "doctor";
+         * private static final String APPROVED_DOCTOR = "approved_doctor";
+         *
+         * if (WINDOWS_CLIENT_ID.equals(clientId)) {
+         *     assignRealmRoleIfPresent(realm, user, DOCTOR_ROLE, clientId);
+         *     setSignupAttributes(user, clientId, APPROVED_DOCTOR);
+         *     LOG.infof("Applied direct doctor signup policy. realm=%s clientId=%s userId=%s", realm.getName(), clientId, userId);
+         *     return;
+         * }
+         */
         if (WINDOWS_CLIENT_ID.equals(clientId)) {
             assignRealmRoleIfPresent(realm, user, PENDING_DOCTOR_ROLE, clientId);
             setSignupAttributes(user, clientId, PENDING_DOCTOR);

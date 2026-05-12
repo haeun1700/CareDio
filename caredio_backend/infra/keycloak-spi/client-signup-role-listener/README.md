@@ -28,6 +28,17 @@ Missing realm, user, or role data is logged and does not block signup.
 The current sanitized realm export in this repository does not include `pending_doctor`.
 Before enabling this listener, confirm that the target Keycloak realm has the `pending_doctor` realm role.
 
+## 대체 정책: Windows 가입자 doctor 직접 부여
+
+현재 활성 정책은 `oceansbio-windows → pending_doctor`입니다.
+이 SPI는 현재 `doctor` role을 자동 부여하지 않습니다.
+
+팀 정책상 Windows 가입 경로를 신뢰 가능한 의사 등록 경로로 확정하면,
+`ClientSignupRoleEventListenerProvider.java`의 주석 처리된 예시처럼
+`oceansbio-windows → doctor` 직접 부여 방식으로 전환할 수 있습니다.
+
+단, 이 경우 Keycloak 관리자 승인 절차가 생략되므로 권한 정책상 별도 합의가 필요합니다.
+
 ## Build
 
 ```bash
