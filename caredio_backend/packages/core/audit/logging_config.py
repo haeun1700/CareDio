@@ -34,7 +34,7 @@ class DailyFileHandler(TimedRotatingFileHandler):
 
 def configure_logging() -> None:
     _configure_structlog_file_logging(
-        log_dir=os.getenv("ACCESS_LOG_DIR", "./storage/log/access"),
+        log_dir=_configured_log_dir("ACCESS_LOG_DIR", "access"),
     )
 
 
@@ -42,11 +42,24 @@ def configure_celery_logging() -> None:
     from packages.core.audit.log_helper import get_today_celery_log_filename
 
     _configure_structlog_file_logging(
-        log_dir=os.getenv("CELERY_LOG_DIR", "./storage/log/celery"),
+        log_dir=_configured_log_dir("CELERY_LOG_DIR", "celery"),
         filename_getter=get_today_celery_log_filename,
         quiet_celery_lifecycle=True,
         log_format_override="json",
     )
+
+
+def _configured_log_dir(env_name: str, kind: str) -> str:
+    configured = os.getenv(env_name)
+    if os.getenv("APP_ENV", "dev").lower() == "prod" and (not configured or configured.replace("\\", "/").startswith("./storage/log")):
+        return _default_log_dir(kind)
+    return configured or _default_log_dir(kind)
+
+
+def _default_log_dir(kind: str) -> str:
+    if os.getenv("APP_ENV", "dev").lower() == "prod":
+        return os.path.join(os.getenv("NFS_MOUNT_PATH", "./storage/ecg-raw"), "log", kind)
+    return os.path.join("./storage/log", kind)
 
 
 def quiet_celery_lifecycle_loggers() -> None:
