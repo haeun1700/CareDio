@@ -3,7 +3,6 @@
 from datetime import datetime
 from typing import Any
 
-import structlog
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
 from starlette import status
 from sqlalchemy.orm import Session
@@ -12,12 +11,13 @@ from sqlalchemy.orm import Session
 from packages.db.session import get_audit_db
 from packages.db.models.system import Audit
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
+from packages.core.audit.log_helper import access_log
 
-log = structlog.get_logger("audit")
 router = APIRouter()
 
 
 @router.get("")
+@access_log(task_name="audit.list", action="audit_list")
 def get_audit_logs(
     request: Request,  # 인증이 없으므로 요청한 사람의 IP라도 로그에 남기기 위해 추가
     keycloak_id: str | None = Query(None),
@@ -64,15 +64,6 @@ def get_audit_logs(
     rows = query.order_by(Audit.created_at.desc()).offset(skip).limit(limit).all()
 
     # 인증이 없으므로 current_user 대신 client IP를 로그에 기록
-    client_ip = request.client.host if request.client else "unknown"
-    
-    log.info(
-        "audit_log_queried_public",
-        client_ip=client_ip,
-        total=total,
-        returned=len(rows),
-    )
-
     return {
         "total": total,
         "skip": skip,

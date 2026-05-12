@@ -174,11 +174,7 @@ def _recover_stuck_migrations(db) -> None:
     if not candidates:
         return
 
-    celery_step(
-        "stuck_migration_recovery",
-        task_name=TASK_NAME,
-        candidate_ids=[s.id for s in candidates],
-    )
+    celery_step("stuck_migration_recovery", task_name=TASK_NAME, candidate_ids=[s.id for s in candidates])
     for session in candidates:
         celery_app.send_task("worker.tasks.retry_s3_migration", args=[session.id])
 

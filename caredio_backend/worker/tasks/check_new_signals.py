@@ -11,7 +11,6 @@
 
 import time
 import pickle
-import structlog
 from worker.celery_app import celery_app
 from worker.task_common import get_config, redis_buffer, redis_signal, SEGMENT_SECONDS, BATCH_WINDOW_KEY_PREFIX
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
@@ -27,7 +26,6 @@ from packages.db.crud.caredio import (
 )
 
 TASK_NAME           = "celery.check_new_signals"
-log = structlog.get_logger("worker.tasks.check_new_signals")
 LOCK_KEY            = "processing_lock"
 LOCK_TTL            = 5      # 최대 태스크 수행 시간(초) — 초과 시 락 자동 해제
 LAST_SEQ_PREFIX     = "last_seq:"
@@ -99,9 +97,7 @@ def _handle_lost(session_id: str, missing_seq_no: int, pending_raw: bytes | None
     if pending_raw:
         push_segment_front(session_id, pending_raw)
 
-    celery_step("signal_lost", task_name=TASK_NAME, level="warning",
-                session_id=session_id, missing_seq_no_range=f"{missing_seq_no}~{last_lost_seq}",
-                lost_count=lost_end - missing_seq_no, dropped_signal_ids=window_signal_ids)
+    celery_step("signal_lost", task_name=TASK_NAME, level="warning", session_id=session_id, missing_seq_no_range=f"{missing_seq_no}~{last_lost_seq}", lost_count=lost_end - missing_seq_no, dropped_signal_ids=window_signal_ids)
 
 
 # ── 지연 수신 처리 ───────────────────────────────────────────────────
@@ -161,17 +157,7 @@ def _handle_unreliable(
 
     _set_last_seq(session_id, seq_no)
 
-    celery_step(
-        "signal_unreliable",
-        task_name=TASK_NAME,
-        level="warning",
-        session_id=session_id,
-        signal_id=signal_id,
-        seq_no=seq_no,
-        receive_delay_sec=receive_delay_sec,
-        unreliable_reasons=unreliable_reasons or [],
-        dropped_signal_ids=window_signal_ids,
-    )
+    celery_step("signal_unreliable", task_name=TASK_NAME, level="warning", session_id=session_id, signal_id=signal_id, seq_no=seq_no, receive_delay_sec=receive_delay_sec, unreliable_reasons=unreliable_reasons or [], dropped_signal_ids=window_signal_ids)
 
 
 def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: bytes, config) -> None:
@@ -220,8 +206,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
         )
         celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id],
                              soft_time_limit=config.soft_time_limit_sec)
-        celery_step("analyze_triggered", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id,
-                    window_len=len(window_snapshot) if window_snapshot else None, signal_ids=window_signal_ids)
+        celery_step("analyze_triggered", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, window_len=len(window_snapshot) if window_snapshot else None, signal_ids=window_signal_ids)
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────

@@ -1,6 +1,5 @@
 # worker/tasks/mark_session_timeout.py
 
-import structlog
 from datetime import datetime, timezone
 
 from worker.celery_app import celery_app
@@ -42,11 +41,7 @@ def mark_session_timeout(session_id: int):
             last_seen_at = last_seen_at.astimezone(timezone.utc)
         elapsed_sec = (datetime.now(timezone.utc) - last_seen_at).total_seconds()
         if elapsed_sec < SESSION_MARK_TIMEOUT_SEC:
-            log.info(
-                "session_timeout_skipped_recent_signal",
-                session_id=session_id,
-                elapsed_sec=round(elapsed_sec, 3),
-            )
+            celery_step("session_timeout_skipped_recent_signal", task_name=task_name, session_id=session_id, elapsed_sec=round(elapsed_sec, 3))
             return
 
         update_session(db, session_id, status="TIMEOUT")

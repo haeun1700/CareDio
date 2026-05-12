@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import structlog
 
 from packages.core.config import settings
 from packages.core.hash_util import compute_sha256_from_file
@@ -45,7 +44,6 @@ from worker.ai.processing.ecg.pipeline import ECGPipeline
 from worker.ai.processing.ecg.base import NK2Detector
 
 TASK_NAME = "celery.analyze_segment"
-log = structlog.get_logger("worker.tasks.analyze_segment")
 
 
 # ── NFS 저장 ──────────────────────────────────────────────────────
@@ -179,11 +177,7 @@ def analyze_segment(session_id: str, batch_id: int):
             if feature_name not in result.hrv
         ]
         if null_hrv_features or missing_hrv_features:
-            celery_step("analyze_hrv_feature_quality_issue", task_name=TASK_NAME, level="warning",
-                        session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids),
-                        n_peaks_raw=result.n_raw, n_peaks_cleaned=result.n_cleaned,
-                        rr_count=max(result.n_cleaned - 1, 0), null_features=null_hrv_features,
-                        missing_features=missing_hrv_features, hrv_error=result.error or None)
+            celery_step("analyze_hrv_feature_quality_issue", task_name=TASK_NAME, level="warning", session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids), n_peaks_raw=result.n_raw, n_peaks_cleaned=result.n_cleaned, rr_count=max(result.n_cleaned - 1, 0), null_features=null_hrv_features, missing_features=missing_hrv_features, hrv_error=result.error or None)
 
         create_feature(db, batch_id, features=result.hrv, status="QUEUED")
 

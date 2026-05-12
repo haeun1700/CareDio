@@ -109,6 +109,14 @@ def _decode_token(token: str, force_refresh_jwks: bool = False) -> dict[str, Any
     return payload
 
 
+def _unverified_token_claims(token: str) -> dict[str, Any]:
+    try:
+        claims = jwt.decode(token, options={"verify_signature": False, "verify_aud": False})
+    except Exception:
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
 async def verify_token(token: str) -> dict[str, Any]:
     try:
         try:
@@ -120,6 +128,17 @@ async def verify_token(token: str) -> dict[str, Any]:
             # by the outer except blocks below, avoiding an infinite retry loop.
             return _decode_token(token, force_refresh_jwks=True)
     except ExpiredSignatureError:
+        claims = _unverified_token_claims(token)
+        token_exp = claims.get("exp")
+        expired_sec = int(time.time() - token_exp) if isinstance(token_exp, int) else None
+        log.warning(
+            "token_expired",
+            reason=TOKEN_EXPIRED,
+            keycloak_id=claims.get("sub"),
+            azp=claims.get("azp"),
+            token_exp=token_exp,
+            expired_sec=expired_sec,
+        )
         access_step(
             AuditMessage.SECURITY_TOKEN_VALIDATE,
             step="validation_failed",
@@ -127,6 +146,10 @@ async def verify_token(token: str) -> dict[str, Any]:
             task_name="security.verify_token",
             level="warning",
             reason=TOKEN_EXPIRED,
+            keycloak_id=claims.get("sub"),
+            azp=claims.get("azp"),
+            token_exp=token_exp,
+            expired_sec=expired_sec,
         )
         raise _auth_exception(TOKEN_EXPIRED, AUTH_ERROR_MESSAGES[TOKEN_EXPIRED])
     except InvalidIssuerError:
