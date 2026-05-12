@@ -577,6 +577,9 @@ async def realtime_patient(
     channel = get_patient_channel(patient_id)
     pubsub.subscribe(channel)
 
+    # ACTIVE_SESSION_CHANGED는 publish_active_session_changed에서 session_id 없이 발행되므로
+    # source_session_id 검증 로직과 충돌함 → 집합에서 제외.
+    # 상태 변경 원인은 아래 각 이벤트로 충분히 커버된다.
     session_state_events = {
         "SESSION_STARTED",
         "SESSION_TIMEOUT",
@@ -584,13 +587,12 @@ async def realtime_patient(
         "SESSION_FINISHING",
         "SESSION_COMPLETED",
         "SESSION_TERMINATED_BY_TIMEOUT",
-        "ACTIVE_SESSION_CHANGED",
     }
 
     # WS 연결 시점의 최신 세션 ID를 캐싱.
     # DB 조회를 루프 밖에서 1회만 수행하고, 세션 시작 이벤트 수신 시 갱신한다.
-    cached_latest = _get_latest_session(db, patient_id)
-    latest_session_id: int | None = cached_latest.id if cached_latest else None
+    cached_latest_session = _get_latest_session(db, patient_id)
+    latest_session_id: int | None = cached_latest_session.id if cached_latest_session else None
 
     try:
         while True:
@@ -617,6 +619,11 @@ async def realtime_patient(
 
                     # source_session_id 없는 이벤트는 세션 특정 불가 → 명시적으로 드롭
                     if source_session_id is None:
+                        log.debug(
+                            "ws_patient_drop_no_session_id",
+                            event_type=event_type,
+                            patient_id=patient_id,
+                        )
                         continue
 
                     try:
@@ -630,6 +637,13 @@ async def realtime_patient(
 
                     # 캐싱된 최신 세션 ID와 다르면 구세션 이벤트 → 드롭
                     if latest_session_id is not None and source_session_id != latest_session_id:
+                        log.debug(
+                            "ws_patient_drop_old_session_event",
+                            event_type=event_type,
+                            source_session_id=source_session_id,
+                            latest_session_id=latest_session_id,
+                            patient_id=patient_id,
+                        )
                         continue
 
                     normalized = {
