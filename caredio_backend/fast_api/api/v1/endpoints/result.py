@@ -100,7 +100,6 @@ def _get_latest_session(db: Session, patient_id: int) -> RecordSession | None:
         RecordSession.patient_id == patient_id,
     ).order_by(
         RecordSession.id.desc(),
-        RecordSession.created_at.desc(),
     ).first()
 
 
@@ -409,7 +408,7 @@ async def realtime_session(
             message = await asyncio.to_thread(
                 pubsub.get_message,
                 ignore_subscribe_messages=True,
-                timeout=60.0,
+                timeout=30.0,
             )
 
             if message and message.get("data"):
@@ -588,6 +587,11 @@ async def realtime_patient(
         "ACTIVE_SESSION_CHANGED",
     }
 
+    # WS 연결 시점의 최신 세션 ID를 캐싱.
+    # DB 조회를 루프 밖에서 1회만 수행하고, 세션 시작 이벤트 수신 시 갱신한다.
+    cached_latest = _get_latest_session(db, patient_id)
+    latest_session_id: int | None = cached_latest.id if cached_latest else None
+
     try:
         while True:
             message = await asyncio.to_thread(
@@ -611,21 +615,29 @@ async def realtime_patient(
                     payload_data = payload.get("data") or {}
                     source_session_id = payload_data.get("session_id")
 
-                    latest_session = _get_latest_session(db, patient_id)
-                    if latest_session and source_session_id is not None:
-                        try:
-                            source_session_id = int(source_session_id)
-                        except (TypeError, ValueError):
-                            continue
+                    # source_session_id 없는 이벤트는 세션 특정 불가 → 명시적으로 드롭
+                    if source_session_id is None:
+                        continue
 
-                        if source_session_id != latest_session.id:
-                            continue
+                    try:
+                        source_session_id = int(source_session_id)
+                    except (TypeError, ValueError):
+                        continue
+
+                    # SESSION_STARTED는 새 세션이므로 캐시를 갱신하여 이후 기준으로 삼는다
+                    if event_type == "SESSION_STARTED":
+                        latest_session_id = source_session_id
+
+                    # 캐싱된 최신 세션 ID와 다르면 구세션 이벤트 → 드롭
+                    if latest_session_id is not None and source_session_id != latest_session_id:
+                        continue
 
                     normalized = {
                         "status": "success",
                         "event_type": "ACTIVE_SESSION_CHANGED",
                         "data": {
                             **_build_patient_session_snapshot_data(db, patient_id),
+                            "original_event_type": event_type,
                             "reason": payload_data.get("reason") or event_type,
                             "occurred_at": datetime.now(timezone.utc).isoformat(),
                         },
