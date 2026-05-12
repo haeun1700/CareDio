@@ -303,7 +303,7 @@ def start_record(
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
             update_session(db, session.id, status="FAILED")
-        log.exception(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -406,7 +406,7 @@ async def send_record(
         # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
         elif entry_status == "TIMEOUT":
             update_session(db, session_id, status="TIMEOUT_PROCESSING")
-            log.info("session_timeout_processing", session_id=session_id)
+            access_step(AuditMessage.API_SIGNAL_SEND, step="session_timeout_processing", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id)
             publish_patient_event(
                 patient_id=patient.id,
                 event_type="SESSION_TIMEOUT_PROCESSING",
@@ -587,13 +587,7 @@ async def send_record(
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
         _schedule_session_mark_timeout(session_id)
 
-        log.info(
-            "signal_received",
-            session_id=session_id,
-            seq_no=seq_no,
-            signal_id=signal.id,
-            batch_id=batch.id,
-        )
+        access_step(AuditMessage.API_SIGNAL_SEND, step="signal_received", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id, seq_no=seq_no, signal_id=signal.id, batch_id=batch.id)
 
         return SendRecordResponse(
             session_id=session_id,
@@ -608,7 +602,7 @@ async def send_record(
     except Exception as ex:
         if signal_file and signal_file.exists():
             signal_file.unlink(missing_ok=True)
-        log.exception("system_error", task="SIGNAL_SEND", error=str(ex))
+        access_step(AuditMessage.API_SIGNAL_SEND, step="system_error", action=AuditAction.SIGNAL_SEND, task_name="session.send", level="exception", session_id=session_id, seq_no=seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to receive signal.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -619,7 +613,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(task_name="session.finish")
+@access_log(task_name="session.finish", action=AuditAction.SESSION_FINISH)
 def finish_record(
     body: FinishRecordRequest,
     current_user: AuthUser = Depends(require_patient),
@@ -704,7 +698,7 @@ def finish_record(
     except HTTPException:
         raise
     except Exception as ex:
-        log.exception(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", level="exception", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
     finally:
         structlog.contextvars.clear_contextvars()

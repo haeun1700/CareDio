@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 from fast_api.api.dependencies import require_doctor
+from packages.core.audit.log_helper import access_log
 from packages.core.auth_user import AuthUser
 from packages.db.session import get_db
 from packages.db.crud.assignments.patient_assignment import (
@@ -71,6 +72,7 @@ def _get_existing_patient(db: Session, patient_id: int):
 
 
 @router.post("", response_model=PatientAssignmentResponse, status_code=status.HTTP_201_CREATED)
+@access_log(task_name="assignment.create", action="assignment_create")
 def assign_patient(
     body: PatientAssignmentRequest,
     current_user: AuthUser = Depends(require_doctor),
@@ -138,6 +140,7 @@ def assign_patient(
 
 
 @router.get("", response_model=AssignedPatientListResponse)
+@access_log(task_name="assignment.list", action="assignment_list")
 def list_assigned_patients(
     page: int = Query(1, ge=1, description="\ud398\uc774\uc9c0 \ubc88\ud638"),
     size: int = Query(20, ge=1, le=100, description="\ud398\uc774\uc9c0\ub2f9 \ud56d\ubaa9 \uc218"),
@@ -186,6 +189,7 @@ def list_assigned_patients(
 
 
 @router.get("/unassigned-patients", response_model=UnassignedPatientListResponse)
+@access_log(task_name="assignment.unassigned_list", action="assignment_unassigned_list")
 def list_unassigned_patient_candidates(
     page: int = Query(1, ge=1, description="\ud398\uc774\uc9c0 \ubc88\ud638"),
     size: int = Query(20, ge=1, le=100, description="\ud398\uc774\uc9c0\ub2f9 \ud56d\ubaa9 \uc218"),
@@ -233,6 +237,7 @@ def list_unassigned_patient_candidates(
 
 
 @router.get("/{patient_id}", response_model=AssignedPatientDetailResponse)
+@access_log(task_name="assignment.detail", action="assignment_detail")
 def get_assigned_patient_detail(
     patient_id: int,
     current_user: AuthUser = Depends(require_doctor),
@@ -277,6 +282,7 @@ def get_assigned_patient_detail(
 
 
 @router.delete("/{patient_id}", response_model=PatientUnassignResponse)
+@access_log(task_name="assignment.delete", action="assignment_delete")
 def unassign_patient(
     patient_id: int,
     current_user: AuthUser = Depends(require_doctor),
