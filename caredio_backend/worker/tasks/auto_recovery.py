@@ -28,6 +28,10 @@ RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
 TASK_NAME = "celery.auto_recovery"
 
 
+def _signal_seen_at(signal: Signal):
+    return signal.received_at or signal.send_at
+
+
 @worker_ready.connect
 def on_worker_ready(sender, **kwargs):
     celery_step("worker_recovery_start", task_name=TASK_NAME)
@@ -140,7 +144,7 @@ def _recover_session(db, session) -> None:
     # 활성 세션: terminate_session_by_timeout 재스케줄 (task 소멸 대비 안전망)
     if session.status in ACTIVE_STATUSES:
         last_active = max(
-            (s.send_at for s in non_lost_signals if s.send_at is not None),
+            (seen_at for s in non_lost_signals if (seen_at := _signal_seen_at(s)) is not None),
             default=session.start_at,
         )
         if last_active:
