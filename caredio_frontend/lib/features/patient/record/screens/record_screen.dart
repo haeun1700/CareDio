@@ -11,6 +11,8 @@ class RecordScreen extends StatefulWidget {
 class _RecordScreenState extends State<RecordScreen> {
   bool isOpen = false;
 
+  bool isrecord = true;
+
   final DateTime today = DateTime.now();
   late int selectedDay;
 
@@ -29,7 +31,7 @@ class _RecordScreenState extends State<RecordScreen> {
 
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -42,26 +44,25 @@ class _RecordScreenState extends State<RecordScreen> {
 
               Row(
                 children: [
-                  const Text(
-                    '<',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-                  ),
-
-                  const SizedBox(width: 14),
-
-                  Text(
-                    '${today.month}',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
+                  GestureDetector(
+                    onTap: () {},
+                    child: Text(
+                      '<',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
 
                   const SizedBox(width: 14),
 
-                  const Text(
-                    '>',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                  Text(
+                    '${today.month}월',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -71,6 +72,9 @@ class _RecordScreenState extends State<RecordScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: days.map((day) {
+                  final date = DateTime(today.year, today.month, day);
+                  final weekDays = ['일', '월', '화', '수', '목', '금', '토'];
+                  final dayName = weekDays[date.weekday % 7];
                   final isFuture = day > today.day;
                   final isSelected = day == selectedDay;
 
@@ -84,30 +88,98 @@ class _RecordScreenState extends State<RecordScreen> {
                           },
                     child: Container(
                       width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isSelected
-                            ? AppColors.buttonBackgroundColor
-                            : Colors.transparent,
-                      ),
+                      height: 60,
+
                       alignment: Alignment.center,
-                      child: Text(
-                        '$day',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isFuture
-                              ? Colors.grey.shade400
-                              : isSelected
-                              ? Colors.white
-                              : Colors.black,
-                        ),
+                      child: Column(
+                        children: [
+                          Text('$dayName', style: TextStyle(fontSize: 12)),
+                          SizedBox(height: 10),
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isSelected
+                                  ? AppColors.buttonBackgroundColor
+                                  : Colors.transparent,
+                            ),
+                            child: Text(
+                              '$day',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: isFuture
+                                    ? Colors.grey.shade400
+                                    : isSelected
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
                 }).toList(),
               ),
+
+              const SizedBox(height: 24),
+
+              if (isrecord) ...[
+                Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(20.0),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12.0), // 테두리 둥글게
+                      ),
+
+                      child: Row(
+                        children: [
+                          Row(
+                            children: [
+                              Text('15:50'),
+                              SizedBox(width: 10),
+                              Text('발작'),
+                            ],
+                          ),
+
+                          Spacer(),
+                          Icon(Icons.bolt),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(20.0),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12.0), // 테두리 둥글게
+                      ),
+
+                      child: Row(
+                        children: [
+                          Row(
+                            children: [
+                              Text('16:00'),
+                              SizedBox(width: 10),
+                              Text('복약'),
+                            ],
+                          ),
+
+                          Spacer(),
+                          Icon(Icons.medication),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Text('데이터 없음'),
+              ],
             ],
           ),
         ),
@@ -122,7 +194,7 @@ class _RecordScreenState extends State<RecordScreen> {
               heroTag: 'seizure',
               backgroundColor: AppColors.primaryBackgroundColor,
               onPressed: () {},
-              icon: const Icon(Icons.warning),
+              icon: const Icon(Icons.bolt),
               label: const Text('발작'),
             ),
 
