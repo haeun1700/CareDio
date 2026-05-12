@@ -84,6 +84,12 @@ def _is_unreliable_signal(send_time: datetime, received_at: datetime) -> tuple[b
     return receive_delay_sec >= SIGNAL_UNRELIABLE_THRESHOLD_SEC, receive_delay_sec
 
 
+def _signal_seen_at(signal: Signal | None) -> datetime | None:
+    if signal is None:
+        return None
+    return signal.received_at or signal.send_at
+
+
 def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -> tuple[str, str | None]:
     computed_hash = compute_sha256_from_bytes(raw_bytes)
     normalized_hash = (expected_hash or "").strip().lower()
@@ -382,17 +388,54 @@ async def send_record(
         entry_status = session.status
 
         # 직전 send 후 60초 이상 경과 → RECORDING이었던 세션을 TIMEOUT으로 마킹 (요청은 정상 수신)
+        last_seen_at = _signal_seen_at(last_signal)
+        if last_seen_at is not None:
+            last_seen_at = ensure_aware_utc(last_seen_at, field_name="last_seen_at")
+        elapsed_since_last_seen = (
+            (server_received_at - last_seen_at).total_seconds()
+            if last_seen_at is not None
+            else None
+        )
+
         if (
             entry_status == "RECORDING"
-            and last_signal is not None
-            and last_signal.send_at is not None
-            and (datetime.now(timezone.utc) - last_signal.send_at).total_seconds() >= 60
+            and elapsed_since_last_seen is not None
+            and elapsed_since_last_seen >= SESSION_MARK_TIMEOUT_SEC
         ):
             update_session(db, session_id, status="TIMEOUT")
             log.warning(
                 "session_marked_timeout_on_send",
                 session_id=session_id,
-                gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
+                gap_sec=int(elapsed_since_last_seen),
+                last_seen_at=last_seen_at.isoformat(),
+                seen_at_source="received_at" if last_signal and last_signal.received_at else "send_at",
+            )
+            structlog.contextvars.bind_contextvars(
+                audit_content_extra={
+                    "session_timeout": {
+                        "event": "SESSION_TIMEOUT",
+                        "reason": "NO_SIGNAL_FOR_60_SEC",
+                        "session_id": session_id,
+                        "previous_status": entry_status,
+                        "session_status": "TIMEOUT",
+                        "elapsed_sec": round(elapsed_since_last_seen, 3),
+                        "last_seen_at": last_seen_at.isoformat(),
+                        "last_seen_source": "received_at" if last_signal and last_signal.received_at else "send_at",
+                    }
+                }
+            )
+            access_step(
+                AuditMessage.API_SIGNAL_SEND,
+                step="session_marked_timeout_on_send",
+                action=AuditAction.SIGNAL_SEND,
+                task_name="session.send",
+                level="warning",
+                session_id=session_id,
+                previous_status=entry_status,
+                session_status="TIMEOUT",
+                elapsed_sec=round(elapsed_since_last_seen, 3),
+                last_seen_at=last_seen_at.isoformat(),
+                last_seen_source="received_at" if last_signal and last_signal.received_at else "send_at",
             )
             publish_patient_event(
                 patient_id=patient.id,
