@@ -7,7 +7,8 @@ import 'package:caredio_frontend/features/patient/setting/screens/setting_screen
 import 'package:flutter/material.dart';
 
 class PatientRootTab extends StatefulWidget {
-  const PatientRootTab({super.key});
+  final int initialIndex;
+  const PatientRootTab({super.key, this.initialIndex = 0});
 
   @override
   State<PatientRootTab> createState() => _PatientRootTabState();
@@ -16,14 +17,26 @@ class PatientRootTab extends StatefulWidget {
 class _PatientRootTabState extends State<PatientRootTab>
     with SingleTickerProviderStateMixin {
   late TabController controller;
-
-  int currentIndex = 0;
+  late int currentIndex;
 
   @override
   void initState() {
     super.initState();
 
-    controller = TabController(length: 4, vsync: this);
+    currentIndex = widget.initialIndex;
+    controller = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: currentIndex,
+    );
+
+    controller.addListener(() {
+      if (controller.index != currentIndex) {
+        setState(() {
+          currentIndex = controller.index;
+        });
+      }
+    });
   }
 
   @override
