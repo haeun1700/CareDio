@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class RecordScreen extends StatefulWidget {
   const RecordScreen({super.key});
@@ -193,7 +194,9 @@ class _RecordScreenState extends State<RecordScreen> {
             FloatingActionButton.extended(
               heroTag: 'seizure',
               backgroundColor: AppColors.primaryBackgroundColor,
-              onPressed: () {},
+              onPressed: () {
+                context.push('/seizure-log/datetime');
+              },
               icon: const Icon(Icons.bolt),
               label: const Text('발작'),
             ),

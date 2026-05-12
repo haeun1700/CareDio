@@ -1,0 +1,33 @@
+import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_complete_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_datetime_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_description_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_detail_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_type_screen.dart';
+import 'package:go_router/go_router.dart';
+
+final List<RouteBase> seizureLogRoutes = [
+  GoRoute(
+    path: '/seizure-log/datetime',
+    builder: (context, state) => const SeizureDatetimeScreen(),
+  ),
+
+  GoRoute(
+    path: '/seizure-log/type',
+    builder: (context, state) => const SeizureTypeScreen(),
+  ),
+
+  GoRoute(
+    path: '/seizure-log/detail',
+    builder: (context, state) => const SeizureDetailScreen(),
+  ),
+
+  GoRoute(
+    path: '/seizure-log/description',
+    builder: (context, state) => const SeizureDescriptionScreen(),
+  ),
+
+  GoRoute(
+    path: '/seizure-log/complete',
+    builder: (context, state) => const SeizureCompleteScreen(),
+  ),
+];
