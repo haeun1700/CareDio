@@ -88,6 +88,17 @@ def _is_hash_unreliable(reason: str | None) -> bool:
     return reason in {"hash_invalid", "hash_mismatch"}
 
 
+def _parse_form_datetime(value: str, *, field_name: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return ensure_aware_utc(parsed, field_name=field_name)
+    except ValueError as ex:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be a valid UTC ISO8601 datetime.",
+        ) from ex
+
+
 def _hash_rejection_detail(reason: str, signal_id: int, seq_no: int) -> dict[str, object]:
     return {
         "code": reason.upper(),
@@ -339,9 +350,9 @@ async def send_record(
     request: Request,
     session_id: int = Form(...),
     seq_no: int = Form(...),
-    start_at: datetime = Form(...),
+    start_at: str = Form(...),
     duration: int = Form(...),
-    send_time: datetime = Form(...),
+    send_time: str = Form(...),
     fs: Optional[int] = Form(None),
     file: UploadFile = File(..., description="CSV 신호 파일"),
     hash: str = Form(..., description="SHA-256 무결성 해시"),
@@ -364,11 +375,8 @@ async def send_record(
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 
-        try:
-            start_at = ensure_aware_utc(start_at, field_name="start_at")
-            send_time = ensure_aware_utc(send_time, field_name="send_time")
-        except ValueError as ex:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
+        start_at = _parse_form_datetime(start_at, field_name="start_at")
+        send_time = _parse_form_datetime(send_time, field_name="send_time")
         if duration <= 0:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="duration must be greater than 0.")
 
@@ -482,8 +490,19 @@ async def send_record(
         )
         if duplicate is not None:
             log.warning("validation_failed", reason="DUPLICATE_SEQ_NO", seq_no=seq_no, session_id=session_id)
+            access_step(
+                AuditMessage.API_SIGNAL_SEND,
+                step="validation_failed",
+                action=AuditAction.SIGNAL_SEND,
+                task_name="session.send",
+                level="warning",
+                reason="DUPLICATE_SEQ_NO",
+                session_id=session_id,
+                seq_no=seq_no,
+                existing_signal_id=duplicate.id,
+            )
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_409_CONFLICT,
                 detail=f"Duplicate seq_no={seq_no} for session {session_id}.",
             )
         _validate_signal_timing(db, session_id, start_at)
