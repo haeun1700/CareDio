@@ -74,8 +74,10 @@ class EmergencyContact(Base):
     __tablename__ = "emergency_contact"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    patient_id = Column(Integer, ForeignKey("patient.id"), nullable=False)
+    patient_id = Column(Integer, ForeignKey("patient.id"), nullable=False, index=True)
     phone_number = Column(String(20), nullable=True)
     relationship = Column(String(50), nullable=True)
     contact_name = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)

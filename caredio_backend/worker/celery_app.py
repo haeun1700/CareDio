@@ -41,6 +41,7 @@ celery_app = Celery(
         "worker.tasks.terminate_session_by_timeout",
         "worker.tasks.auto_recovery",
         "worker.tasks.retry_s3_migration",
+        "worker.tasks.send_sms",
     ],
 )
 
