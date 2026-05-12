@@ -177,11 +177,7 @@ def analyze_segment(session_id: str, batch_id: int):
             if feature_name not in result.hrv
         ]
         if null_hrv_features or missing_hrv_features:
-            celery_step("analyze_hrv_feature_quality_issue", task_name=TASK_NAME, level="warning",
-                        session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids),
-                        n_peaks_raw=result.n_raw, n_peaks_cleaned=result.n_cleaned,
-                        rr_count=max(result.n_cleaned - 1, 0), null_features=null_hrv_features,
-                        missing_features=missing_hrv_features, hrv_error=result.error or None)
+            celery_step("analyze_hrv_feature_quality_issue", task_name=TASK_NAME, level="warning", session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids), n_peaks_raw=result.n_raw, n_peaks_cleaned=result.n_cleaned, rr_count=max(result.n_cleaned - 1, 0), null_features=null_hrv_features, missing_features=missing_hrv_features, hrv_error=result.error or None)
 
         create_feature(db, batch_id, features=result.hrv, status="QUEUED")
 

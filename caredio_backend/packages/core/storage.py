@@ -1,5 +1,6 @@
 # packages/core/storage.py
 
+import io
 import shutil
 from pathlib import Path
 from typing import Union, Literal
@@ -153,18 +154,20 @@ def upload_to_s3(local_path: str, s3_key: str) -> str:
             local_path=str(local),
             size=local.stat().st_size,
         )
-        s3.upload_file(
-            Filename=str(local),
-            Bucket=settings.S3_BUCKET_NAME,  # 단일 버킷
+        s3.upload_fileobj(
+            io.BytesIO(local.read_bytes()),
+            Bucket=settings.S3_BUCKET_NAME,
             Key=s3_key,
         )
     except Exception as ex:
+        error_code = getattr(ex, "response", {}).get("Error", {}).get("Code", "")
         log.exception(
             "s3_upload_failed",
             reason="S3_UPLOAD_ERROR",
             bucket=settings.S3_BUCKET_NAME,
             key=s3_key,
             local_path=local_path,
+            error_code=error_code,
             error=str(ex),
         )
         raise

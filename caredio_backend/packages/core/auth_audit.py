@@ -47,6 +47,7 @@ def record_auth_audit_event(
     try:
         created_at = datetime.now(timezone.utc)
         request_id = _request_id(request)
+        task_name = TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN
         content = _content(
             code=code,
             message=message,
@@ -62,7 +63,7 @@ def record_auth_audit_event(
             task_id=request_id,
             request_id=request_id,
             session_id=None,
-            task_name=TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN,
+            task_name=task_name,
             result=AuditResult.FAILED,
             content=content,
             access_log_path=get_today_log_filename(),
@@ -111,12 +112,11 @@ def _content(
     claims = token_claims or {}
     roles = user.roles if user else _roles_from_claims(claims)
     client_id = user.client_id if user else claims.get("azp")
-
-    return {
+    method = request.method if request else None
+    path = request.url.path if request else None
+    auth_input = {
         "code": code,
         "message": message,
-        "path": request.url.path if request else None,
-        "method": request.method if request else None,
         "request_id": request_id,
         "client_id": client_id,
         "roles": roles,
@@ -124,8 +124,19 @@ def _content(
         "issuer": claims.get("iss"),
         "audience": claims.get("aud"),
         "azp": claims.get("azp"),
+        "token_exp": claims.get("exp"),
         "client_ip": request.client.host if request and request.client else None,
         "user_agent": request.headers.get("user-agent") if request else None,
+    }
+
+    return {
+        "method": method,
+        "path": path,
+        "input": auth_input,
+        "output": None,
+        "exception": {"type": "HTTPException", "reason": code, "message": message},
+        "http_status": 403 if required_role else 401,
+        "elapsed_ms": 0,
     }
 
 

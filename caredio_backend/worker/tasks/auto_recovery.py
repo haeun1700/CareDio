@@ -15,6 +15,7 @@ from worker.pipeline.signal import push_to_window
 from worker.pipeline.feature import push_feature
 from worker.task_common import redis_buffer, redis_signal, redis_feature
 from packages.core.audit.log_helper import celery_step
+from packages.core.config import settings
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, Signal, Batch
@@ -22,8 +23,13 @@ from packages.db.models.analysis import Feature
 
 ACTIVE_STATUSES     = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
 COMPLETING_STATUSES = {"COMPLETING", "COMPLETING_WITH_TIMEOUT"}
+STUCK_STATUSES      = {"TIMEOUT", "TIMEOUT_PROCESSING", "TERMINATED_BY_TIMEOUT"}
 RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
 TASK_NAME = "celery.auto_recovery"
+
+
+def _signal_seen_at(signal: Signal):
+    return signal.received_at or signal.send_at
 
 
 @worker_ready.connect
@@ -38,6 +44,9 @@ def on_worker_ready(sender, **kwargs):
         )
         for session in sessions:
             _recover_session(db, session)
+
+        _recover_stuck_migrations(db)
+
         celery_step("worker_recovery_done", task_name=TASK_NAME, session_count=len(sessions))
     finally:
         db.close()
@@ -139,7 +148,7 @@ def _recover_session(db, session) -> None:
     # 활성 세션: terminate_session_by_timeout 재스케줄 (task 소멸 대비 안전망)
     if session.status in ACTIVE_STATUSES:
         last_active = max(
-            (s.send_at for s in non_lost_signals if s.send_at is not None),
+            (seen_at for s in non_lost_signals if (seen_at := _signal_seen_at(s)) is not None),
             default=session.start_at,
         )
         if last_active:
@@ -152,6 +161,30 @@ def _recover_session(db, session) -> None:
             )
 
     celery_step("session_recovered", task_name=TASK_NAME, session_id=session.id, session_status=session.status, queued_found=len(queued), queued_pushed=queued_pushed, buffered_found=len(buffered), buffered_pushed=buffered_pushed, feature_count=len(queued_features))
+
+
+def _has_nfs_session_dir(session_id: int) -> bool:
+    for root_dir in (settings.ECG_SEGMENT_DIR, settings.ECG_PREPROCESS_DIR, settings.ECG_MERGE_DIR):
+        session_dir = Path(root_dir) / str(session_id)
+        if session_dir.exists():
+            return True
+    return False
+
+
+def _recover_stuck_migrations(db) -> None:
+    """S3 이관 실패로 NFS에 파일이 남아있는 세션 재트리거"""
+    stuck_sessions = (
+        db.query(RecordSession)
+        .filter(RecordSession.status.in_(STUCK_STATUSES))
+        .all()
+    )
+    candidates = [s for s in stuck_sessions if _has_nfs_session_dir(s.id)]
+    if not candidates:
+        return
+
+    celery_step("stuck_migration_recovery", task_name=TASK_NAME, candidate_ids=[s.id for s in candidates])
+    for session in candidates:
+        celery_app.send_task("worker.tasks.retry_s3_migration", args=[session.id])
 
 
 def _read_ecg(file_path: str | None) -> bytes | None:

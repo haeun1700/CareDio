@@ -51,6 +51,8 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     }
   }
 
+  final DateTime sessionStartTime = DateTime.now().toUtc();
+
   // 2. 실제 업로드 및 스트리밍 로직 (START 버튼 클릭 시 호출)
   Future<void> _startDataStreaming() async {
     if (_selectedFilePath == null) return;
@@ -64,7 +66,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
 
     int? sessionId;
     int lastSentSeq = -1;
-    const chunkSize = 2500; // ✅ 맨 위로
+    const chunkSize = 2500;
 
     try {
       final sessionRes = await dio.post(
@@ -76,7 +78,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
-      // ✅ 파싱을 for 루프 전에 한 번만
+      //  파싱을 for 루프 전에 한 번만
       final parsed = lines
           .asMap()
           .entries
@@ -112,7 +114,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         final endIdx = (startIdx + chunkSize).clamp(0, lines.length) as int;
         if (startIdx >= lines.length) break;
 
-        // ✅ 그래프 업데이트 - 최근 500개
+        // 그래프 업데이트 - 최근 500개
         setState(() {
           final graphEnd =
               (startIdx + chunkSize).clamp(0, parsed.length) as int;
@@ -127,7 +129,9 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         final formData = FormData.fromMap({
           'session_id': sessionId,
           'seq_no': seq,
-          'start_at': DateTime.now().toUtc().toIso8601String(),
+          'start_at': sessionStartTime
+              .add(Duration(seconds: seq * 10))
+              .toIso8601String(),
           'duration': 10,
           'file': await MultipartFile.fromBytes(
             bytes,

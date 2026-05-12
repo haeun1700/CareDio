@@ -24,6 +24,20 @@ LIVE_STATUSES       = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
 SESSION_TIMEOUT_SEC = 3600
 
 
+def _ensure_utc(value):
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _signal_seen_at(signal: Signal | None):
+    if signal is None:
+        return None
+    return signal.received_at or signal.send_at
+
+
 @celery_app.task(name="worker.tasks.terminate_session_by_timeout")
 def terminate_session_by_timeout(session_id: int):
     task_name = "celery.terminate_session_by_timeout"
@@ -41,11 +55,17 @@ def terminate_session_by_timeout(session_id: int):
         last_signal = (
             db.query(Signal)
             .filter(Signal.session_id == session_id)
-            .order_by(Signal.send_at.desc())
+            .filter((Signal.received_at.isnot(None)) | (Signal.send_at.isnot(None)))
+            .order_by(
+                Signal.received_at.desc().nullslast(),
+                Signal.send_at.desc().nullslast(),
+                Signal.seq_no.desc(),
+            )
             .first()
         )
-        if last_signal and last_signal.send_at:
-            elapsed = (datetime.now(timezone.utc) - last_signal.send_at).total_seconds()
+        last_seen_at = _ensure_utc(_signal_seen_at(last_signal))
+        if last_seen_at:
+            elapsed = (datetime.now(timezone.utc) - last_seen_at).total_seconds()
             if elapsed < SESSION_TIMEOUT_SEC:
                 remaining = int(SESSION_TIMEOUT_SEC - elapsed)
                 celery_app.send_task(
@@ -53,7 +73,15 @@ def terminate_session_by_timeout(session_id: int):
                     args=[session_id],
                     countdown=remaining,
                 )
-                celery_step("session_terminate_rescheduled", task_name=task_name, session_id=session_id, elapsed_sec=int(elapsed), retry_after_sec=remaining)
+                celery_step(
+                    "session_terminate_rescheduled",
+                    task_name=task_name,
+                    session_id=session_id,
+                    elapsed_sec=int(elapsed),
+                    retry_after_sec=remaining,
+                    last_seen_at=last_seen_at.isoformat(),
+                    last_seen_source="received_at" if last_signal and last_signal.received_at else "send_at",
+                )
                 return
 
         update_session(

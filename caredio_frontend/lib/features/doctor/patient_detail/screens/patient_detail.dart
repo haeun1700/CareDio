@@ -1,44 +1,24 @@
-import 'dart:io';
-
+import 'dart:async';
+import 'dart:convert';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
-Future<({List<HrvData> data, List<String> headers})>
-pickAndParseHrvCsv() async {
-  final result = await FilePicker.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['csv', 'txt'],
-  );
-  if (result == null) return (data: <HrvData>[], headers: <String>[]);
-
-  final file = File(result.files.single.path!);
-  final lines = await file.readAsLines();
-
-  final headers = lines.first.split(',').sublist(4).cast<String>();
-
-  final data = lines
-      .skip(1)
-      .where((line) => line.trim().isNotEmpty)
-      .map((line) => HrvData.fromRow(line.split(',')))
-      .toList()
-      .cast<HrvData>();
-
-  return (data: data, headers: headers);
-}
-
-Future<dynamic> fetchPatientResults() async {
+Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
-    // 실제 API 구조에 맞게 patientId를 쿼리 파라미터로 전달
-    final response = await dio.get('/api/v1/results?patient_id=2');
-    return response.data;
+    // 하드코딩된 '2' 대신 인자로 받은 patientId 사용
+    final response = await dio.get('/api/v1/results?patient_id=$patientId');
+    if (response.data['status'] == 'success') {
+      return response.data['data']['recordings'] ?? [];
+    }
+    return [];
   } catch (e) {
-    print('Error fetching data: $e');
-    return null;
+    print('Error fetching recordings: $e');
+    return [];
   }
 }
 
@@ -52,24 +32,176 @@ class PatientDetailScreen extends StatefulWidget {
 }
 
 class _PatientDetailScreenState extends State<PatientDetailScreen> {
+  WebSocketChannel? patientChannel;
+  WebSocketChannel? resultChannel;
+
+  final StreamController<LiveEvent> _liveController =
+      StreamController<LiveEvent>.broadcast();
+
+  final List<String> _liveHeaders = [
+    'MeanNN',
+    'SDNN',
+    'RMSSD',
+    'pNN20',
+    'pNN50',
+    'LF',
+    'HF',
+    'LFHF',
+    'SD1',
+    'SD2',
+    'SD1SD2',
+    'ApEn',
+    'SampEn',
+    'DFA1',
+    'DFA2',
+    'CorrDim',
+    'MSE',
+  ];
+
   @override
   void initState() {
     super.initState();
-    // 3. 화면에 진입하자마자 딱 한 번 실행됩니다.
-    _loadData();
+    connectWebSocket();
   }
 
-  void _loadData() async {
-    print('데이터 로딩 시작...');
-    final result = await fetchPatientResults();
-    print('디버그 결과 확인: $result');
+  void connectWebSocket() {
+    final url =
+        'wss://api.ssafywte.site/api/v1/results/ws/patients/${widget.patientId}';
+
+    print('[WS] 환자 소켓 연결 시도: $url');
+    patientChannel = WebSocketChannel.connect(Uri.parse(url));
+
+    patientChannel!.stream.listen(
+      (message) {
+        try {
+          print('[WS] 환자 소켓 수신: $message');
+
+          final decoded = message is String ? jsonDecode(message) : message;
+          final activeSession = decoded['data']?['active_session'];
+
+          if (activeSession == null) {
+            print('[WS] 활성 세션 없음');
+            return;
+          }
+
+          final sessionId = activeSession['session_id'] as int;
+          print('[WS] 활성 세션 ID: $sessionId');
+
+          connectResultSocket(sessionId);
+        } catch (e) {
+          print('[WS] 환자 소켓 처리 오류: $e');
+        }
+      },
+      onDone: () => print('[WS] 환자 소켓 종료'),
+      onError: (e) => print('[WS] 환자 소켓 에러: $e'),
+    );
+  }
+
+  void connectResultSocket(int sessionId) {
+    if (resultChannel != null) {
+      print('[WS] 결과 소켓 이미 연결됨, 중복 방지');
+      return;
+    }
+
+    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/$sessionId';
+
+    print('[WS] 결과 소켓 연결 시도: $url');
+    resultChannel = WebSocketChannel.connect(Uri.parse(url));
+
+    resultChannel!.stream.listen((message) {
+      try {
+        print('[WS] 결과 소켓 원본: $message');
+
+        if (message is! String || !message.startsWith('{')) {
+          print('[WS] JSON 아님, 스킵');
+          return;
+        }
+
+        final decoded = jsonDecode(message) as Map<String, dynamic>;
+        final eventType = decoded['event_type'];
+
+        // ===== 초기 스냅샷 처리 =====
+        if (eventType == 'SESSION_SNAPSHOT') {
+          print('[WS] SESSION_SNAPSHOT 처리 시작');
+
+          final features = decoded['data']?['features'] as List<dynamic>?;
+
+          if (features == null || features.isEmpty) {
+            print('[WS] snapshot feature 없음');
+            return;
+          }
+
+          final snapshotPoints = features.map<HrvData>((item) {
+            return HrvData(
+              measuredAt: DateTime.parse(item['measured_at']),
+              features: {
+                'MeanNN': item['MeanNN'],
+                'SDNN': item['SDNN'],
+                'RMSSD': item['RMSSD'],
+                'pNN20': item['pNN20'],
+                'pNN50': item['pNN50'],
+                'LF': item['LF'],
+                'HF': item['HF'],
+                'LFHF': item['LFHF'],
+                'SD1': item['SD1'],
+                'SD2': item['SD2'],
+                'SD1SD2': item['SD1SD2'],
+                'ApEn': item['ApEn'],
+                'SampEn': item['SampEn'],
+                'DFA1': item['DFA1'],
+                'DFA2': item['DFA2'],
+                'CorrDim': item['CorrDim'],
+                'MSE': item['MSE'],
+              },
+            );
+          }).toList();
+
+          _liveController.add(
+            LiveEvent(points: snapshotPoints, isSnapshot: true),
+          );
+
+          print('[WS] snapshot ${snapshotPoints.length}개 추가 완료');
+
+          print('[WS] snapshot ${features.length}개 추가 완료');
+          return;
+        }
+
+        // ===== 실시간 업데이트 처리 =====
+        if (eventType != 'ANALYSIS_UPDATE') {
+          print('[WS] ANALYSIS_UPDATE 아님: $eventType');
+          return;
+        }
+
+        print('[WS] ANALYSIS_UPDATE 파싱 시도');
+
+        final point = HrvData.fromJson(decoded);
+
+        print('[WS] 파싱 성공: measuredAt=${point.measuredAt}');
+
+        if (!_liveController.isClosed) {
+          _liveController.add(LiveEvent(points: [point]));
+          print('[WS] 스트림에 추가 완료');
+        }
+      } catch (e, stack) {
+        print('[WS] 결과 소켓 오류: $e');
+        print(stack);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveController.close();
+    patientChannel?.sink.close();
+    resultChannel?.sink.close();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return DesktopLayout(
       child: Container(
-        color: Color(0xFFF9F9F9),
+        color: const Color(0xFFF9F9F9),
         child: DefaultTabController(
           length: 2,
           child: Column(
@@ -88,9 +220,9 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                       ),
                       onPressed: () => context.pop(),
                     ),
-                    Text(
+                    const Text(
                       'Back to patients',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF005FAA),
@@ -98,13 +230,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                     ),
                     const SizedBox(width: 32),
                     Text(
-                      '환자 이름 (${widget.patientId})',
+                      '환자 (${widget.patientId})',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-
                     const Spacer(),
                     Container(
                       width: 200,
@@ -132,9 +263,16 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
                   ],
                 ),
               ),
-
               Expanded(
-                child: TabBarView(children: [_CurrentView(), _HistoryView()]),
+                child: TabBarView(
+                  children: [
+                    _LiveView(
+                      stream: _liveController.stream,
+                      headers: _liveHeaders,
+                    ),
+                    _HistoryView(patientId: widget.patientId),
+                  ],
+                ),
               ),
             ],
           ),
@@ -144,31 +282,108 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   }
 }
 
-class _CurrentView extends StatelessWidget {
+class _LiveView extends StatefulWidget {
+  final Stream<LiveEvent> stream;
+  final List<String> headers;
+
+  const _LiveView({required this.stream, required this.headers});
+
+  @override
+  State<_LiveView> createState() => _LiveViewState();
+}
+
+class _LiveViewState extends State<_LiveView> {
+  final List<HrvData> _liveData = [];
+  StreamSubscription<LiveEvent>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.stream.listen((event) {
+      if (!mounted) return;
+
+      setState(() {
+        if (event.isSnapshot) {
+          print('[UI] snapshot ${event.points.length}개 추가');
+
+          _liveData.addAll(event.points);
+        } else {
+          final point = event.points.first;
+
+          final exists = _liveData.any((e) => e.measuredAt == point.measuredAt);
+
+          if (!exists) {
+            _liveData.add(point);
+          }
+        }
+
+        // 시간순 정렬
+        _liveData.sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
+      });
+
+      print('[UI] 현재 총 ${_liveData.length}개');
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    // TODO: 실제 데이터 연결
-    final bool hasData = false;
-    final String lastMeasured = '2026-04-25 14:32';
-
-    if (!hasData) {
-      return EmptyState(message: '현재 측정 데이터가 없습니다\n마지막 측정: $lastMeasured');
+    if (_liveData.isEmpty) {
+      return const EmptyState(message: '실시간 데이터를 기다리는 중...');
     }
 
-    return const Center(child: Text('실시간 그래프 영역'));
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: widget.headers.length,
+      itemBuilder: (context, i) {
+        final key = widget.headers[i];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Graph(data: _liveData, featureKey: key),
+        );
+      },
+    );
   }
 }
 
 class _HistoryView extends StatefulWidget {
+  final String patientId;
+
+  const _HistoryView({required this.patientId});
+
   @override
   State<_HistoryView> createState() => _HistoryViewState();
 }
 
 class _HistoryViewState extends State<_HistoryView> {
-  List<HrvData> _data = [];
-  List<String> _headers = [];
-  List<dynamic> _recordings = [];
+  List<HrvData> _sessionData = [];
 
+  final List<String> _headers = [
+    'MeanNN',
+    'SDNN',
+    'RMSSD',
+    'pNN20',
+    'pNN50',
+    'LF',
+    'HF',
+    'LFHF',
+    'SD1',
+    'SD2',
+    'SD1SD2',
+    'ApEn',
+    'SampEn',
+    'DFA1',
+    'CorrDim',
+    'MSE',
+  ];
+
+  List<dynamic> _recordings = [];
+  bool _isLoading = true;
   @override
   void initState() {
     super.initState();
@@ -176,42 +391,14 @@ class _HistoryViewState extends State<_HistoryView> {
   }
 
   Future<void> _loadInitialData() async {
-    // 3. 진입 시 데이터 호출 (patientId가 2라고 가정)
-    final res = await dio.get('/api/v1/results?patient_id=2');
-    if (res.data['status'] == 'success') {
-      setState(() {
-        _recordings = res.data['data']['recordings'];
-      });
-    }
-  }
+    setState(() => _isLoading = true);
 
-  String getUnit(String label) {
-    switch (label) {
-      case 'MeanNN':
-      case 'SDNN':
-      case 'RMSSD':
-      case 'SD1':
-      case 'SD2':
-        return '$label (단위 : ms)';
+    // 외부로 뺀 함수 호출 (전달받은 patientId 사용)
+    final data = await fetchPatientRecordings(widget.patientId);
 
-      case 'pNN50':
-      case 'pNN20':
-        return '$label (단위 : %)';
-
-      case 'LF':
-      case 'HF':
-        return '$label (단위 : ms²)';
-
-      default:
-        return label; // 무단위
-    }
-  }
-
-  Future<void> _loadCsv() async {
-    final result = await pickAndParseHrvCsv();
     setState(() {
-      _data = result.data;
-      _headers = result.headers;
+      _recordings = data;
+      _isLoading = false;
     });
   }
 
@@ -219,19 +406,22 @@ class _HistoryViewState extends State<_HistoryView> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        FilterBar(onLoadCsv: _loadCsv, recordings: _recordings),
+        FilterBar(
+          recordings: _recordings,
+          onSessionLoaded: (data) {
+            setState(() {
+              _sessionData = data;
+            });
+          },
+        ),
         Expanded(
-          child: _data.isEmpty
+          child: _sessionData.isEmpty
               ? const EmptyState(message: '분석 이력이 없습니다')
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
                     for (int i = 0; i < _headers.length; i++) ...[
-                      Graph(
-                        data: _data,
-                        label: getUnit(_headers[i]),
-                        valueSelector: (d) => [d.values[i]],
-                      ),
+                      Graph(data: _sessionData, featureKey: _headers[i]),
                       const SizedBox(height: 24),
                     ],
                   ],
@@ -243,13 +433,13 @@ class _HistoryViewState extends State<_HistoryView> {
 }
 
 class FilterBar extends StatefulWidget {
-  final VoidCallback onLoadCsv;
   final List<dynamic> recordings;
+  final void Function(List<HrvData>) onSessionLoaded;
 
   const FilterBar({
     super.key,
-    required this.onLoadCsv,
     required this.recordings,
+    required this.onSessionLoaded,
   });
 
   @override
@@ -322,15 +512,42 @@ class _FilterBarState extends State<FilterBar> {
                                 selectedText = '$dateStr $endTimeStr';
                               });
                               _hideDropdown();
-
-                              // 실제 데이터 조회 시에는 rec['session_id'] 등을 활용하세요.
-                              print(
-                                "Selected Session ID: ${rec['session_id']}",
-                              );
                               final res = await dio.get(
                                 '/api/v1/results/${rec['session_id']}',
                               );
-                              print(res);
+                              if (res.data['status'] == 'success') {
+                                final features =
+                                    res.data['data']['features']
+                                        as List<dynamic>;
+                                final hrvList = features.map<HrvData>((item) {
+                                  return HrvData(
+                                    measuredAt: DateTime.parse(
+                                      item['measured_at'],
+                                    ),
+                                    features: {
+                                      'MeanNN': item['MeanNN'],
+                                      'SDNN': item['SDNN'],
+                                      'RMSSD': item['RMSSD'],
+                                      'pNN20': item['pNN20'],
+                                      'pNN50': item['pNN50'],
+                                      'LF': item['LF'],
+                                      'HF': item['HF'],
+                                      'LFHF': item['LFHF'],
+                                      'SD1': item['SD1'],
+                                      'SD2': item['SD2'],
+                                      'SD1SD2': item['SD1SD2'],
+                                      'ApEn': item['ApEn'],
+                                      'SampEn': item['SampEn'],
+                                      'DFA1': item['DFA1'],
+                                      'DFA2': item['DFA2'],
+                                      'CorrDim': item['CorrDim'],
+                                      'MSE': item['MSE'],
+                                    },
+                                  );
+                                }).toList();
+
+                                widget.onSessionLoaded(hrvList);
+                              }
                             },
                           );
                         }).toList(),
@@ -385,23 +602,6 @@ class _FilterBarState extends State<FilterBar> {
                     color: Colors.black,
                   ),
                 ],
-              ),
-            ),
-          ),
-
-          const SizedBox(width: 16),
-
-          ElevatedButton.icon(
-            onPressed: widget.onLoadCsv,
-            icon: const Icon(Icons.refresh),
-            label: const Text('CSV 파일 불러오기(임시)'),
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(180, 50),
-              backgroundColor: const Color(0xFF005FAA),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
               ),
             ),
           ),
@@ -463,4 +663,11 @@ class EmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+class LiveEvent {
+  final List<HrvData> points;
+  final bool isSnapshot;
+
+  LiveEvent({required this.points, this.isSnapshot = false});
 }

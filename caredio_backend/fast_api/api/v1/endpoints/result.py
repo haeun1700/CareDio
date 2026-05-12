@@ -94,6 +94,34 @@ def _build_session_result_data(
         ],
     }
 
+# 가장 마지막 세션의 정보만 WS으로 보내기 위한 함수
+def _get_latest_session(db: Session, patient_id: int) -> RecordSession | None:
+    return db.query(RecordSession).filter(
+        RecordSession.patient_id == patient_id,
+    ).order_by(
+        RecordSession.id.desc(),
+    ).first()
+
+
+def _build_patient_session_snapshot_data(db: Session, patient_id: int) -> dict:
+    latest_session = _get_latest_session(db, patient_id)
+
+    latest_payload = None
+    if latest_session:
+        latest_payload = {
+            "session_id": latest_session.id,
+            "status": latest_session.status,
+            "start_at": utc_isoformat(latest_session.start_at),
+            "end_at": utc_isoformat(latest_session.end_at),
+            "created_at": utc_isoformat(latest_session.created_at),
+        }
+
+    return {
+        "patient_id": patient_id,
+        "active_session": build_active_session_payload(db, patient_id),
+        "latest_session": latest_payload,
+    }
+
 
 # ── 목록 조회 ──────────────────────────────────────────────────────
 @router.get("")
@@ -149,6 +177,7 @@ def get_result_list(
         RecordSession.status.in_([
             "COMPLETED",
             "COMPLETED_WITH_GAP",
+            "COMPLETED_WITH_TIMEOUT",
             "TERMINATED_BY_TIMEOUT",
         ])
     ).order_by(RecordSession.created_at.desc()).all()
@@ -389,23 +418,31 @@ async def realtime_session(
                 await websocket.send_text(data)
 
     except WebSocketDisconnect:
+        elapsed_s = round((datetime.now(timezone.utc) - now).total_seconds(), 2)
         access_step(
             "ws_disconnected",
             step="ws_session_disconnected",
             action=AuditAction.WS_SESSION_CONNECT,
             task_name="ws.realtime_session",
+            level="warning",
             task_id=task_id,
             session_id=session_id,
+            client_host=client_host,
+            connected_duration_s=elapsed_s,
         )
 
     except Exception as ex:
+        elapsed_s = round((datetime.now(timezone.utc) - now).total_seconds(), 2)
         access_step(
             "ws_error",
             step="ws_session_error",
             action=AuditAction.WS_SESSION_CONNECT,
             task_name="ws.realtime_session",
+            level="error",
             task_id=task_id,
             session_id=session_id,
+            client_host=client_host,
+            connected_duration_s=elapsed_s,
             error_type=ex.__class__.__name__,
             error_message=str(ex),
         )
@@ -529,8 +566,7 @@ async def realtime_patient(
         "status": "success",
         "event_type": "PATIENT_SNAPSHOT",
         "data": {
-            "patient_id": patient_id,
-            "active_session": build_active_session_payload(db, patient_id),
+            **_build_patient_session_snapshot_data(db, patient_id),
             "occurred_at": now.isoformat(),
         },
     }
@@ -540,6 +576,23 @@ async def realtime_patient(
     pubsub = redis.pubsub()
     channel = get_patient_channel(patient_id)
     pubsub.subscribe(channel)
+
+    # ACTIVE_SESSION_CHANGED는 publish_active_session_changed에서 session_id 없이 발행되므로
+    # source_session_id 검증 로직과 충돌함 → 집합에서 제외.
+    # 상태 변경 원인은 아래 각 이벤트로 충분히 커버된다.
+    session_state_events = {
+        "SESSION_STARTED",
+        "SESSION_TIMEOUT",
+        "SESSION_TIMEOUT_PROCESSING",
+        "SESSION_FINISHING",
+        "SESSION_COMPLETED",
+        "SESSION_TERMINATED_BY_TIMEOUT",
+    }
+
+    # WS 연결 시점의 최신 세션 ID를 캐싱.
+    # DB 조회를 루프 밖에서 1회만 수행하고, 세션 시작 이벤트 수신 시 갱신한다.
+    cached_latest_session = _get_latest_session(db, patient_id)
+    latest_session_id: int | None = cached_latest_session.id if cached_latest_session else None
 
     try:
         while True:
@@ -553,7 +606,57 @@ async def realtime_patient(
                 data = message["data"]
                 if isinstance(data, bytes):
                     data = data.decode()
-                await websocket.send_text(data)
+
+                try:
+                    payload = json.loads(data)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+
+                event_type = payload.get("event_type")
+                if event_type in session_state_events:
+                    payload_data = payload.get("data") or {}
+                    source_session_id = payload_data.get("session_id")
+
+                    # source_session_id 없는 이벤트는 세션 특정 불가 → 명시적으로 드롭
+                    if source_session_id is None:
+                        log.debug(
+                            "ws_patient_drop_no_session_id",
+                            event_type=event_type,
+                            patient_id=patient_id,
+                        )
+                        continue
+
+                    try:
+                        source_session_id = int(source_session_id)
+                    except (TypeError, ValueError):
+                        continue
+
+                    # SESSION_STARTED는 새 세션이므로 캐시를 갱신하여 이후 기준으로 삼는다
+                    if event_type == "SESSION_STARTED":
+                        latest_session_id = source_session_id
+
+                    # 캐싱된 최신 세션 ID와 다르면 구세션 이벤트 → 드롭
+                    if latest_session_id is not None and source_session_id != latest_session_id:
+                        log.debug(
+                            "ws_patient_drop_old_session_event",
+                            event_type=event_type,
+                            source_session_id=source_session_id,
+                            latest_session_id=latest_session_id,
+                            patient_id=patient_id,
+                        )
+                        continue
+
+                    normalized = {
+                        "status": "success",
+                        "event_type": "ACTIVE_SESSION_CHANGED",
+                        "data": {
+                            **_build_patient_session_snapshot_data(db, patient_id),
+                            "original_event_type": event_type,
+                            "reason": payload_data.get("reason") or event_type,
+                            "occurred_at": datetime.now(timezone.utc).isoformat(),
+                        },
+                    }
+                    await websocket.send_text(json.dumps(normalized))
 
     except WebSocketDisconnect:
         access_step(

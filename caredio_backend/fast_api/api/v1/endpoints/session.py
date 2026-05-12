@@ -12,7 +12,7 @@ from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -82,6 +82,12 @@ def _get_signal_window_count(db: Session) -> int:
 def _is_unreliable_signal(send_time: datetime, received_at: datetime) -> tuple[bool, float]:
     receive_delay_sec = abs((received_at - send_time).total_seconds())
     return receive_delay_sec >= SIGNAL_UNRELIABLE_THRESHOLD_SEC, receive_delay_sec
+
+
+def _signal_seen_at(signal: Signal | None) -> datetime | None:
+    if signal is None:
+        return None
+    return signal.received_at or signal.send_at
 
 
 def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -> tuple[str, str | None]:
@@ -303,7 +309,7 @@ def start_record(
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
             update_session(db, session.id, status="FAILED")
-        log.exception(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -316,6 +322,7 @@ def start_record(
 @router.post("/send", response_model=SendRecordResponse)
 @access_log(task_name="session.send", action=AuditAction.SIGNAL_SEND)
 async def send_record(
+    request: Request,
     session_id: int = Form(...),
     seq_no: int = Form(...),
     start_at: datetime = Form(...),
@@ -335,6 +342,11 @@ async def send_record(
 
     signal_file: Path | None = None
     try:
+        server_received_at = getattr(request.state, "received_at", None)
+        if server_received_at is None:
+            server_received_at = datetime.now(timezone.utc)
+        else:
+            server_received_at = ensure_aware_utc(server_received_at, field_name="received_at")
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 
@@ -376,17 +388,54 @@ async def send_record(
         entry_status = session.status
 
         # 직전 send 후 60초 이상 경과 → RECORDING이었던 세션을 TIMEOUT으로 마킹 (요청은 정상 수신)
+        last_seen_at = _signal_seen_at(last_signal)
+        if last_seen_at is not None:
+            last_seen_at = ensure_aware_utc(last_seen_at, field_name="last_seen_at")
+        elapsed_since_last_seen = (
+            (server_received_at - last_seen_at).total_seconds()
+            if last_seen_at is not None
+            else None
+        )
+
         if (
             entry_status == "RECORDING"
-            and last_signal is not None
-            and last_signal.send_at is not None
-            and (datetime.now(timezone.utc) - last_signal.send_at).total_seconds() >= 60
+            and elapsed_since_last_seen is not None
+            and elapsed_since_last_seen >= SESSION_MARK_TIMEOUT_SEC
         ):
             update_session(db, session_id, status="TIMEOUT")
             log.warning(
                 "session_marked_timeout_on_send",
                 session_id=session_id,
-                gap_sec=int((datetime.now(timezone.utc) - last_signal.send_at).total_seconds()),
+                gap_sec=int(elapsed_since_last_seen),
+                last_seen_at=last_seen_at.isoformat(),
+                seen_at_source="received_at" if last_signal and last_signal.received_at else "send_at",
+            )
+            structlog.contextvars.bind_contextvars(
+                audit_content_extra={
+                    "session_timeout": {
+                        "event": "SESSION_TIMEOUT",
+                        "reason": "NO_SIGNAL_FOR_60_SEC",
+                        "session_id": session_id,
+                        "previous_status": entry_status,
+                        "session_status": "TIMEOUT",
+                        "elapsed_sec": round(elapsed_since_last_seen, 3),
+                        "last_seen_at": last_seen_at.isoformat(),
+                        "last_seen_source": "received_at" if last_signal and last_signal.received_at else "send_at",
+                    }
+                }
+            )
+            access_step(
+                AuditMessage.API_SIGNAL_SEND,
+                step="session_marked_timeout_on_send",
+                action=AuditAction.SIGNAL_SEND,
+                task_name="session.send",
+                level="warning",
+                session_id=session_id,
+                previous_status=entry_status,
+                session_status="TIMEOUT",
+                elapsed_sec=round(elapsed_since_last_seen, 3),
+                last_seen_at=last_seen_at.isoformat(),
+                last_seen_source="received_at" if last_signal and last_signal.received_at else "send_at",
             )
             publish_patient_event(
                 patient_id=patient.id,
@@ -400,7 +449,7 @@ async def send_record(
         # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
         elif entry_status == "TIMEOUT":
             update_session(db, session_id, status="TIMEOUT_PROCESSING")
-            log.info("session_timeout_processing", session_id=session_id)
+            access_step(AuditMessage.API_SIGNAL_SEND, step="session_timeout_processing", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id)
             publish_patient_event(
                 patient_id=patient.id,
                 event_type="SESSION_TIMEOUT_PROCESSING",
@@ -449,7 +498,6 @@ async def send_record(
         end_at = datetime.fromtimestamp(
             start_at.timestamp() + duration, tz=timezone.utc
         )
-        server_received_at = datetime.now(timezone.utc)
         is_time_unreliable, receive_delay_sec = _is_unreliable_signal(send_time, server_received_at)
         unreliable_reasons = []
         if hash_unreliable_reason:
@@ -471,7 +519,8 @@ async def send_record(
                 end_at=end_at,
                 file_path=str(signal_file),
                 hash_value=computed_hash,
-                send_at=server_received_at,
+                send_at=send_time,
+                received_at=server_received_at,
                 status=signal_status,
             )
             log.warning(
@@ -518,7 +567,8 @@ async def send_record(
             end_at=end_at,
             file_path=str(signal_file),
             hash_value=computed_hash,
-            send_at=server_received_at,
+            send_at=send_time,
+            received_at=server_received_at,
             status="UNRELIABLE" if is_unreliable else "WAITING",
         )
 
@@ -580,13 +630,7 @@ async def send_record(
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
         _schedule_session_mark_timeout(session_id)
 
-        log.info(
-            "signal_received",
-            session_id=session_id,
-            seq_no=seq_no,
-            signal_id=signal.id,
-            batch_id=batch.id,
-        )
+        access_step(AuditMessage.API_SIGNAL_SEND, step="signal_received", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id, seq_no=seq_no, signal_id=signal.id, batch_id=batch.id)
 
         return SendRecordResponse(
             session_id=session_id,
@@ -601,7 +645,7 @@ async def send_record(
     except Exception as ex:
         if signal_file and signal_file.exists():
             signal_file.unlink(missing_ok=True)
-        log.exception("system_error", task="SIGNAL_SEND", error=str(ex))
+        access_step(AuditMessage.API_SIGNAL_SEND, step="system_error", action=AuditAction.SIGNAL_SEND, task_name="session.send", level="exception", session_id=session_id, seq_no=seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to receive signal.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -612,7 +656,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(task_name="session.finish")
+@access_log(task_name="session.finish", action=AuditAction.SESSION_FINISH)
 def finish_record(
     body: FinishRecordRequest,
     current_user: AuthUser = Depends(require_patient),
@@ -646,6 +690,13 @@ def finish_record(
                 reason="FINAL_SEQ_NO_MISMATCH",
                 expected=last_signal.seq_no,
                 received=body.final_seq_no,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"final_seq_no must match the last received seq_no "
+                    f"({last_signal.seq_no})."
+                ),
             )
 
         # 3. 세션 완료 처리
@@ -690,7 +741,7 @@ def finish_record(
     except HTTPException:
         raise
     except Exception as ex:
-        log.exception(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", level="exception", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
     finally:
         structlog.contextvars.clear_contextvars()

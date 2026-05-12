@@ -113,6 +113,7 @@ async def get_current_user(
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         code = detail.get("code", "AUTH_FAILED")
         message = detail.get("message", "Authentication failed")
+        token_claims = extract_unverified_token_claims(credentials.credentials)
 
         access_step(
             AuditMessage.API_AUTH,
@@ -124,6 +125,9 @@ async def get_current_user(
             reason=message,
             path=request.url.path,
             method=request.method,
+            keycloak_id=(token_claims or {}).get("sub"),
+            azp=(token_claims or {}).get("azp"),
+            token_exp=(token_claims or {}).get("exp"),
         )
 
         _record_auth_audit_event(
@@ -131,7 +135,7 @@ async def get_current_user(
             code=code,
             message=message,
             request=request,
-            token_claims=extract_unverified_token_claims(credentials.credentials),
+            token_claims=token_claims,
         )
         raise
 

@@ -1,23 +1,21 @@
 # worker/tasks/complete_session.py
 
 import pickle
-import structlog
-
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
-from packages.core.audit.log_helper import task_audit_log
+from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Signal, BatchSignal, RecordSession
 from packages.db.models.analysis import Feature, PredictFeature
 from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
+from worker.tasks.retry_s3_migration import enqueue_s3_migration_retry_if_needed
 
-log = structlog.get_logger("worker.tasks.complete_session")
-
+TASK_NAME = "celery.complete_session"
 RETRY_COUNTDOWN = 5   # 미처리 신호 남아있을 때 재시도 간격(초)
 MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
@@ -43,7 +41,7 @@ def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, 
 
 
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)
-@task_audit_log(task_name="celery.complete_session")
+@task_audit_log(task_name=TASK_NAME)
 def complete_session(self, session_id: int):
     sid = str(session_id)
 
@@ -53,20 +51,10 @@ def complete_session(self, session_id: int):
     win_len = window_length(sid)
     if buf_len > 0:
     # if buf_len > 0:
-        log.info(
-            "complete_session_waiting",
-            session_id=session_id,
-            buf_len=buf_len,
-            win_len=win_len,
-        )
+        celery_step("complete_session_waiting", task_name=TASK_NAME, session_id=session_id, buf_len=buf_len, win_len=win_len)
         raise self.retry(countdown=RETRY_COUNTDOWN)
 
-    log.info(
-        "complete_session_ready_for_migration",
-        session_id=session_id,
-        buf_len=buf_len,
-        win_len=win_len,
-    )
+    celery_step("complete_session_ready_for_migration", task_name=TASK_NAME, session_id=session_id, buf_len=buf_len, win_len=win_len)
 
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
     db = SessionLocal()
@@ -86,15 +74,10 @@ def complete_session(self, session_id: int):
         final_status, defer_status_update_until_s3 = _completion_status(session_status, has_gap)
 
         if defer_status_update_until_s3:
-            log.info(
-                "session_completion_waiting_for_s3",
-                session_id=session_id,
-                current_status=session_status,
-                final_status=final_status,
-            )
+            celery_step("session_completion_waiting_for_s3", task_name=TASK_NAME, session_id=session_id, current_status=session_status, final_status=final_status)
         else:
             update_session(db, session_id, status=final_status)
-            log.info("session_completed", session_id=session_id, status=final_status)
+            celery_step("session_completed", task_name=TASK_NAME, session_id=session_id, status=final_status)
 
             if patient_id is not None:
                 publish_patient_event(
@@ -166,34 +149,18 @@ def complete_session(self, session_id: int):
     # 4. NFS → S3 이관 (세션 완전 종료 후 단 한 번)
     db = SessionLocal()
     try:
-        log.info("s3_migration_call_start", session_id=session_id)
+        celery_step("s3_migration_call_start", task_name=TASK_NAME, session_id=session_id)
         result = migrate_session_to_s3(db, session_id)
-        log.info(
-            "s3_migration_call_complete",
-            session_id=session_id,
-            result=result,
-        )
-        log.info(
-            "s3_migration_complete",
-            session_id=session_id,
-            success=result["success_count"],
-            failed=result["failed_count"],
-        )
+        celery_step("s3_migration_call_complete", task_name=TASK_NAME, session_id=session_id, result=result)
+        celery_step("s3_migration_complete", task_name=TASK_NAME, session_id=session_id, success=result["success_count"], failed=result["failed_count"])
         if result["failed_count"] > 0:
-            log.error(
-                "s3_migration_partial_failure",
-                session_id=session_id,
-                failed_items=result["failed_items"],
-            )
+            celery_step("s3_migration_partial_failure", task_name=TASK_NAME, level="error", session_id=session_id, failed_items=result["failed_items"])
+            enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
         elif defer_status_update_until_s3:
             update_session(db, session_id, status=final_status)
-            log.info(
-                "session_completed",
-                session_id=session_id,
-                status=final_status,
-                completed_after="s3_migration",
-            )
+            celery_step("session_completed", task_name=TASK_NAME, session_id=session_id, status=final_status, completed_after="s3_migration")
     except Exception as ex:
-        log.error("s3_migration_failed", session_id=session_id, error=str(ex))
+        celery_step("s3_migration_failed", task_name=TASK_NAME, level="error", session_id=session_id, error_type=ex.__class__.__name__, error_message=str(ex))
+        enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
     finally:
         db.close()
