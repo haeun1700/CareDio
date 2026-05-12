@@ -7,7 +7,7 @@ Keycloak Event Listener SPI that assigns only safe initial roles after user regi
 | Item | Value |
 |---|---|
 | Provider id | `client-signup-role-listener` |
-| Keycloak image | `quay.io/keycloak/keycloak:24.0` |
+| Keycloak image | `quay.io/keycloak/keycloak:25.0.6` |
 | Android client_id | `oceansbio-android` |
 | Windows client_id | `oceansbio-windows` |
 | Patient role | `patient` |
@@ -56,16 +56,54 @@ target/client-signup-role-listener-1.0.0.jar
 
 ```bash
 cd caredio_backend/infra/keycloak-spi/client-signup-role-listener
-docker build -t oceansbio-keycloak:24.0-signup-role-listener .
+docker build -t oceansbio-keycloak:signup-role-listener .
 ```
 
-Use the resulting image instead of `quay.io/keycloak/keycloak:24.0`, or copy the built jar to `/opt/keycloak/providers/` and run:
+Use the resulting image instead of `quay.io/keycloak/keycloak:25.0.6`, or copy the built jar to `/opt/keycloak/providers/` and run:
 
 ```bash
 /opt/keycloak/bin/kc.sh build
 ```
 
-The existing compose file is not changed automatically. Update the `keycloak` service image after the custom image has been built.
+For server deployment from the infra directory:
+
+Update `~/oceansbio/infra/docker-compose.yml`.
+
+Before:
+
+```yaml
+keycloak:
+  image: quay.io/keycloak/keycloak:25.0.6
+```
+
+After:
+
+```yaml
+keycloak:
+  build:
+    context: ../caredio_backend/infra/keycloak-spi/client-signup-role-listener
+  image: oceansbio-keycloak:signup-role-listener
+```
+
+Do not remove the existing `keycloak` service settings such as `container_name`, `restart`, `environment`, `expose`, `command`, `volumes`, `networks`, and `healthcheck`.
+
+```bash
+cd ~/oceansbio/infra
+docker compose build keycloak
+docker compose up -d keycloak
+```
+
+Confirm the provider jar exists:
+
+```bash
+docker exec -it keycloak ls -l /opt/keycloak/providers
+```
+
+Expected result:
+
+```text
+client-signup-role-listener.jar
+```
 
 ## Enable Listener
 
