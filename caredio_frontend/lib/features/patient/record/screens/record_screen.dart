@@ -120,7 +120,7 @@ class _RecordScreenState extends State<RecordScreen> {
           if (isOpen) ...[
             FloatingActionButton.extended(
               heroTag: 'seizure',
-              backgroundColor: AppColors.buttonBackgroundColor,
+              backgroundColor: AppColors.primaryBackgroundColor,
               onPressed: () {},
               icon: const Icon(Icons.warning),
               label: const Text('발작'),
@@ -130,7 +130,7 @@ class _RecordScreenState extends State<RecordScreen> {
 
             FloatingActionButton.extended(
               heroTag: 'medicine',
-              backgroundColor: AppColors.buttonBackgroundColor,
+              backgroundColor: AppColors.primaryBackgroundColor,
               onPressed: () {},
               icon: const Icon(Icons.medication),
               label: const Text('약물'),
