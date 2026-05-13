@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     KEYCLOAK_ANDROID_CLIENT_ID: str = ""
     KEYCLOAK_BACKEND_CLIENT_ID: str = ""
 
+    # 6. SMS settings
+    SMS_ENABLED: bool = False
+    SMS_PROVIDER: Literal["solapi"] = "solapi"
+    SMS_API_KEY: str = ""
+    SMS_API_SECRET: str = ""
+    SMS_FROM_NUMBER: str = ""
+    SMS_SOLAPI_BASE_URL: str = "https://api.solapi.com"
+
     # ── S3 설정 ──────────────────────────────────────────────
     S3_ENDPOINT_URL: str = ""        # 비어있으면 AWS 정식 S3
     S3_REGION: str = "ap-southeast-2"

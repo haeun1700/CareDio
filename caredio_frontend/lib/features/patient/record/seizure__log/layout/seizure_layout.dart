@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class SeizureLayout extends StatelessWidget {
   final Widget child;
   final String title;
+  final String header;
   final int currentStep;
   final int totalSteps;
   final VoidCallback? onNext;
@@ -12,6 +13,7 @@ class SeizureLayout extends StatelessWidget {
   const SeizureLayout({
     super.key,
     required this.child,
+    required this.header,
     required this.title,
     required this.currentStep,
     required this.totalSteps,
@@ -39,7 +41,20 @@ class SeizureLayout extends StatelessWidget {
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: child,
+                child: Column(
+                  children: [
+                    Center(
+                      child: Text(
+                        header,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    child,
+                  ],
+                ),
               ),
             ),
 
@@ -49,7 +64,7 @@ class SeizureLayout extends StatelessWidget {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: canProceed ? onNext : null,
-                  child: const Text('다음'),
+                  child: Text(currentStep == 6 ? '추가' : '다음'),
                 ),
               ),
             ),

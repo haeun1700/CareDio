@@ -39,6 +39,11 @@ async def search_diaries(
     current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
+    """
+    날짜별 일지 조회.
+
+    발작일지 items는 start_at ASC, id ASC 기준으로 정렬되어 반환된다.
+    """
     try:
         patient = _get_patient_or_404(db, current_user.sub)
 
@@ -59,7 +64,7 @@ async def search_diaries(
                 func.date(SeizureDiary.start_at) == date,
                 SeizureDiary.deleted_at.is_(None),
             )
-            .order_by(SeizureDiary.start_at.asc())
+            .order_by(SeizureDiary.start_at.asc(), SeizureDiary.id.asc())
             .all()
         )
 

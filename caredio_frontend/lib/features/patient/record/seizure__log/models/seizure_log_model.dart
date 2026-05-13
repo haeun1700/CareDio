@@ -3,6 +3,8 @@ class SeizureLogModel {
   int? duration;
   String? seizureType;
   String? detail;
+  String? intensity;
+  Set<String>? trigger;
   String? description;
 
   SeizureLogModel({
@@ -10,6 +12,8 @@ class SeizureLogModel {
     this.duration,
     this.seizureType,
     this.detail,
+    this.intensity,
+    this.trigger,
     this.description,
   });
 
@@ -19,6 +23,8 @@ class SeizureLogModel {
       'duration': duration,
       'seizureType': seizureType,
       'detail': detail,
+      'intensity': intensity,
+      'trigger': trigger,
       'description': description,
     };
   }
