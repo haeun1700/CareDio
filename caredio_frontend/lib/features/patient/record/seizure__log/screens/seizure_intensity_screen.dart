@@ -18,6 +18,7 @@ class _SeizureIntensityScreenState extends State<SeizureIntensityScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 강도 기록',
+      header: '얼마나 강렬했나요?',
       currentStep: 4,
       totalSteps: 7,
 
@@ -30,13 +31,6 @@ class _SeizureIntensityScreenState extends State<SeizureIntensityScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '얼마나 강렬했나요?',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-          ),
-
           const SizedBox(height: 32),
 
           ...intensities.map((intensity) {

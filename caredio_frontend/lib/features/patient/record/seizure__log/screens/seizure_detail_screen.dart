@@ -32,6 +32,7 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 상세 기록',
+      header: '어떤 증상이 나타났나요?',
       currentStep: 3,
       totalSteps: 7,
 
@@ -46,13 +47,6 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '어떤 증상이 나타났나요?',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-          ),
-
           const SizedBox(height: 32),
 
           Wrap(

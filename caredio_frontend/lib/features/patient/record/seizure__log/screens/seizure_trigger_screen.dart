@@ -48,6 +48,7 @@ class _SeizureTriggerScreenState extends State<SeizureTriggerScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 트리거 기록',
+      header: '잠재적인 트리거가 있었나요?',
       currentStep: 5,
       totalSteps: 7,
 
@@ -58,13 +59,6 @@ class _SeizureTriggerScreenState extends State<SeizureTriggerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '잠재적인 트리거가 있었나요?',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-          ),
-
           const SizedBox(height: 12),
 
           const Center(
