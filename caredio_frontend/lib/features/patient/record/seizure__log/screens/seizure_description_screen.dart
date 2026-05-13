@@ -23,9 +23,9 @@ class _SeizureDescriptionScreenState extends State<SeizureDescriptionScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 설명 기록',
+      header: '기억나는 상황이나 증상을 자유롭게 작성해주세요.',
       currentStep: 6,
       totalSteps: 7,
-
       onNext: () {
         context.go('/seizure-log/complete');
       },
@@ -33,23 +33,6 @@ class _SeizureDescriptionScreenState extends State<SeizureDescriptionScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '발작에 대해 설명해주세요.',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          const Center(
-            child: Text(
-              '기억나는 상황이나 증상을 자유롭게 작성해주세요',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-          ),
-
           const SizedBox(height: 32),
 
           TextField(

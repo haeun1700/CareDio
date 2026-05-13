@@ -20,6 +20,7 @@ class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 유형 기록',
+      header: '어떤 형태의 발작이었나요?',
       currentStep: 2,
       totalSteps: 7,
 
@@ -34,13 +35,6 @@ class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '어떤 형태의 발작이었나요?',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-          ),
-
           const SizedBox(height: 40),
 
           ...seizureTypes.map((type) {

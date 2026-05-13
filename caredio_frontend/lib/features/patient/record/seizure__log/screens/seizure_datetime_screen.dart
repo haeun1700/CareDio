@@ -57,6 +57,7 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
   Widget build(BuildContext context) {
     return SeizureLayout(
       title: '발작 일지 날짜 기록',
+      header: '언제 일어났나요?',
       currentStep: 1,
       totalSteps: 7,
 
@@ -82,13 +83,6 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: const Text(
-              '언제 일어났나요?',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-
           const SizedBox(height: 12),
 
           CalendarDatePicker(
