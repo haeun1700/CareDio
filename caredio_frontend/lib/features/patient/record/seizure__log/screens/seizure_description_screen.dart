@@ -1,7 +1,7 @@
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
-
+import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,35 +24,6 @@ class _SeizureDescriptionScreenState
     super.dispose();
   }
 
-  String convertCategory(String? value) {
-    switch (value) {
-      case '경련성':
-        return 'CONVULSIVE';
-
-      case '비경련성':
-        return 'NON_CONVULSIVE';
-
-      default:
-        return 'UNKNOWN';
-    }
-  }
-
-  String convertIntensity(String? value) {
-    switch (value) {
-      case '가벼움':
-        return 'MILD';
-
-      case '중간':
-        return 'MODERATE';
-
-      case '심함':
-        return 'SEVERE';
-
-      default:
-        return 'UNCERTAIN';
-    }
-  }
-
   Future<void> submitSeizureLog() async {
     final seizureLog = ref.read(seizureLogProvider);
 
@@ -61,11 +32,11 @@ class _SeizureDescriptionScreenState
 
       "duration_sec": seizureLog.duration,
 
-      "category": convertCategory(seizureLog.seizureType),
+      "category": SeizureMapper.categoryToApi(seizureLog.seizureType),
 
       "seizure_type": seizureLog.detail,
 
-      "intensity": convertIntensity(seizureLog.intensity),
+      "intensity": SeizureMapper.intensityToApi(seizureLog.intensity),
 
       "is_warning": false,
 

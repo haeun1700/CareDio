@@ -2,9 +2,11 @@ import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
 
 class SeizureDiaryEntryDetailScreen extends StatefulWidget {
-  const SeizureDiaryEntryDetailScreen({super.key});
+  final int seizureId;
+  const SeizureDiaryEntryDetailScreen({super.key, required this.seizureId});
 
   @override
   State<SeizureDiaryEntryDetailScreen> createState() =>
@@ -33,7 +35,9 @@ class _SeizureDiaryEntryDetailScreenState
 
   Future<void> fetchSeizureDiaryDetail() async {
     try {
-      final response = await dio.get('/api/v1/seizure-diaries/1');
+      final response = await dio.get(
+        '/api/v1/seizure-diaries/${widget.seizureId}',
+      );
 
       final data = response.data['data'];
 
@@ -43,9 +47,9 @@ class _SeizureDiaryEntryDetailScreenState
 
       contentController.text = data['content'] ?? '';
 
-      selectedCategory = data['category'] ?? 'UNKNOWN';
+      selectedCategory = SeizureMapper.categoryFromApi(data['category']);
 
-      selectedIntensity = data['intensity'] ?? 'UNCERTAIN';
+      selectedIntensity = SeizureMapper.intensityFromApi(data['intensity']);
 
       selectedSeizureType = data['seizure_type'] ?? '';
 
@@ -72,11 +76,11 @@ class _SeizureDiaryEntryDetailScreenState
         data: {
           "duration_sec": int.tryParse(durationController.text),
 
-          "category": selectedCategory,
+          "category": SeizureMapper.categoryToApi(selectedCategory),
 
           "seizure_type": selectedSeizureType,
 
-          "intensity": selectedIntensity,
+          "intensity": SeizureMapper.intensityToApi(selectedIntensity),
 
           "trigger": selectedTriggers.join(','),
 
@@ -98,7 +102,7 @@ class _SeizureDiaryEntryDetailScreenState
 
       if (!mounted) return;
 
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (e) {
       debugPrint(e.toString());
     }
@@ -117,6 +121,17 @@ class _SeizureDiaryEntryDetailScreenState
     contentController.dispose();
 
     super.dispose();
+  }
+
+  String _formatDateTime(DateTime dt) {
+    String y = dt.year.toString();
+    // padLeft(2, '0')는 1글자일 때 앞에 0을 붙여줍니다.
+    String m = dt.month.toString().padLeft(2, '0');
+    String d = dt.day.toString().padLeft(2, '0');
+    String h = dt.hour.toString().padLeft(2, '0');
+    String min = dt.minute.toString().padLeft(2, '0');
+
+    return '$y.$m.$d $h:$min';
   }
 
   Widget buildSectionTitle(String title) {
@@ -227,7 +242,10 @@ class _SeizureDiaryEntryDetailScreenState
             children: [
               buildSectionTitle('발생 시간'),
 
-              Text(('yyyy.MM.dd HH:mm'), style: const TextStyle(fontSize: 16)),
+              Text(
+                _formatDateTime(startAt),
+                style: const TextStyle(fontSize: 16),
+              ),
 
               const SizedBox(height: 32),
 

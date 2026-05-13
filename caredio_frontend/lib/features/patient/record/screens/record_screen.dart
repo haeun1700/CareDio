@@ -40,18 +40,40 @@ class _RecordScreenState extends State<RecordScreen> {
         // 1. 발작(seizureDiaries) 데이터 파싱
         for (var item in data['seizureDiaries']) {
           DateTime startAt = DateTime.parse(item['start_at']);
+
           fetchedList.add(
             DiaryEntry(
+              id: item['seizureDiary_id'],
+
+              diaryType: 'seizure',
+
               time:
                   "${startAt.hour.toString().padLeft(2, '0')}:${startAt.minute.toString().padLeft(2, '0')}",
+
               type: '발작',
+
               icon: Icons.bolt,
             ),
           );
         }
 
         for (var item in data['medicines']) {
-          // TODO: 예시: fetchedList.add(DiaryEntry(time: '...', type: '복약', icon: Icons.medication));
+          DateTime takenAt = DateTime.parse(item['taken_at']);
+
+          fetchedList.add(
+            DiaryEntry(
+              id: item['medicineDiary_id'],
+
+              diaryType: 'medicine',
+
+              time:
+                  "${takenAt.hour.toString().padLeft(2, '0')}:${takenAt.minute.toString().padLeft(2, '0')}",
+
+              type: '약물',
+
+              icon: Icons.medication,
+            ),
+          );
         }
 
         setState(() {
@@ -185,9 +207,19 @@ class _RecordScreenState extends State<RecordScreen> {
                 Column(
                   children: diaryEntries.map((entry) {
                     return GestureDetector(
-                      onTap: () {
-                        if (entry.type == '발작') {
-                          context.push('/diary/seizure');
+                      onTap: () async {
+                        if (entry.diaryType == 'seizure') {
+                          final deleted = await context.push(
+                            '/diary/seizure/${entry.id}',
+                          );
+
+                          if (deleted == true) {
+                            fetchDiaryEntries();
+                          }
+                        }
+
+                        if (entry.diaryType == 'medicine') {
+                          context.push('/diary/medicine/${entry.id}');
                         }
                       },
                       child: Padding(
