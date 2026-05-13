@@ -240,10 +240,15 @@ CREATE TABLE public.emergency_contact (
     phone_number varchar(20),
     relationship varchar(50),
     contact_name varchar(100),
-    created_at   timestamp with time zone DEFAULT now() NOT NULL
+    created_at   timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at   timestamp with time zone,
+    deleted_at   timestamp with time zone
 ) USING tde_heap;
 
 ALTER TABLE public.emergency_contact OWNER TO postgres;
+
+CREATE INDEX ix_emergency_contact_patient_id
+    ON public.emergency_contact (patient_id);
 
 CREATE TABLE public.enum_code_group (
     group_code varchar(50) PRIMARY KEY,
