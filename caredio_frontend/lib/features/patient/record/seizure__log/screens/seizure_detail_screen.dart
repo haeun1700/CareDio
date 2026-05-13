@@ -33,14 +33,14 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
     return SeizureLayout(
       title: '발작 상세 기록',
       currentStep: 3,
-      totalSteps: 5,
+      totalSteps: 7,
 
       onNext: () {
         if (selectedDetail == null) return;
 
         ref.read(seizureLogProvider.notifier).setDetail(selectedDetail!);
 
-        context.push('/seizure-log/description');
+        context.push('/seizure-log/intensity');
       },
 
       child: Column(

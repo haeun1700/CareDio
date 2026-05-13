@@ -10,8 +10,8 @@ class SeizureDescriptionScreen extends StatelessWidget {
     return SeizureLayout(
       child: Container(),
       title: '발작 설명 기록',
-      currentStep: 4,
-      totalSteps: 5,
+      currentStep: 6,
+      totalSteps: 7,
       onNext: () {
         context.go('/seizure-log/complete');
       },
