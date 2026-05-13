@@ -1,4 +1,3 @@
-from fast_api.api.v1.endpoints.clinical.diary import _get_patient_or_404
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -7,6 +6,7 @@ from packages.core.auth_user import AuthUser
 from packages.core.datetime_utils import utc_isoformat
 from fast_api.api.dependencies import require_patient
 from packages.db.session import get_db
+from packages.db.crud.caredio import get_patient_by_keycloak_id
 from packages.db.crud.clinical.medication_diary import (
     create_medication_diary,
     get_medication_diary,
@@ -22,6 +22,16 @@ from packages.schemas.clinical.medication_diary import (
 log = structlog.get_logger("medication_diary")
 
 router = APIRouter()
+
+
+def _get_patient_or_404(db: Session, keycloak_id: str):
+    patient = get_patient_by_keycloak_id(db, keycloak_id)
+    if not patient:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "PATIENT_NOT_FOUND", "message": "환자를 찾을 수 없습니다."},
+        )
+    return patient
 
 
 def _diary_detail(diary) -> dict:
@@ -46,6 +56,7 @@ def create_diary(
     db: Session = Depends(get_db),
 ):
     patient = _get_patient_or_404(db, current_user.sub)
+    structlog.contextvars.bind_contextvars(patient_id=patient.id)
     try:
         diary = create_medication_diary(
             db,
@@ -108,7 +119,7 @@ def get_diary(
     db: Session = Depends(get_db),
 ):
     patient = _get_patient_or_404(db, current_user.sub)
-    structlog.contextvars.bind_contextvars(diary_id=diary_id)
+    structlog.contextvars.bind_contextvars(diary_id=diary_id, patient_id=patient.id)
     try:
         diary = get_medication_diary(db, diary_id)
         if not diary:
@@ -138,7 +149,7 @@ def update_diary(
     db: Session = Depends(get_db),
 ):
     patient = _get_patient_or_404(db, current_user.sub)
-    structlog.contextvars.bind_contextvars(diary_id=diary_id)
+    structlog.contextvars.bind_contextvars(diary_id=diary_id, patient_id=patient.id)
     try:
         diary = get_medication_diary(db, diary_id)
         if not diary:
@@ -169,7 +180,7 @@ def delete_diary(
     db: Session = Depends(get_db),
 ):
     patient = _get_patient_or_404(db, current_user.sub)
-    structlog.contextvars.bind_contextvars(diary_id=diary_id)
+    structlog.contextvars.bind_contextvars(diary_id=diary_id, patient_id=patient.id)
     try:
         diary = get_medication_diary(db, diary_id)
         if not diary:
