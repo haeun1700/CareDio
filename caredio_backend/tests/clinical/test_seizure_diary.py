@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -40,7 +42,10 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import get_current_user, require_patient
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
-from packages.db.session import get_db
+from packages.db.crud.clinical import seizure_diary as seizure_diary_crud
+from packages.db.models.clinical import SeizureDiary
+from packages.db.models.user import Doctor, Patient
+from packages.db.session import Base, get_db
 
 _CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.seizure_diary"
 _API_PATH = "/api/v1/seizure-diaries"
@@ -106,6 +111,54 @@ def _make_diary(
     d.created_at = _PAST
     d.deleted_at = deleted_at
     return d
+
+
+@pytest.fixture
+def seizure_db():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(
+        bind=engine,
+        tables=[
+            Doctor.__table__,
+            Patient.__table__,
+            SeizureDiary.__table__,
+        ],
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _seed_patient(db, patient_id: int = 5):
+    patient = Patient(
+        id=patient_id,
+        name="patient",
+        keycloak_id=f"patient-{patient_id}",
+        doctor_id=None,
+        created_at=_NOW,
+    )
+    db.add(patient)
+    db.commit()
+    return patient
+
+
+def _seed_seizure(db, diary_id: int, patient_id: int, start_at: datetime):
+    diary = SeizureDiary(
+        id=diary_id,
+        patient_id=patient_id,
+        start_at=start_at,
+        duration_sec=30,
+        category="CONVULSIVE",
+        seizure_type="tonic-clonic",
+        intensity="MODERATE",
+        is_warning=False,
+        created_at=_NOW,
+    )
+    db.add(diary)
+    return diary
 
 
 _VALID_BODY = {
@@ -397,6 +450,48 @@ def test_list_diaries_pagination():
     mock_list.assert_called_once_with(ANY, patient.id, offset=2, limit=2, sort="start_at_desc",
                                        category=None, intensity=None, is_warning=None,
                                        start_date=None, end_date=None)
+
+
+def test_list_seizure_diaries_start_at_asc_orders_by_time_then_id(seizure_db):
+    patient = _seed_patient(seizure_db)
+    _seed_seizure(seizure_db, 4, patient.id, datetime(2026, 4, 26, 16, 4, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 3, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 2, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 1, patient.id, datetime(2026, 4, 26, 15, 50, tzinfo=timezone.utc))
+    seizure_db.commit()
+
+    diaries = seizure_diary_crud.list_seizure_diaries(
+        seizure_db,
+        patient.id,
+        offset=0,
+        limit=10,
+        sort="start_at_asc",
+        start_date=datetime(2026, 4, 26, tzinfo=timezone.utc).date(),
+        end_date=datetime(2026, 4, 26, tzinfo=timezone.utc).date(),
+    )
+
+    assert [diary.id for diary in diaries] == [1, 2, 3, 4]
+    assert [diary.start_at.hour for diary in diaries] == [15, 16, 16, 16]
+    assert [diary.start_at.minute for diary in diaries] == [50, 1, 1, 4]
+
+
+def test_list_seizure_diaries_start_at_desc_orders_by_time_then_id(seizure_db):
+    patient = _seed_patient(seizure_db)
+    _seed_seizure(seizure_db, 1, patient.id, datetime(2026, 4, 26, 15, 50, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 2, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 3, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
+    _seed_seizure(seizure_db, 4, patient.id, datetime(2026, 4, 26, 16, 4, tzinfo=timezone.utc))
+    seizure_db.commit()
+
+    diaries = seizure_diary_crud.list_seizure_diaries(
+        seizure_db,
+        patient.id,
+        offset=0,
+        limit=10,
+        sort="start_at_desc",
+    )
+
+    assert [diary.id for diary in diaries] == [4, 3, 2, 1]
 
 
 def test_list_diaries_returns_403_with_doctor_role():
