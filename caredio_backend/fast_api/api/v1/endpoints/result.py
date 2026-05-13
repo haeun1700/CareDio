@@ -683,4 +683,6 @@ async def realtime_patient(
     finally:
         pubsub.unsubscribe(channel)
         pubsub.close()
-        
+
+
+

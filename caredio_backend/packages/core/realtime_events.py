@@ -13,6 +13,23 @@ def get_patient_channel(patient_id: int) -> str:
     return f"patient:{patient_id}"
 
 
+def get_doctor_channel(doctor_id: int) -> str:
+    return f"doctor:{doctor_id}"
+
+
+def publish_doctor_event(doctor_id: int, event_type: str, data: dict[str, Any]) -> None:
+    message = {
+        "status": "success",
+        "event_type": event_type,
+        "data": {
+            "doctor_id": doctor_id,
+            **data,
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        },
+    }
+    get_redis().publish(get_doctor_channel(doctor_id), json.dumps(message))
+
+
 def build_active_session_payload(db: Session, patient_id: int) -> dict[str, Any] | None:
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
