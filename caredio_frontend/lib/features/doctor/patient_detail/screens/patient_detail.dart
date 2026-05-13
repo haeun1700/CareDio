@@ -10,8 +10,37 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
-    // 하드코딩된 '2' 대신 인자로 받은 patientId 사용
     final response = await dio.get('/api/v1/results?patient_id=$patientId');
+    if (response.data['status'] == 'success') {
+      return response.data['data']['recordings'] ?? [];
+    }
+    return [];
+  } catch (e) {
+    print('Error fetching recordings: $e');
+    return [];
+  }
+}
+
+Future<Map<String, dynamic>?> fetchPatientLiveSession(String patientId) async {
+  try {
+    final response = await dio.get(
+      '/api/v1/session/active?patient_id=$patientId',
+    );
+
+    if (response.data['status'] == 'success') {
+      return response.data['data'];
+    }
+
+    return null;
+  } catch (e) {
+    print('Error fetching session: $e');
+    return null;
+  }
+}
+
+Future<List<dynamic>> fetchPatientLiveSessionResult(int sessionId) async {
+  try {
+    final response = await dio.get('/api/v1/results/$sessionId/updates');
     if (response.data['status'] == 'success') {
       return response.data['data']['recordings'] ?? [];
     }
@@ -61,133 +90,154 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   @override
   void initState() {
     super.initState();
-    connectWebSocket();
+    // connectWebSocket();
+    loadSessionData();
   }
 
-  void connectWebSocket() {
-    final url =
-        'wss://api.ssafywte.site/api/v1/results/ws/patients/${widget.patientId}';
+  void loadSessionData() async {
+    try {
+      final res = await fetchPatientLiveSession(widget.patientId);
 
-    print('[WS] 환자 소켓 연결 시도: $url');
-    patientChannel = WebSocketChannel.connect(Uri.parse(url));
+      print('Session Info: $res');
 
-    patientChannel!.stream.listen(
-      (message) {
-        try {
-          print('[WS] 환자 소켓 수신: $message');
+      if (res == null) return;
 
-          final decoded = message is String ? jsonDecode(message) : message;
-          final activeSession = decoded['data']?['active_session'];
+      final int sessionId = res['session_id'];
 
-          if (activeSession == null) {
-            print('[WS] 활성 세션 없음');
-            return;
-          }
+      final res2 = await fetchPatientLiveSessionResult(sessionId);
 
-          final sessionId = activeSession['session_id'] as int;
-          print('[WS] 활성 세션 ID: $sessionId');
+      print('Recordings: $res2');
 
-          connectResultSocket(sessionId);
-        } catch (e) {
-          print('[WS] 환자 소켓 처리 오류: $e');
-        }
-      },
-      onDone: () => print('[WS] 환자 소켓 종료'),
-      onError: (e) => print('[WS] 환자 소켓 에러: $e'),
-    );
-  }
-
-  void connectResultSocket(int sessionId) {
-    if (resultChannel != null) {
-      print('[WS] 결과 소켓 이미 연결됨, 중복 방지');
-      return;
+      setState(() {});
+    } catch (e) {
+      print('Error in sequence: $e');
     }
-
-    final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/$sessionId';
-
-    print('[WS] 결과 소켓 연결 시도: $url');
-    resultChannel = WebSocketChannel.connect(Uri.parse(url));
-
-    resultChannel!.stream.listen((message) {
-      try {
-        print('[WS] 결과 소켓 원본: $message');
-
-        if (message is! String || !message.startsWith('{')) {
-          print('[WS] JSON 아님, 스킵');
-          return;
-        }
-
-        final decoded = jsonDecode(message) as Map<String, dynamic>;
-        final eventType = decoded['event_type'];
-
-        // ===== 초기 스냅샷 처리 =====
-        if (eventType == 'SESSION_SNAPSHOT') {
-          print('[WS] SESSION_SNAPSHOT 처리 시작');
-
-          final features = decoded['data']?['features'] as List<dynamic>?;
-
-          if (features == null || features.isEmpty) {
-            print('[WS] snapshot feature 없음');
-            return;
-          }
-
-          final snapshotPoints = features.map<HrvData>((item) {
-            return HrvData(
-              measuredAt: DateTime.parse(item['measured_at']),
-              features: {
-                'MeanNN': item['MeanNN'],
-                'SDNN': item['SDNN'],
-                'RMSSD': item['RMSSD'],
-                'pNN20': item['pNN20'],
-                'pNN50': item['pNN50'],
-                'LF': item['LF'],
-                'HF': item['HF'],
-                'LFHF': item['LFHF'],
-                'SD1': item['SD1'],
-                'SD2': item['SD2'],
-                'SD1SD2': item['SD1SD2'],
-                'ApEn': item['ApEn'],
-                'SampEn': item['SampEn'],
-                'DFA1': item['DFA1'],
-                'DFA2': item['DFA2'],
-                'CorrDim': item['CorrDim'],
-                'MSE': item['MSE'],
-              },
-            );
-          }).toList();
-
-          _liveController.add(
-            LiveEvent(points: snapshotPoints, isSnapshot: true),
-          );
-
-          print('[WS] snapshot ${snapshotPoints.length}개 추가 완료');
-
-          print('[WS] snapshot ${features.length}개 추가 완료');
-          return;
-        }
-
-        // ===== 실시간 업데이트 처리 =====
-        if (eventType != 'ANALYSIS_UPDATE') {
-          print('[WS] ANALYSIS_UPDATE 아님: $eventType');
-          return;
-        }
-
-        print('[WS] ANALYSIS_UPDATE 파싱 시도');
-
-        final point = HrvData.fromJson(decoded);
-
-        print('[WS] 파싱 성공: measuredAt=${point.measuredAt}');
-
-        if (!_liveController.isClosed) {
-          _liveController.add(LiveEvent(points: [point]));
-          print('[WS] 스트림에 추가 완료');
-        }
-      } catch (e, stack) {
-        print('[WS] 결과 소켓 오류: $e');
-        print(stack);
-      }
-    });
   }
+
+  // void connectWebSocket() {
+  //   final url =
+  //       'wss://api.ssafywte.site/api/v1/results/ws/patients/${widget.patientId}';
+
+  //   print('[WS] 환자 소켓 연결 시도: $url');
+  //   patientChannel = WebSocketChannel.connect(Uri.parse(url));
+
+  //   patientChannel!.stream.listen(
+  //     (message) {
+  //       try {
+  //         print('[WS] 환자 소켓 수신: $message');
+
+  //         final decoded = message is String ? jsonDecode(message) : message;
+  //         final activeSession = decoded['data']?['active_session'];
+
+  //         if (activeSession == null) {
+  //           print('[WS] 활성 세션 없음');
+  //           return;
+  //         }
+
+  //         final sessionId = activeSession['session_id'] as int;
+  //         print('[WS] 활성 세션 ID: $sessionId');
+
+  //         connectResultSocket(sessionId);
+  //       } catch (e) {
+  //         print('[WS] 환자 소켓 처리 오류: $e');
+  //       }
+  //     },
+  //     onDone: () => print('[WS] 환자 소켓 종료'),
+  //     onError: (e) => print('[WS] 환자 소켓 에러: $e'),
+  //   );
+  // }
+
+  // void connectResultSocket(int sessionId) {
+  //   if (resultChannel != null) {
+  //     print('[WS] 결과 소켓 이미 연결됨, 중복 방지');
+  //     return;
+  //   }
+
+  //   final url = 'wss://api.ssafywte.site/api/v1/results/ws/sessions/$sessionId';
+
+  //   print('[WS] 결과 소켓 연결 시도: $url');
+  //   resultChannel = WebSocketChannel.connect(Uri.parse(url));
+
+  //   resultChannel!.stream.listen((message) {
+  //     try {
+  //       print('[WS] 결과 소켓 원본: $message');
+
+  //       if (message is! String || !message.startsWith('{')) {
+  //         print('[WS] JSON 아님, 스킵');
+  //         return;
+  //       }
+
+  //       final decoded = jsonDecode(message) as Map<String, dynamic>;
+  //       final eventType = decoded['event_type'];
+
+  //       // ===== 초기 스냅샷 처리 =====
+  //       if (eventType == 'SESSION_SNAPSHOT') {
+  //         print('[WS] SESSION_SNAPSHOT 처리 시작');
+
+  //         final features = decoded['data']?['features'] as List<dynamic>?;
+
+  //         if (features == null || features.isEmpty) {
+  //           print('[WS] snapshot feature 없음');
+  //           return;
+  //         }
+
+  //         final snapshotPoints = features.map<HrvData>((item) {
+  //           return HrvData(
+  //             measuredAt: DateTime.parse(item['measured_at']),
+  //             features: {
+  //               'MeanNN': item['MeanNN'],
+  //               'SDNN': item['SDNN'],
+  //               'RMSSD': item['RMSSD'],
+  //               'pNN20': item['pNN20'],
+  //               'pNN50': item['pNN50'],
+  //               'LF': item['LF'],
+  //               'HF': item['HF'],
+  //               'LFHF': item['LFHF'],
+  //               'SD1': item['SD1'],
+  //               'SD2': item['SD2'],
+  //               'SD1SD2': item['SD1SD2'],
+  //               'ApEn': item['ApEn'],
+  //               'SampEn': item['SampEn'],
+  //               'DFA1': item['DFA1'],
+  //               'DFA2': item['DFA2'],
+  //               'CorrDim': item['CorrDim'],
+  //               'MSE': item['MSE'],
+  //             },
+  //           );
+  //         }).toList();
+
+  //         _liveController.add(
+  //           LiveEvent(points: snapshotPoints, isSnapshot: true),
+  //         );
+
+  //         print('[WS] snapshot ${snapshotPoints.length}개 추가 완료');
+
+  //         print('[WS] snapshot ${features.length}개 추가 완료');
+  //         return;
+  //       }
+
+  //       // ===== 실시간 업데이트 처리 =====
+  //       if (eventType != 'ANALYSIS_UPDATE') {
+  //         print('[WS] ANALYSIS_UPDATE 아님: $eventType');
+  //         return;
+  //       }
+
+  //       print('[WS] ANALYSIS_UPDATE 파싱 시도');
+
+  //       final point = HrvData.fromJson(decoded);
+
+  //       print('[WS] 파싱 성공: measuredAt=${point.measuredAt}');
+
+  //       if (!_liveController.isClosed) {
+  //         _liveController.add(LiveEvent(points: [point]));
+  //         print('[WS] 스트림에 추가 완료');
+  //       }
+  //     } catch (e, stack) {
+  //       print('[WS] 결과 소켓 오류: $e');
+  //       print(stack);
+  //     }
+  //   });
+  // }
 
   @override
   void dispose() {
