@@ -9,7 +9,7 @@ class SeizureTriggerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SeizureLayout(
       child: Container(),
-      title: '발작 설명 기록',
+      title: '발작 트리거 기록',
       currentStep: 5,
       totalSteps: 7,
       onNext: () {
