@@ -58,7 +58,7 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
     return SeizureLayout(
       title: '발작 일지 날짜 기록',
       currentStep: 1,
-      totalSteps: 5,
+      totalSteps: 7,
 
       onNext: () {
         final dateTime = DateTime(
