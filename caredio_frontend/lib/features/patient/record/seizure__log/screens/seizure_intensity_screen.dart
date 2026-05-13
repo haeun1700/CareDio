@@ -13,7 +13,7 @@ class SeizureIntensityScreen extends StatelessWidget {
       currentStep: 4,
       totalSteps: 7,
       onNext: () {
-        context.go('/seizure-log/complete');
+        context.go('/seizure-log/trigger');
       },
     );
   }
