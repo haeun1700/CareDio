@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/features/auth/auth_service.dart';
 import 'package:caredio_frontend/features/patient/csv_upload/widgets/graph.dart';
 import 'package:caredio_frontend/features/patient/model/csv_upload_model.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
@@ -69,9 +70,10 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     const chunkSize = 2500;
 
     try {
+      final userId = AuthService.currentUser?.id;
       final sessionRes = await dio.post(
         '/api/v1/session/start',
-        data: {'patient_id': 2, 'fs': 250},
+        data: {'patient_id': userId, 'fs': 250},
       );
 
       sessionId = sessionRes.data['session_id'];
