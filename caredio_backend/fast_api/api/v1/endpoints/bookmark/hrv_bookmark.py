@@ -48,15 +48,19 @@ def _check_ownership(bookmark, doctor_id: int) -> None:
         )
 
 
+def _bookmark_dict(bookmark) -> dict:
+    return HrvBookmarkResponse.model_validate(bookmark).model_dump()
+
+
 # ── POST /api/v1/bookmarks ────────────────────────────────────
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=HrvBookmarkResponse)
+@router.post("", status_code=status.HTTP_201_CREATED)
 def create_bookmark(
     body: HrvBookmarkCreate,
     current_user: AuthUser = Depends(require_doctor),
     db: Session = Depends(get_db),
 ):
     doctor = _get_doctor_or_404(db, current_user.sub)
-    return create_hrv_bookmark(
+    bookmark = create_hrv_bookmark(
         db,
         session_id=body.session_id,
         doctor_id=doctor.id,
@@ -64,20 +68,22 @@ def create_bookmark(
         end_at=body.end_at,
         note=body.note,
     )
+    return {"status": "success", "message": "북마크 생성 완료", "data": _bookmark_dict(bookmark)}
 
 
 # ── GET /api/v1/bookmarks?session_id=X ───────────────────────
-@router.get("", response_model=list[HrvBookmarkResponse])
+@router.get("")
 def list_bookmarks(
     session_id: int,
     current_user: AuthUser = Depends(require_doctor),
     db: Session = Depends(get_db),
 ):
-    return list_hrv_bookmarks(db, session_id)
+    bookmarks = list_hrv_bookmarks(db, session_id)
+    return {"status": "success", "data": {"bookmarks": [_bookmark_dict(b) for b in bookmarks]}}
 
 
 # ── PATCH /api/v1/bookmarks/{bookmark_id} ────────────────────
-@router.patch("/{bookmark_id}", response_model=HrvBookmarkResponse)
+@router.patch("/{bookmark_id}")
 def update_bookmark(
     bookmark_id: int,
     body: HrvBookmarkUpdate,
@@ -87,7 +93,8 @@ def update_bookmark(
     doctor = _get_doctor_or_404(db, current_user.sub)
     bookmark = _get_bookmark_or_404(db, bookmark_id)
     _check_ownership(bookmark, doctor.id)
-    return update_hrv_bookmark(db, bookmark, note=body.note)
+    bookmark = update_hrv_bookmark(db, bookmark, note=body.note)
+    return {"status": "success", "message": "북마크 수정 완료", "data": _bookmark_dict(bookmark)}
 
 
 # ── DELETE /api/v1/bookmarks/{bookmark_id} ───────────────────
