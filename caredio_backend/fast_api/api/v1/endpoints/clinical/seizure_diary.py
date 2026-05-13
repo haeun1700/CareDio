@@ -100,7 +100,13 @@ async def create_diary(
 async def list_diaries(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
-    sort: str = Query("start_at_desc"),
+    sort: str = Query(
+        "start_at_desc",
+        description=(
+            "start_at_asc이면 items는 start_at ASC, id ASC 순서로 반환됩니다. "
+            "기본값 start_at_desc는 start_at DESC, id DESC 순서입니다."
+        ),
+    ),
     category: Optional[str] = Query(None),
     intensity: Optional[str] = Query(None),
     is_warning: Optional[bool] = Query(None),
