@@ -18,11 +18,15 @@ from packages.db.crud.caredio import (
     create_predict_features,
     update_feature_status,
     get_patient_by_session,
+    create_alert,
     create_system_alert,
 )
 from packages.core.audit.log_helper import celery_step, task_audit_log
+from packages.core.realtime_events import publish_doctor_event
 from packages.core.redis_client import get_redis
 from worker.ai.preictal_hr_rule import score_hr_rise
+
+ALERT_THRESHOLD = 0.5
 
 def _handle_soft_limit(session_id: str) -> None:
     count = increment_soft_limit_fail(session_id)
@@ -145,5 +149,30 @@ def _finalize_analysis_inner(session_id: str):
 
     reset_soft_limit_fail(session_id)
 
-    # Alert creation is intentionally disabled while the HR-rise rule is being validated.
+    # score >= 0.5: WARNING / score >= 0.8: CRITICAL
+    if score >= ALERT_THRESHOLD:
+        db = SessionLocal()
+        try:
+            patient = get_patient_by_session(db, int(session_id))
+            if patient and patient.doctor_id:
+                level = "CRITICAL" if score >= 0.8 else "WARNING"
+                alert = create_alert(db, patient.doctor_id, patient.id, score, level=level)
+                publish_doctor_event(
+                    doctor_id=patient.doctor_id,
+                    event_type="ALERT_CREATED",
+                    data={
+                        "alert_id": alert.id,
+                        "alert_level": level,
+                        "title": alert.title,
+                        "message": alert.message,
+                        "patient_id": patient.id,
+                        "session_id": int(session_id),
+                        "score": score,
+                    },
+                )
+                celery_step("alert_created", task_name=task_name, level="warning", session_id=session_id, score=score, alert_level=level)
+            else:
+                celery_step("alert_skipped_no_doctor", task_name=task_name, level="warning", session_id=session_id)
+        finally:
+            db.close()
 

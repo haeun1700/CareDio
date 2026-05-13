@@ -244,6 +244,36 @@ def create_alert(
     return _commit(db, obj)
 
 
+def get_active_sessions_by_doctor(db: Session, doctor_id: int) -> list[RecordSession]:
+    return (
+        db.query(RecordSession)
+        .join(Patient, RecordSession.patient_id == Patient.id)
+        .filter(
+            Patient.doctor_id == doctor_id,
+            RecordSession.status.in_(["RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"]),
+        )
+        .all()
+    )
+
+
+def get_alerts_by_doctor(db: Session, doctor_id: int, status: str | None = None) -> list[Alert]:
+    q = db.query(Alert).filter(Alert.doctor_id == doctor_id, Alert.deleted_at.is_(None))
+    if status:
+        q = q.filter(Alert.status == status)
+    return q.order_by(Alert.triggered_at.desc()).all()
+
+
+def mark_alert_read(db: Session, alert_id: int, doctor_id: int) -> Alert | None:
+    alert = db.query(Alert).filter(Alert.id == alert_id, Alert.doctor_id == doctor_id, Alert.deleted_at.is_(None)).first()
+    if not alert:
+        return None
+    alert.status = "READ"
+    alert.read_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(alert)
+    return alert
+
+
 def create_lost_signal(db: Session, batch_id: int, seq_no: int, session_id: int, segment_seconds: int = 10) -> Signal:
     """누락 seq_no에 대한 LOST placeholder Signal + BatchSignal 생성."""
     obj = Signal(session_id=session_id, seq_no=seq_no, duration=segment_seconds, status="LOST")
