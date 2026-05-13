@@ -102,9 +102,9 @@ def list_seizure_diaries(
     q = _apply_filters(q, patient_id, category=category, intensity=intensity,
                        is_warning=is_warning, start_date=start_date, end_date=end_date)
     if sort == "start_at_asc":
-        q = q.order_by(SeizureDiary.start_at.asc())
+        q = q.order_by(SeizureDiary.start_at.asc(), SeizureDiary.id.asc())
     else:
-        q = q.order_by(SeizureDiary.start_at.desc())
+        q = q.order_by(SeizureDiary.start_at.desc(), SeizureDiary.id.desc())
     return q.offset(offset).limit(limit).all()
 
 

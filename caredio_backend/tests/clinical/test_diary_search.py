@@ -244,3 +244,4 @@ def test_search_diaries_uses_date_filters_and_ascending_sort():
     assert any("date(" in value and "start_at" in value for value in db.seizure_query.filters)
     assert any("taken_at ASC" in value for value in db.medication_query.order_by_calls)
     assert any("start_at ASC" in value for value in db.seizure_query.order_by_calls)
+    assert any("id ASC" in value for value in db.seizure_query.order_by_calls)
