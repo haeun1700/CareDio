@@ -1,15 +1,19 @@
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class SeizureIntensityScreen extends StatefulWidget {
+class SeizureIntensityScreen extends ConsumerStatefulWidget {
   const SeizureIntensityScreen({super.key});
 
   @override
-  State<SeizureIntensityScreen> createState() => _SeizureIntensityScreenState();
+  ConsumerState<SeizureIntensityScreen> createState() =>
+      _SeizureIntensityScreenState();
 }
 
-class _SeizureIntensityScreenState extends State<SeizureIntensityScreen> {
+class _SeizureIntensityScreenState
+    extends ConsumerState<SeizureIntensityScreen> {
   String? selectedIntensity;
 
   final List<String> intensities = ['가벼움', '중간', '심함', '확실하지 않음'];
@@ -24,6 +28,8 @@ class _SeizureIntensityScreenState extends State<SeizureIntensityScreen> {
 
       onNext: () {
         if (selectedIntensity == null) return;
+
+        ref.read(seizureLogProvider.notifier).setIntensity(selectedIntensity!);
 
         context.push('/seizure-log/trigger');
       },

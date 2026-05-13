@@ -1,15 +1,18 @@
+import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class SeizureTriggerScreen extends StatefulWidget {
+class SeizureTriggerScreen extends ConsumerStatefulWidget {
   const SeizureTriggerScreen({super.key});
 
   @override
-  State<SeizureTriggerScreen> createState() => _SeizureTriggerScreenState();
+  ConsumerState<SeizureTriggerScreen> createState() =>
+      _SeizureTriggerScreenState();
 }
 
-class _SeizureTriggerScreenState extends State<SeizureTriggerScreen> {
+class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
   final Set<String> selectedTriggers = {};
 
   final List<String> triggers = [
@@ -53,6 +56,7 @@ class _SeizureTriggerScreenState extends State<SeizureTriggerScreen> {
       totalSteps: 7,
 
       onNext: () {
+        ref.read(seizureLogProvider.notifier).setTrigger(selectedTriggers!);
         context.push('/seizure-log/description');
       },
 

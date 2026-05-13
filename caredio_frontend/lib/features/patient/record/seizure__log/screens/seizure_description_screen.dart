@@ -1,22 +1,90 @@
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
+import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-class SeizureDescriptionScreen extends StatefulWidget {
+class SeizureDescriptionScreen extends ConsumerStatefulWidget {
   const SeizureDescriptionScreen({super.key});
 
   @override
-  State<SeizureDescriptionScreen> createState() =>
+  ConsumerState<SeizureDescriptionScreen> createState() =>
       _SeizureDescriptionScreenState();
 }
 
-class _SeizureDescriptionScreenState extends State<SeizureDescriptionScreen> {
+class _SeizureDescriptionScreenState
+    extends ConsumerState<SeizureDescriptionScreen> {
   final TextEditingController descriptionController = TextEditingController();
 
   @override
   void dispose() {
     descriptionController.dispose();
     super.dispose();
+  }
+
+  String convertCategory(String? value) {
+    switch (value) {
+      case '경련성':
+        return 'CONVULSIVE';
+
+      case '비경련성':
+        return 'NON_CONVULSIVE';
+
+      default:
+        return 'UNKNOWN';
+    }
+  }
+
+  String convertIntensity(String? value) {
+    switch (value) {
+      case '가벼움':
+        return 'MILD';
+
+      case '중간':
+        return 'MODERATE';
+
+      case '심함':
+        return 'SEVERE';
+
+      default:
+        return 'UNCERTAIN';
+    }
+  }
+
+  Future<void> submitSeizureLog() async {
+    final seizureLog = ref.read(seizureLogProvider);
+
+    final body = {
+      "start_at": seizureLog.dateTime?.toUtc().toIso8601String(),
+
+      "duration_sec": seizureLog.duration,
+
+      "category": convertCategory(seizureLog.seizureType),
+
+      "seizure_type": seizureLog.detail,
+
+      "intensity": convertIntensity(seizureLog.intensity),
+
+      "is_warning": false,
+
+      "trigger": seizureLog.trigger?.join(','),
+
+      "content": descriptionController.text,
+    };
+
+    try {
+      await dio.post('/api/v1/seizure-diaries', data: body);
+
+      ref.read(seizureLogProvider.notifier).reset();
+
+      if (!mounted) return;
+
+      context.go('/seizure-log/complete');
+    } catch (e) {
+      debugPrint(e.toString());
+    }
   }
 
   @override
@@ -26,9 +94,8 @@ class _SeizureDescriptionScreenState extends State<SeizureDescriptionScreen> {
       header: '기억나는 상황이나 증상을 자유롭게 작성해주세요.',
       currentStep: 6,
       totalSteps: 7,
-      onNext: () {
-        context.go('/seizure-log/complete');
-      },
+
+      onNext: submitSeizureLog,
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

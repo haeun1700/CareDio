@@ -64,7 +64,7 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
     );
   }
 
-  void setTrigger(String value) {
+  void setTrigger(Set<String> value) {
     state = SeizureLogModel(
       dateTime: state.dateTime,
       duration: state.duration,

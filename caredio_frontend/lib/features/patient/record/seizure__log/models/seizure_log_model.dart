@@ -4,7 +4,7 @@ class SeizureLogModel {
   String? seizureType;
   String? detail;
   String? intensity;
-  String? trigger;
+  Set<String>? trigger;
   String? description;
 
   SeizureLogModel({
