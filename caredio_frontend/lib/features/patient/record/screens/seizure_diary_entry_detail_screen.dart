@@ -119,6 +119,17 @@ class _SeizureDiaryEntryDetailScreenState
     super.dispose();
   }
 
+  String _formatDateTime(DateTime dt) {
+    String y = dt.year.toString();
+    // padLeft(2, '0')는 1글자일 때 앞에 0을 붙여줍니다.
+    String m = dt.month.toString().padLeft(2, '0');
+    String d = dt.day.toString().padLeft(2, '0');
+    String h = dt.hour.toString().padLeft(2, '0');
+    String min = dt.minute.toString().padLeft(2, '0');
+
+    return '$y.$m.$d $h:$min';
+  }
+
   Widget buildSectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -227,7 +238,10 @@ class _SeizureDiaryEntryDetailScreenState
             children: [
               buildSectionTitle('발생 시간'),
 
-              Text(('yyyy.MM.dd HH:mm'), style: const TextStyle(fontSize: 16)),
+              Text(
+                _formatDateTime(startAt),
+                style: const TextStyle(fontSize: 16),
+              ),
 
               const SizedBox(height: 32),
 
