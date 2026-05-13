@@ -40,7 +40,7 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
 
         ref.read(seizureLogProvider.notifier).setDetail(selectedDetail!);
 
-        context.push('/seizure-log/description');
+        context.push('/seizure-log/intensity');
       },
 
       child: Column(
