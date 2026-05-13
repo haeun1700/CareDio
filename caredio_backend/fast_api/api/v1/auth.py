@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import (
+    ensure_doctor_profile,
     ensure_patient_profile,
     get_current_user,
     require_doctor,
@@ -23,7 +24,10 @@ async def get_me(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    await ensure_patient_profile(current_user, db)
+    if "doctor" in current_user.roles:
+        await ensure_doctor_profile(current_user, db)
+    elif "patient" in current_user.roles:
+        await ensure_patient_profile(current_user, db)
     return {
         "sub": current_user.sub,
         "username": current_user.username,
