@@ -8,6 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+Timer? _pollingTimer;
+final Set<String> _receivedTimes = {};
+
 Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
     final response = await dio.get('/api/v1/results?patient_id=$patientId');
@@ -38,16 +41,28 @@ Future<Map<String, dynamic>?> fetchPatientLiveSession(String patientId) async {
   }
 }
 
-Future<List<dynamic>> fetchPatientLiveSessionResult(int sessionId) async {
+Future<Map<String, dynamic>?> fetchPatientLiveSessionResult(
+  int sessionId, {
+  int? afterFeatureId,
+  int? afterPredictId,
+}) async {
   try {
-    final response = await dio.get('/api/v1/results/$sessionId/updates');
-    if (response.data['status'] == 'success') {
-      return response.data['data']['recordings'] ?? [];
+    String url = '/api/v1/results/$sessionId/updates';
+
+    // 커서가 있으면 쿼리파라미터 추가
+    if (afterFeatureId != null && afterPredictId != null) {
+      url +=
+          '?after_feature_id=$afterFeatureId&after_predict_id=$afterPredictId';
     }
-    return [];
+
+    final response = await dio.get(url);
+    if (response.data['status'] == 'success') {
+      return response.data['data']; // features + predicts + next_cursor 통째로 반환
+    }
+    return null;
   } catch (e) {
-    print('Error fetching recordings: $e');
-    return [];
+    print('Error fetching session result: $e');
+    return null;
   }
 }
 
@@ -66,6 +81,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
 
   final StreamController<LiveEvent> _liveController =
       StreamController<LiveEvent>.broadcast();
+
+  int? _currentSessionId;
+  int? _afterFeatureId;
+  int? _afterPredictId;
 
   final List<String> _liveHeaders = [
     'MeanNN',
@@ -90,28 +109,92 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // connectWebSocket();
     loadSessionData();
+
+    _pollingTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => loadSessionData(),
+    );
   }
 
   void loadSessionData() async {
     try {
-      final res = await fetchPatientLiveSession(widget.patientId);
+      // ✅ 세션 ID가 없을 때만 세션 조회
+      if (_currentSessionId == null) {
+        final res = await fetchPatientLiveSession(widget.patientId);
+        print('Session Info: $res');
+        if (res == null) return;
 
-      print('Session Info: $res');
+        _currentSessionId = res['session_id'];
+      }
 
-      if (res == null) return;
+      // ✅ 커서 포함해서 호출
+      final data = await fetchPatientLiveSessionResult(
+        _currentSessionId!,
+        afterFeatureId: _afterFeatureId,
+        afterPredictId: _afterPredictId,
+      );
 
-      final int sessionId = res['session_id'];
+      if (data == null) return;
 
-      final res2 = await fetchPatientLiveSessionResult(sessionId);
+      print('Recordings: $data');
 
-      print('Recordings: $res2');
+      // ✅ next_cursor 저장
+      final nextCursor = data['next_cursor'];
+      if (nextCursor != null) {
+        _afterFeatureId = nextCursor['after_feature_id'];
+        _afterPredictId = nextCursor['after_predict_id'];
+        print(
+          '[Polling] 다음 커서: feature=$_afterFeatureId, predict=$_afterPredictId',
+        );
+      }
+
+      // ✅ features → HrvData 변환 후 스트림에 추가
+      final features = data['features'] as List<dynamic>? ?? [];
+      if (features.isNotEmpty) {
+        final points = features.map<HrvData>((item) {
+          return HrvData(
+            measuredAt: DateTime.parse(item['measured_at']),
+            features: {
+              'MeanNN': item['MeanNN'],
+              'SDNN': item['SDNN'],
+              'RMSSD': item['RMSSD'],
+              'pNN20': item['pNN20'],
+              'pNN50': item['pNN50'],
+              'LF': item['LF'],
+              'HF': item['HF'],
+              'LFHF': item['LFHF'],
+              'SD1': item['SD1'],
+              'SD2': item['SD2'],
+              'SD1SD2': item['SD1SD2'],
+              'ApEn': item['ApEn'],
+              'SampEn': item['SampEn'],
+              'DFA1': item['DFA1'],
+              'DFA2': item['DFA2'],
+              'CorrDim': item['CorrDim'],
+              'MSE': item['MSE'],
+            },
+          );
+        }).toList();
+
+        // 첫 호출이면 snapshot, 이후는 일반 업데이트
+        final isSnapshot = _afterFeatureId == null || features.length > 10;
+        _liveController.add(LiveEvent(points: points, isSnapshot: isSnapshot));
+      }
 
       setState(() {});
     } catch (e) {
       print('Error in sequence: $e');
     }
+  }
+
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    _liveController.close();
+    patientChannel?.sink.close();
+    resultChannel?.sink.close();
+    super.dispose();
   }
 
   // void connectWebSocket() {
@@ -238,14 +321,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   //     }
   //   });
   // }
-
-  @override
-  void dispose() {
-    _liveController.close();
-    patientChannel?.sink.close();
-    resultChannel?.sink.close();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
