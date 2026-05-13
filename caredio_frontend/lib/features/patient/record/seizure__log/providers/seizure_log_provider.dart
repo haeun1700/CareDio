@@ -10,6 +10,8 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
       duration: state.duration,
       seizureType: state.seizureType,
       detail: state.detail,
+      intensity: state.intensity,
+      trigger: state.trigger,
       description: state.description,
     );
   }
@@ -20,6 +22,8 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
       duration: value,
       seizureType: state.seizureType,
       detail: state.detail,
+      intensity: state.intensity,
+      trigger: state.trigger,
       description: state.description,
     );
   }
@@ -30,6 +34,8 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
       duration: state.duration,
       seizureType: value,
       detail: state.detail,
+      intensity: state.intensity,
+      trigger: state.trigger,
       description: state.description,
     );
   }
@@ -40,6 +46,32 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
       duration: state.duration,
       seizureType: state.seizureType,
       detail: value,
+      intensity: state.intensity,
+      trigger: state.trigger,
+      description: state.description,
+    );
+  }
+
+  void setIntensity(String value) {
+    state = SeizureLogModel(
+      dateTime: state.dateTime,
+      duration: state.duration,
+      seizureType: state.seizureType,
+      detail: state.detail,
+      intensity: value,
+      trigger: state.trigger,
+      description: state.description,
+    );
+  }
+
+  void setTrigger(String value) {
+    state = SeizureLogModel(
+      dateTime: state.dateTime,
+      duration: state.duration,
+      seizureType: state.seizureType,
+      detail: state.detail,
+      intensity: state.intensity,
+      trigger: value,
       description: state.description,
     );
   }
@@ -50,6 +82,8 @@ class SeizureLogNotifier extends StateNotifier<SeizureLogModel> {
       duration: state.duration,
       seizureType: state.seizureType,
       detail: state.detail,
+      intensity: state.intensity,
+      trigger: state.trigger,
       description: value,
     );
   }
