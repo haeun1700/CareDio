@@ -200,42 +200,44 @@ def _build_session_poll_data(db: Session, session: RecordSession) -> dict:
 
 
 # 커서 기반 증분 결과 조회 응답 생성
-def _build_session_update_data(db: Session, session: RecordSession, after_seq_no: int | None, after_feature_id: int | None, after_preprocessing_id: int | None, after_predict_id: int | None, limit: int) -> dict:
-    signal_query = db.query(Signal).filter(Signal.session_id == session.id)
-    if after_seq_no is not None:
-        signal_query = signal_query.filter(Signal.seq_no > after_seq_no)
-    signals = signal_query.order_by(Signal.seq_no).limit(limit).all()
-
+def _build_session_update_data(db: Session, session: RecordSession, after_feature_id: int | None, after_predict_id: int | None, limit: int) -> dict:
     feature_query = db.query(Feature, Preprocessing).join(Batch, Feature.id == Batch.id).outerjoin(Preprocessing, Preprocessing.id == Batch.id).filter(Batch.session_id == session.id)
     if after_feature_id is not None:
         feature_query = feature_query.filter(Feature.id > after_feature_id)
     features = feature_query.order_by(Feature.id).limit(limit).all()
-
-    preprocessing_query = db.query(Preprocessing, Batch).join(Batch, Preprocessing.id == Batch.id).filter(Batch.session_id == session.id)
-    if after_preprocessing_id is not None:
-        preprocessing_query = preprocessing_query.filter(Preprocessing.id > after_preprocessing_id)
-    preprocessings = preprocessing_query.order_by(Preprocessing.id).limit(limit).all()
 
     predict_query = db.query(PredictResult).filter(PredictResult.session_id == session.id)
     if after_predict_id is not None:
         predict_query = predict_query.filter(PredictResult.id > after_predict_id)
     predicts = predict_query.order_by(PredictResult.id).limit(limit).all()
 
-    next_cursor = {"after_seq_no": max([s.seq_no for s in signals], default=after_seq_no), "after_feature_id": max([feat.id for feat, _ in features], default=after_feature_id), "after_preprocessing_id": max([prep.id for prep, _ in preprocessings], default=after_preprocessing_id), "after_predict_id": max([p.id for p in predicts], default=after_predict_id)}
+    next_cursor = {
+        "after_feature_id": max([feat.id for feat, _ in features], default=after_feature_id),
+        "after_predict_id": max([p.id for p in predicts], default=after_predict_id),
+    }
 
     return {
-        "session_id": session.id,
-        "patient_id": session.patient_id,
         "session_status": session.status,
         "is_final": session.status in FINAL_SESSION_STATUSES,
-        "signals": [{"signal_id": s.id, "seq_no": s.seq_no, "status": s.status, "start_at": utc_isoformat(s.start_at), "end_at": utc_isoformat(s.end_at), "send_at": utc_isoformat(s.send_at), "received_at": utc_isoformat(s.received_at), "created_at": utc_isoformat(s.created_at)} for s in signals],
-        "features": [{"feature_id": feat.id, "batch_id": feat.id, "status": feat.status, "measured_at": utc_isoformat(prep.measured_at) if prep else None, "created_at": utc_isoformat(feat.created_at), "values": feat.features} for feat, prep in features],
-        "preprocessings": [{"preprocessing_id": prep.id, "batch_id": batch.id, "status": prep.status, "measured_at": utc_isoformat(prep.measured_at), "file_path": prep.file_path, "hash": prep.hash, "created_at": utc_isoformat(prep.created_at)} for prep, batch in preprocessings],
-        "predicts": [{"predict_result_id": p.id, "score": p.score, "status": p.status, "measured_at": utc_isoformat(p.measured_at), "created_at": utc_isoformat(p.created_at)} for p in predicts],
+        "has_updates": bool(features or predicts),
+        "features": [
+            {
+                "feature_id": feat.id,
+                "measured_at": utc_isoformat(prep.measured_at) if prep else None,
+                **(feat.features or {}),
+            }
+            for feat, prep in features
+        ],
+        "predicts": [
+            {
+                "predict_result_id": p.id,
+                "score": p.score,
+                "measured_at": utc_isoformat(p.measured_at),
+            }
+            for p in predicts
+        ],
         "next_cursor": next_cursor,
-        "has_updates": bool(signals or features or preprocessings or predicts),
         "poll_after_sec": 5 if session.status in FINAL_SESSION_STATUSES else 2,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -357,9 +359,7 @@ def get_result_status(
 @router.get("/{session_id}/updates")
 def get_result_updates(
     session_id: int,
-    after_seq_no: int | None = Query(default=None, ge=0),
     after_feature_id: int | None = Query(default=None, ge=0),
-    after_preprocessing_id: int | None = Query(default=None, ge=0),
     after_predict_id: int | None = Query(default=None, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -384,7 +384,7 @@ def get_result_updates(
 
     return {
         "status": "success",
-        "data": _build_session_update_data(db, session, after_seq_no, after_feature_id, after_preprocessing_id, after_predict_id, limit),
+        "data": _build_session_update_data(db, session, after_feature_id, after_predict_id, limit),
     }
 
 
