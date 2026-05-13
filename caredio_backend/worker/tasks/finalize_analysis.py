@@ -18,14 +18,11 @@ from packages.db.crud.caredio import (
     create_predict_features,
     update_feature_status,
     get_patient_by_session,
-    create_alert,
     create_system_alert,
 )
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.core.redis_client import get_redis
-
-ALERT_THRESHOLD = 0.5
-
+from worker.ai.preictal_hr_rule import score_hr_rise
 
 def _handle_soft_limit(session_id: str) -> None:
     count = increment_soft_limit_fail(session_id)
@@ -71,10 +68,10 @@ def _finalize_analysis_inner(session_id: str):
     feature_items = [pickle.loads(raw) for raw in window_raw]
     feature_ids = [item["batch_id"] for item in feature_items]  # Feature.id = batch_id
 
-    # 2. 예측 모델 실행
-    # TODO: score, processing_duration = model.predict([item["features"] for item in feature_items])
-    score: float = 0.0
-    processing_duration: float = 0.0
+    # 2. Rule-based preictal score from HR rise estimated by MeanNN.
+    hr_rise = score_hr_rise(feature_items)
+    score = hr_rise.score
+    processing_duration = hr_rise.processing_duration
 
     measured_at = datetime.now(timezone.utc)
 
@@ -93,7 +90,14 @@ def _finalize_analysis_inner(session_id: str):
         # 4. PredictFeature INSERT (predict_result ↔ feature 연결)
         create_predict_features(db, predict_result.id, feature_ids)
 
-        celery_step("predict_result_saved", task_name=task_name, session_id=session_id, predict_result_id=predict_result.id, score=score)
+        celery_step(
+            "predict_result_saved",
+            task_name=task_name,
+            session_id=session_id,
+            predict_result_id=predict_result.id,
+            score=score,
+            hr_rise=hr_rise.to_dict(),
+        )
     finally:
         db.close()
 
@@ -110,12 +114,20 @@ def _finalize_analysis_inner(session_id: str):
                 "predict": {
                     "score": score,
                     "status": predict_result.status,
+                    "rule": hr_rise.to_dict(),
                 },
                 "features": latest_features,
             }
         }),
     )
-    celery_step("analysis_update_published", task_name=task_name, session_id=session_id, score=score, predict_result_id=predict_result.id)
+    celery_step(
+        "analysis_update_published",
+        task_name=task_name,
+        session_id=session_id,
+        score=score,
+        predict_result_id=predict_result.id,
+        hr_rise=hr_rise.to_dict(),
+    )
 
     # 6. 슬라이딩: 가장 오래된 feature 1개 pop
     oldest_raw = pop_feature(session_id)
@@ -133,17 +145,5 @@ def _finalize_analysis_inner(session_id: str):
 
     reset_soft_limit_fail(session_id)
 
-    # 8. score >= 임계값이면 alert 발송
-    if score >= ALERT_THRESHOLD:
-        db = SessionLocal()
-        try:
-            patient = get_patient_by_session(db, int(session_id))
-            if patient and patient.doctor_id:
-                level = "CRITICAL" if score >= 0.8 else "WARNING"
-                create_alert(db, patient.doctor_id, patient.id, score, level=level)
-                celery_step("alert_created", task_name=task_name, level="warning", session_id=session_id, score=score, alert_level=level)
-            else:
-                celery_step("alert_skipped_no_doctor", task_name=task_name, level="warning", session_id=session_id)
-        finally:
-            db.close()
+    # Alert creation is intentionally disabled while the HR-rise rule is being validated.
 
