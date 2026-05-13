@@ -64,7 +64,7 @@ class SeizureLayout extends StatelessWidget {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: canProceed ? onNext : null,
-                  child: const Text('다음'),
+                  child: Text(currentStep == 6 ? '추가' : '다음'),
                 ),
               ),
             ),
