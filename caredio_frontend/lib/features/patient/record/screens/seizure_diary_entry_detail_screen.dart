@@ -2,6 +2,7 @@ import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
 
 class SeizureDiaryEntryDetailScreen extends StatefulWidget {
   const SeizureDiaryEntryDetailScreen({super.key});
@@ -43,9 +44,9 @@ class _SeizureDiaryEntryDetailScreenState
 
       contentController.text = data['content'] ?? '';
 
-      selectedCategory = data['category'] ?? 'UNKNOWN';
+      selectedCategory = SeizureMapper.categoryFromApi(data['category']);
 
-      selectedIntensity = data['intensity'] ?? 'UNCERTAIN';
+      selectedIntensity = SeizureMapper.intensityFromApi(data['intensity']);
 
       selectedSeizureType = data['seizure_type'] ?? '';
 
