@@ -47,6 +47,23 @@ def increment_soft_limit_fail(session_id: str) -> int:
 def reset_soft_limit_fail(session_id: str) -> None:
     redis_buffer.delete(f"{SOFT_LIMIT_FAIL_PREFIX}{session_id}")
 
+# ── 세션 완료 분산 락 ────────────────────────────────────────────
+# complete_session과 terminate_session_by_timeout이 동시에 실행될 때
+# 세션 상태를 중복 갱신하지 않도록 세션별 Redis 락을 사용한다.
+
+SESSION_COMPLETE_LOCK_PREFIX = "session_complete_lock:"
+SESSION_COMPLETE_LOCK_TTL    = 30  # 초
+
+
+def acquire_session_complete_lock(session_id: int | str, holder: str) -> bool:
+    key = f"{SESSION_COMPLETE_LOCK_PREFIX}{session_id}"
+    return bool(redis_buffer.set(key, holder, nx=True, ex=SESSION_COMPLETE_LOCK_TTL))
+
+
+def release_session_complete_lock(session_id: int | str) -> None:
+    redis_buffer.delete(f"{SESSION_COMPLETE_LOCK_PREFIX}{session_id}")
+
+
 # ── DB Config 로딩 (worker 시작 시 1회 캐싱) ────────────────────
 
 _config_cache: Config | None = None
