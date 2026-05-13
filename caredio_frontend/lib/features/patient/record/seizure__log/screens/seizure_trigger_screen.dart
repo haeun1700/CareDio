@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 
 class SeizureTriggerScreen extends ConsumerStatefulWidget {
   const SeizureTriggerScreen({super.key});
@@ -14,28 +15,6 @@ class SeizureTriggerScreen extends ConsumerStatefulWidget {
 
 class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
   final Set<String> selectedTriggers = {};
-
-  final List<String> triggers = [
-    '알코올',
-    '에너지 음료',
-    '약물',
-    '복용 누락',
-    '깜박이는 조명',
-    '스트레스',
-    '수면 부족',
-    '불안',
-    '질병',
-    '고열',
-    '더위',
-    '추위',
-    '월경',
-    '큰 소음',
-    '두려움',
-    '놀람',
-    '과로',
-    '굶주림',
-    '확실하지 않음',
-  ];
 
   void toggleTrigger(String trigger) {
     setState(() {
@@ -78,7 +57,7 @@ class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
             spacing: 12,
             runSpacing: 12,
 
-            children: triggers.map((trigger) {
+            children: SeizureConstants.triggers.map((trigger) {
               final isSelected = selectedTriggers.contains(trigger);
 
               return GestureDetector(

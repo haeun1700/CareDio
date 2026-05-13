@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
@@ -15,8 +16,6 @@ class SeizureIntensityScreen extends ConsumerStatefulWidget {
 class _SeizureIntensityScreenState
     extends ConsumerState<SeizureIntensityScreen> {
   String? selectedIntensity;
-
-  final List<String> intensities = ['가벼움', '중간', '심함', '확실하지 않음'];
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +38,7 @@ class _SeizureIntensityScreenState
         children: [
           const SizedBox(height: 32),
 
-          ...intensities.map((intensity) {
+          ...SeizureConstants.intensities.map((intensity) {
             final isSelected = selectedIntensity == intensity;
 
             return Padding(

@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
@@ -13,8 +14,6 @@ class SeizureTypeScreen extends ConsumerStatefulWidget {
 
 class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
   String? selectedType;
-
-  final List<String> seizureTypes = ['경련성', '비경련성', '잘 모르겠음'];
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +36,7 @@ class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
         children: [
           const SizedBox(height: 40),
 
-          ...seizureTypes.map((type) {
+          ...SeizureConstants.categories.map((type) {
             final isSelected = selectedType == type;
 
             return Padding(
