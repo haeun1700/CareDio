@@ -24,7 +24,7 @@ class _SeizureIntensityScreenState extends State<SeizureIntensityScreen> {
       onNext: () {
         if (selectedIntensity == null) return;
 
-        context.go('/seizure-log/trigger');
+        context.push('/seizure-log/trigger');
       },
 
       child: Column(
