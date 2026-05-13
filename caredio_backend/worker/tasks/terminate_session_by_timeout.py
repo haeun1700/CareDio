@@ -13,6 +13,7 @@
 from datetime import datetime, timezone
 
 from worker.celery_app import celery_app
+from worker.task_common import acquire_session_complete_lock, release_session_complete_lock
 from packages.core.audit.log_helper import celery_step
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
@@ -84,22 +85,29 @@ def terminate_session_by_timeout(session_id: int):
                 )
                 return
 
-        update_session(
-            db,
-            session_id,
-            status="TERMINATED_BY_TIMEOUT",
-            end_at=datetime.now(timezone.utc),
-        )
-        celery_step("session_terminated_by_timeout", task_name=task_name, level="warning", session_id=session_id, prev_status=session.status)
-        publish_patient_event(
-            patient_id=session.patient_id,
-            event_type="SESSION_TERMINATED_BY_TIMEOUT",
-            data={
-                "session_id": session_id,
-                "session_status": "TERMINATED_BY_TIMEOUT",
-            },
-        )
-        publish_active_session_changed(db, session.patient_id, reason="SESSION_TERMINATED_BY_TIMEOUT")
+        if not acquire_session_complete_lock(session_id, f"terminate_session:{session_id}"):
+            celery_step("terminate_session_lock_failed", task_name=task_name, session_id=session_id)
+            return
+
+        try:
+            update_session(
+                db,
+                session_id,
+                status="TERMINATED_BY_TIMEOUT",
+                end_at=datetime.now(timezone.utc),
+            )
+            celery_step("session_terminated_by_timeout", task_name=task_name, level="warning", session_id=session_id, prev_status=session.status)
+            publish_patient_event(
+                patient_id=session.patient_id,
+                event_type="SESSION_TERMINATED_BY_TIMEOUT",
+                data={
+                    "session_id": session_id,
+                    "session_status": "TERMINATED_BY_TIMEOUT",
+                },
+            )
+            publish_active_session_changed(db, session.patient_id, reason="SESSION_TERMINATED_BY_TIMEOUT")
+        finally:
+            release_session_complete_lock(session_id)
     finally:
         db.close()
 

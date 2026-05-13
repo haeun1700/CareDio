@@ -5,7 +5,7 @@ from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
-from worker.task_common import redis_buffer
+from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock, acquire_session_complete_lock, release_session_complete_lock
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
@@ -57,6 +57,10 @@ def complete_session(self, session_id: int):
     celery_step("complete_session_ready_for_migration", task_name=TASK_NAME, session_id=session_id, buf_len=buf_len, win_len=win_len)
 
     # 2. LOST signal 존재 여부 + session 상태로 최종 상태 결정
+    if not acquire_session_complete_lock(session_id, f"complete_session:{session_id}"):
+        celery_step("complete_session_lock_failed", task_name=TASK_NAME, session_id=session_id)
+        raise self.retry(countdown=RETRY_COUNTDOWN)
+
     db = SessionLocal()
     patient_id = None
     try:
@@ -91,6 +95,7 @@ def complete_session(self, session_id: int):
                 publish_active_session_changed(db, patient_id, reason="SESSION_COMPLETED")
     finally:
         db.close()
+        release_session_complete_lock(session_id)
 
     # 3. window 잔여 신호 전부 DROPPED 처리 후 Redis 정리
     # pop될 때 이미 DONE 처리됐으므로 window에 남은 것은 분석에 기여 못 한 신호
