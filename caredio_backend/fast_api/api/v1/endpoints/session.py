@@ -268,7 +268,7 @@ def get_active_session(
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
         access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
-        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
 
     access_step("api_session_active", step="active_session_found", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", patient_id=patient_id, session_id=active_session.id, session_status=active_session.status)
     return {
