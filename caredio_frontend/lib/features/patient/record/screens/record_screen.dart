@@ -1,4 +1,7 @@
+import 'package:caredio_frontend/features/patient/record/models/diary_model.dart';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,16 +14,65 @@ class RecordScreen extends StatefulWidget {
 
 class _RecordScreenState extends State<RecordScreen> {
   bool isOpen = false;
-
-  bool isrecord = true;
+  // 실제 데이터가 있는지 여부를 관리할 변수
+  bool isrecord = false;
+  List<DiaryEntry> diaryEntries = []; // 파싱된 데이터를 담을 리스트
 
   final DateTime today = DateTime.now();
   late int selectedDay;
+
+  Future<void> fetchDiaryEntries() async {
+    final String year = today.year.toString();
+    final String month = today.month.toString().padLeft(2, '0');
+    final String day = selectedDay.toString().padLeft(2, '0');
+    final String formattedDate = "$year-$month-$day";
+
+    try {
+      final response = await dio.get(
+        '/api/v1/diary/search',
+        queryParameters: {'date': formattedDate},
+      );
+
+      if (response.statusCode == 200) {
+        final data = response.data['data'];
+        final List<DiaryEntry> fetchedList = [];
+
+        // 1. 발작(seizureDiaries) 데이터 파싱
+        for (var item in data['seizureDiaries']) {
+          DateTime startAt = DateTime.parse(item['start_at']);
+          fetchedList.add(
+            DiaryEntry(
+              time:
+                  "${startAt.hour.toString().padLeft(2, '0')}:${startAt.minute.toString().padLeft(2, '0')}",
+              type: '발작',
+              icon: Icons.bolt,
+            ),
+          );
+        }
+
+        for (var item in data['medicines']) {
+          // TODO: 예시: fetchedList.add(DiaryEntry(time: '...', type: '복약', icon: Icons.medication));
+        }
+
+        setState(() {
+          diaryEntries = fetchedList;
+          isrecord = diaryEntries.isNotEmpty;
+        });
+      }
+    } on DioError catch (e) {
+      // DioError는 최신버전에서 DioException으로 변경됨
+      debugPrint('Dio Error: ${e.message}');
+    } catch (e) {
+      debugPrint('Unexpected Error: $e');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     selectedDay = today.day;
+
+    fetchDiaryEntries();
   }
 
   @override
@@ -85,6 +137,7 @@ class _RecordScreenState extends State<RecordScreen> {
                         : () {
                             setState(() {
                               selectedDay = day;
+                              fetchDiaryEntries();
                             });
                           },
                     child: Container(
@@ -130,56 +183,58 @@ class _RecordScreenState extends State<RecordScreen> {
 
               if (isrecord) ...[
                 Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(20.0),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12.0), // 테두리 둥글게
-                      ),
-
-                      child: Row(
-                        children: [
-                          Row(
+                  children: diaryEntries.map((entry) {
+                    return GestureDetector(
+                      onTap: () {
+                        if (entry.type == '발작') {
+                          context.push('/diary/seizure');
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12.0),
+                        child: Container(
+                          padding: const EdgeInsets.all(20.0),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12.0),
+                          ),
+                          child: Row(
                             children: [
-                              Text('15:50'),
-                              SizedBox(width: 10),
-                              Text('발작'),
+                              Text(
+                                entry.time,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                entry.type,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const Spacer(),
+                              Icon(
+                                entry.icon,
+                                color: AppColors.buttonBackgroundColor,
+                              ),
                             ],
                           ),
-
-                          Spacer(),
-                          Icon(Icons.bolt),
-                        ],
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(20.0),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12.0), // 테두리 둥글게
-                      ),
-
-                      child: Row(
-                        children: [
-                          Row(
-                            children: [
-                              Text('16:00'),
-                              SizedBox(width: 10),
-                              Text('복약'),
-                            ],
-                          ),
-
-                          Spacer(),
-                          Icon(Icons.medication),
-                        ],
-                      ),
-                    ),
-                  ],
+                    );
+                  }).toList(),
                 ),
               ] else ...[
-                Text('데이터 없음'),
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 40),
+                    child: Text(
+                      '기록된 데이터가 없습니다.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
