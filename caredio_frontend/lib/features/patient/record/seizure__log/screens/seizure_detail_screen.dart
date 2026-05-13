@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
@@ -14,19 +15,6 @@ class SeizureDetailScreen extends ConsumerStatefulWidget {
 
 class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
   String? selectedDetail;
-
-  final List<String> seizureDetails = [
-    '부분 발작',
-    '강직-간대 발작',
-    '부분 → 강직-간대 진행',
-    '결신 발작',
-    '근간대 발작',
-    '간대 발작',
-    '강직 발작',
-    '무긴장 발작',
-    '확실하지 않음',
-    '기타',
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +41,7 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
             spacing: 12,
             runSpacing: 12,
 
-            children: seizureDetails.map((detail) {
+            children: SeizureConstants.details.map((detail) {
               final isSelected = selectedDetail == detail;
 
               return GestureDetector(
