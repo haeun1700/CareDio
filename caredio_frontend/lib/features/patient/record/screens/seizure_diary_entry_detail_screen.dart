@@ -73,11 +73,11 @@ class _SeizureDiaryEntryDetailScreenState
         data: {
           "duration_sec": int.tryParse(durationController.text),
 
-          "category": selectedCategory,
+          "category": SeizureMapper.categoryToApi(selectedCategory),
 
           "seizure_type": selectedSeizureType,
 
-          "intensity": selectedIntensity,
+          "intensity": SeizureMapper.intensityToApi(selectedIntensity),
 
           "trigger": selectedTriggers.join(','),
 
