@@ -37,8 +37,12 @@ final GoRouter appRouter = GoRouter(
     ),
 
     GoRoute(
-      path: '/diary/seizure',
-      builder: (context, state) => const SeizureDiaryEntryDetailScreen(),
+      path: '/diary/seizure/:id',
+      builder: (context, state) {
+        final id = state.pathParameters['id']!;
+
+        return SeizureDiaryEntryDetailScreen(seizureId: int.parse(id));
+      },
     ),
 
     GoRoute(

@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
 
 class SeizureDiaryEntryDetailScreen extends StatefulWidget {
-  const SeizureDiaryEntryDetailScreen({super.key});
+  final int seizureId;
+  const SeizureDiaryEntryDetailScreen({super.key, required this.seizureId});
 
   @override
   State<SeizureDiaryEntryDetailScreen> createState() =>
@@ -34,7 +35,9 @@ class _SeizureDiaryEntryDetailScreenState
 
   Future<void> fetchSeizureDiaryDetail() async {
     try {
-      final response = await dio.get('/api/v1/seizure-diaries/1');
+      final response = await dio.get(
+        '/api/v1/seizure-diaries/${widget.seizureId}',
+      );
 
       final data = response.data['data'];
 
@@ -99,7 +102,7 @@ class _SeizureDiaryEntryDetailScreenState
 
       if (!mounted) return;
 
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (e) {
       debugPrint(e.toString());
     }
