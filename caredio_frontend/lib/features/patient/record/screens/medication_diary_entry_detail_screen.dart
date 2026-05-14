@@ -34,6 +34,7 @@ class _MedicationDiaryEntryDetailScreenState
   final TextEditingController memoController = TextEditingController();
 
   final List<String> units = ['밀리그램', '밀리리터', '그램'];
+  final List<String> unitCodes = ['mg', 'ml', 'g'];
 
   int selectedUnitIndex = 0;
 
@@ -83,10 +84,10 @@ class _MedicationDiaryEntryDetailScreenState
         selectedDate.day,
         selectedTime.hour,
         selectedTime.minute,
-      );
+      ).toUtc();
 
       await dio.patch(
-        '/api/v1/medication-diary/${medicationDiary!['id']}',
+        '/api/v1/medication-diary/${widget.medicineId}',
         data: {
           "taken_at": takenAt.toIso8601String(),
 
@@ -94,7 +95,7 @@ class _MedicationDiaryEntryDetailScreenState
 
           "dosage": int.tryParse(dosageController.text),
 
-          "unit": units[selectedUnitIndex],
+          "unit": unitCodes[selectedUnitIndex],
 
           "memo": memoController.text,
         },
@@ -110,7 +111,7 @@ class _MedicationDiaryEntryDetailScreenState
 
   Future<void> deleteMedicationDiary() async {
     try {
-      await dio.delete('/api/v1/medication-diary/${medicationDiary!['id']}');
+      await dio.delete('/api/v1/medication-diary/${widget.medicineId}');
 
       if (!mounted) return;
 
