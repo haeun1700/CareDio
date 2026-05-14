@@ -84,7 +84,7 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
                     onPressed: pickTime,
                   ),
 
-                  SizedBox(height: 32),
+                  SizedBox(height: 40),
 
                   Text('복용 약물은 무엇인가요?'),
                   TextField(
@@ -97,7 +97,7 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
                     ),
                   ),
 
-                  SizedBox(height: 32),
+                  SizedBox(height: 40),
 
                   Text('복용 당 용량은 얼마인가요?'),
 
@@ -151,7 +151,18 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
                     ],
                   ),
 
-                  SizedBox(height: 32),
+                  SizedBox(height: 40),
+
+                  Text('메모하실 사항이 있으시다면 작성해주세요.'),
+                  TextField(
+                    maxLines: null,
+                    minLines: 3,
+                    keyboardType: TextInputType.multiline,
+                    decoration: InputDecoration(
+                      hintText: "빈 칸으로 두셔도 됩니다.",
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                 ],
               ),
             ),
