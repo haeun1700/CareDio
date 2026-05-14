@@ -67,6 +67,7 @@ class HrvBookmark(Base):
     start_at = Column(DateTime(timezone=True), nullable=False)
     end_at = Column(DateTime(timezone=True), nullable=False)
     note = Column(String(1000), nullable=True)
+    hrv_metric = Column(String(50), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
