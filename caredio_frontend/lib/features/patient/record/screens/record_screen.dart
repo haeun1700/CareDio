@@ -112,14 +112,11 @@ class _RecordScreenState extends State<RecordScreen> {
 
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '일지',
-                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-              ),
+              Text('일지', style: Theme.of(context).textTheme.headlineMedium),
 
               const SizedBox(height: 28),
 
@@ -154,6 +151,17 @@ class _RecordScreenState extends State<RecordScreen> {
                         fontSize: 22,
                         fontWeight: FontWeight.w600,
                       ),
+                    ),
+                  ),
+
+                  Spacer(),
+
+                  GestureDetector(
+                    onTap: () {
+                      print('asd');
+                    },
+                    child: Row(
+                      children: [Icon(Icons.assessment, size: 28), Text('보고서')],
                     ),
                   ),
                 ],
