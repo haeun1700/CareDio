@@ -89,10 +89,17 @@ def _patch_webui_bundle_add_max_size_column() -> None:
     locust_pkg_dir = Path(_locust_pkg_file).resolve().parent
     assets_dir = locust_pkg_dir / "webui" / "dist" / "assets"
     if not assets_dir.exists():
+        print(f"[locust] WARNING: Web UI assets directory not found: {assets_dir}")
         return
 
+    patched = False
     for bundle_path in assets_dir.glob("src-*.js"):
-        content = bundle_path.read_text(encoding="utf-8")
+        try:
+            content = bundle_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"[locust] WARNING: failed to read Web UI bundle {bundle_path.name}: {exc}")
+            continue
+
         if "maxContentLength" in content:
             return
 
@@ -121,9 +128,17 @@ def _patch_webui_bundle_add_max_size_column() -> None:
             )
 
         if updated != content:
-            bundle_path.write_text(updated, encoding="utf-8")
+            try:
+                bundle_path.write_text(updated, encoding="utf-8")
+            except OSError as exc:
+                print(f"[locust] WARNING: failed to write patched Web UI bundle {bundle_path.name}: {exc}")
+                continue
             print("[locust] patched Web UI bundle with max size column")
+            patched = True
             return
+
+    if not patched:
+        print("[locust] WARNING: failed to patch Web UI bundle - no matching patterns found")
 
 
 _patch_stats_entry_max_content_length()
