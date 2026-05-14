@@ -13,6 +13,7 @@ def create_hrv_bookmark(
     start_at: datetime,
     end_at: datetime,
     note: Optional[str] = None,
+    hrv_metric: Optional[str] = None,
 ) -> HrvBookmark:
     obj = HrvBookmark(
         session_id=session_id,
@@ -20,6 +21,7 @@ def create_hrv_bookmark(
         start_at=start_at,
         end_at=end_at,
         note=note,
+        hrv_metric=hrv_metric,
     )
     db.add(obj)
     db.commit()

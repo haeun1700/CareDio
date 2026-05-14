@@ -67,6 +67,7 @@ def create_bookmark(
         start_at=body.start_at,
         end_at=body.end_at,
         note=body.note,
+        hrv_metric=body.hrv_metric,
     )
     return {"status": "success", "message": "북마크 생성 완료", "data": _bookmark_dict(bookmark)}
 
