@@ -7,13 +7,15 @@ import 'package:flutter/material.dart';
 class Graph extends StatefulWidget {
   final List<HrvData> data;
   final String featureKey;
-  final int? sessionId; // 북마크용
+  final int? sessionId;
+  final VoidCallback? onBookmarkSaved;
 
   const Graph({
     super.key,
     required this.data,
     required this.featureKey,
     this.sessionId,
+    this.onBookmarkSaved,
   });
 
   @override
@@ -178,6 +180,7 @@ class _GraphState extends State<Graph> {
 
       if (res.data['status'] == 'success') {
         _resetSelection();
+        widget.onBookmarkSaved?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('북마크가 저장되었습니다'),
