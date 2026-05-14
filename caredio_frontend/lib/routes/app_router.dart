@@ -4,6 +4,7 @@ import 'package:caredio_frontend/features/doctor/patient_list/screens/patient_li
 import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_history_screen.dart';
 import 'package:caredio_frontend/features/patient/patient_root_tab.dart';
 import 'package:caredio_frontend/features/patient/record/medication_log/screens/medication_log_screen.dart';
+import 'package:caredio_frontend/features/patient/record/screens/medication_diary_entry_detail_screen.dart';
 import 'package:caredio_frontend/features/patient/record/screens/log_complete_screen.dart';
 import 'package:caredio_frontend/features/patient/record/screens/seizure_diary_entry_detail_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/routes/seizure_log_routes.dart';
@@ -46,6 +47,16 @@ final GoRouter appRouter = GoRouter(
         return SeizureDiaryEntryDetailScreen(seizureId: int.parse(id));
       },
     ),
+
+    GoRoute(
+      path: '/diary/medicine/:id',
+      builder: (context, state) {
+        final id = state.pathParameters['id']!;
+
+        return MedicationDiaryEntryDetailScreen(medicineId: int.parse(id));
+      },
+    ),
+
     GoRoute(
       path: '/medication-log',
       builder: (context, state) {
