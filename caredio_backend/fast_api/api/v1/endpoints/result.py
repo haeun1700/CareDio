@@ -2,13 +2,11 @@
 
 from datetime import datetime, timezone
 
-import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import require_role
-from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_log, access_step
 from packages.core.datetime_utils import utc_isoformat
@@ -17,7 +15,6 @@ from packages.db.models.recording import RecordSession, Signal, Batch, Preproces
 from packages.db.models.analysis import Feature, PredictResult
 from packages.db.models.user import Doctor, Patient
 
-log = structlog.get_logger("result")
 router = APIRouter()
 
 FINAL_SESSION_STATUSES = {
@@ -41,20 +38,6 @@ def _build_session_result_data(
         Batch.session_id == session.id,
     ).order_by(Preprocessing.measured_at).all()
 
-    predicts = db.query(PredictResult).filter(
-        PredictResult.session_id == session.id,
-    ).order_by(PredictResult.measured_at).all()
-
-    signals = db.query(Signal).filter(
-        Signal.session_id == session.id
-    ).order_by(Signal.seq_no).all()
-
-    preprocessings = db.query(Preprocessing, Batch).join(
-        Batch, Preprocessing.id == Batch.id
-    ).filter(
-        Batch.session_id == session.id,
-    ).order_by(Preprocessing.measured_at, Preprocessing.created_at).all()
-
     return {
         "session_id": session.id,
         "patient_id": session.patient_id,
@@ -67,33 +50,6 @@ def _build_session_result_data(
                 **feat.features,
             }
             for feat, prep in features
-        ],
-        "predicts": [
-            {
-                "measured_at": utc_isoformat(p.measured_at),
-                "score": p.score,
-                "status": p.status,
-            }
-            for p in predicts
-        ],
-        "signal_segments": [
-            {
-                "seq_no": s.seq_no,
-                "start_at": utc_isoformat(s.start_at),
-                "end_at": utc_isoformat(s.end_at),
-                "status": s.status,
-            }
-            for s in signals
-        ],
-        "preprocessings": [
-            {
-                "batch_id": batch.id,
-                "measured_at": utc_isoformat(prep.measured_at),
-                "status": prep.status,
-                "file_path": prep.file_path,
-                "hash": prep.hash,
-            }
-            for prep, batch in preprocessings
         ],
     }
 
@@ -200,26 +156,20 @@ def _build_session_poll_data(db: Session, session: RecordSession) -> dict:
 
 
 # 커서 기반 증분 결과 조회 응답 생성
-def _build_session_update_data(db: Session, session: RecordSession, after_feature_id: int | None, after_predict_id: int | None, limit: int) -> dict:
+def _build_session_update_data(db: Session, session: RecordSession, after_feature_id: int | None, limit: int) -> dict:
     feature_query = db.query(Feature, Preprocessing).join(Batch, Feature.id == Batch.id).outerjoin(Preprocessing, Preprocessing.id == Batch.id).filter(Batch.session_id == session.id)
     if after_feature_id is not None:
         feature_query = feature_query.filter(Feature.id > after_feature_id)
     features = feature_query.order_by(Feature.id).limit(limit).all()
 
-    predict_query = db.query(PredictResult).filter(PredictResult.session_id == session.id)
-    if after_predict_id is not None:
-        predict_query = predict_query.filter(PredictResult.id > after_predict_id)
-    predicts = predict_query.order_by(PredictResult.id).limit(limit).all()
-
     next_cursor = {
         "after_feature_id": max([feat.id for feat, _ in features], default=after_feature_id),
-        "after_predict_id": max([p.id for p in predicts], default=after_predict_id),
     }
 
     return {
         "session_status": session.status,
         "is_final": session.status in FINAL_SESSION_STATUSES,
-        "has_updates": bool(features or predicts),
+        "has_updates": bool(features),
         "features": [
             {
                 "feature_id": feat.id,
@@ -228,21 +178,13 @@ def _build_session_update_data(db: Session, session: RecordSession, after_featur
             }
             for feat, prep in features
         ],
-        "predicts": [
-            {
-                "predict_result_id": p.id,
-                "score": p.score,
-                "measured_at": utc_isoformat(p.measured_at),
-            }
-            for p in predicts
-        ],
         "next_cursor": next_cursor,
         "poll_after_sec": 5 if session.status in FINAL_SESSION_STATUSES else 2,
     }
 
 
 @router.get("")
-@access_log(task_name="result.list", action=AuditAction.RESULT_LIST)
+@access_log(task_name="result.list")
 def get_result_list(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -260,9 +202,8 @@ def get_result_list(
 
     if not doctor:
         access_step(
-            AuditMessage.API_RESULT_LIST,
+            "api_result_list",
             step="validation_failed",
-            action=AuditAction.RESULT_LIST,
             task_name="result.list",
             reason="doctor_not_found",
             keycloak_id=current_user.sub,
@@ -276,9 +217,8 @@ def get_result_list(
 
     if not patient:
         access_step(
-            AuditMessage.API_RESULT_LIST,
+            "api_result_list",
             step="validation_failed",
-            action=AuditAction.RESULT_LIST,
             task_name="result.list",
             reason="patient_access_denied",
             patient_id=patient_id,
@@ -289,7 +229,7 @@ def get_result_list(
             detail="해당 환자에 대한 접근 권한이 없습니다.",
         )
 
-    sessions = db.query(RecordSession).filter(
+    session = db.query(RecordSession).filter(
         RecordSession.patient_id == patient_id,
         RecordSession.status.in_([
             "COMPLETED",
@@ -297,37 +237,25 @@ def get_result_list(
             "COMPLETED_WITH_TIMEOUT",
             "TERMINATED_BY_TIMEOUT",
         ])
-    ).order_by(RecordSession.created_at.desc()).all()
+    ).order_by(RecordSession.created_at.desc()).first()
 
-    access_step(
-        AuditMessage.API_RESULT_LIST,
-        step="result_list_success",
-        action=AuditAction.RESULT_LIST,
-        task_name="result.list",
-        patient_id=patient_id,
-        doctor_id=doctor.id,
-        recording_count=len(sessions),
-    )
+    access_step("api_result_list", step="result_list_success", task_name="result.list", patient_id=patient_id, doctor_id=doctor.id, session_id=session.id if session else None)
 
     return {
         "status": "success",
         "data": {
-            "recordings": [
-                {
-                    "session_id": s.id,
-                    "start_at": utc_isoformat(s.start_at),
-                    "end_at": utc_isoformat(s.end_at),
-                    "status": s.status,
-                    "created_at": utc_isoformat(s.created_at),
-                }
-                for s in sessions
-            ]
+            "session_id": session.id if session else None,
+            "start_at": utc_isoformat(session.start_at) if session else None,
+            "end_at": utc_isoformat(session.end_at) if session else None,
+            "status": session.status if session else None,
+            "created_at": utc_isoformat(session.created_at) if session else None,
         },
     }
 
 
 # 현재 세션 처리 상태 조회
 @router.get("/{session_id}/status")
+@access_log(task_name="result.status")
 def get_result_status(
     session_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -337,30 +265,32 @@ def get_result_status(
     session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
     if not session:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.status", level="warning", reason="session_not_found", session_id=session_id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.status", level="warning", reason="session_not_found", session_id=session_id)
         raise HTTPException(status_code=404, detail="Recording not found")
 
     doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
     if not doctor:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.status", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub, session_id=session_id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.status", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub, session_id=session_id)
         raise HTTPException(status_code=404, detail="Doctor not found")
 
     patient = db.query(Patient).filter(Patient.id == session.patient_id, Patient.doctor_id == doctor.id).first()
     if not patient:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.status", level="warning", reason="patient_access_denied", session_id=session_id, patient_id=session.patient_id, doctor_id=doctor.id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.status", level="warning", reason="patient_access_denied", session_id=session_id, patient_id=session.patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=403, detail="해당 Recording에 대한 접근 권한이 없습니다.")
 
+    data = _build_session_poll_data(db, session)
+    access_step("result status success", step="result_status_success", task_name="result.status", session_id=session_id, doctor_id=doctor.id, session_status=data["session_status"], is_final=data["is_final"])
     return {
         "status": "success",
-        "data": _build_session_poll_data(db, session),
+        "data": data,
     }
 
 
 @router.get("/{session_id}/updates")
+@access_log(task_name="result.updates")
 def get_result_updates(
     session_id: int,
     after_feature_id: int | None = Query(default=None, ge=0),
-    after_predict_id: int | None = Query(default=None, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     current_user: AuthUser = Depends(require_role("doctor")),
     db: Session = Depends(get_db),
@@ -369,49 +299,43 @@ def get_result_updates(
     session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
     if not session:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.updates", level="warning", reason="session_not_found", session_id=session_id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.updates", level="warning", reason="session_not_found", session_id=session_id)
         raise HTTPException(status_code=404, detail="Recording not found")
 
     doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
     if not doctor:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.updates", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub, session_id=session_id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.updates", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub, session_id=session_id)
         raise HTTPException(status_code=404, detail="Doctor not found")
 
     patient = db.query(Patient).filter(Patient.id == session.patient_id, Patient.doctor_id == doctor.id).first()
     if not patient:
-        access_step(AuditMessage.API_RESULT_DETAIL, step="validation_failed", action=AuditAction.RESULT_DETAIL, task_name="result.updates", level="warning", reason="patient_access_denied", session_id=session_id, patient_id=session.patient_id, doctor_id=doctor.id)
+        access_step("api_result_detail", step="validation_failed", task_name="result.updates", level="warning", reason="patient_access_denied", session_id=session_id, patient_id=session.patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=403, detail="해당 Recording에 대한 접근 권한이 없습니다.")
 
+    data = _build_session_update_data(db, session, after_feature_id, limit)
+    access_step("result updates success", step="result_updates_success", task_name="result.updates", session_id=session_id, doctor_id=doctor.id, after_feature_id=after_feature_id, feature_count=len(data["features"]), is_final=data["is_final"])
     return {
         "status": "success",
-        "data": _build_session_update_data(db, session, after_feature_id, after_predict_id, limit),
+        "data": data,
     }
 
 
 @router.get("/{session_id}")
-@access_log(task_name="result.detail", action=AuditAction.RESULT_DETAIL)
+@access_log(task_name="result.detail")
 def get_result_detail(
     session_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
     db: Session = Depends(get_db),
 ):
-    """
-    특정 Recording의 상세 분석 결과를 조회합니다.
-
-    반환:
-      - feature 시계열
-      - predict score 시계열
-      - signal 상태 구간
-    """
+    """특정 Recording의 feature 시계열을 조회합니다."""
     session = db.query(RecordSession).filter(
         RecordSession.id == session_id
     ).first()
 
     if not session:
         access_step(
-            AuditMessage.API_RESULT_DETAIL,
+            "api_result_detail",
             step="validation_failed",
-            action=AuditAction.RESULT_DETAIL,
             task_name="result.detail",
             reason="session_not_found",
             session_id=session_id,
@@ -424,9 +348,8 @@ def get_result_detail(
 
     if not doctor:
         access_step(
-            AuditMessage.API_RESULT_DETAIL,
+            "api_result_detail",
             step="validation_failed",
-            action=AuditAction.RESULT_DETAIL,
             task_name="result.detail",
             reason="doctor_not_found",
             keycloak_id=current_user.sub,
@@ -441,9 +364,8 @@ def get_result_detail(
 
     if not patient:
         access_step(
-            AuditMessage.API_RESULT_DETAIL,
+            "api_result_detail",
             step="validation_failed",
-            action=AuditAction.RESULT_DETAIL,
             task_name="result.detail",
             reason="patient_access_denied",
             session_id=session_id,
@@ -457,9 +379,8 @@ def get_result_detail(
 
     if session.status == "RECORDING":
         access_step(
-            AuditMessage.API_RESULT_DETAIL,
+            "api_result_detail",
             step="validation_failed",
-            action=AuditAction.RESULT_DETAIL,
             task_name="result.detail",
             reason="session_still_recording",
             session_id=session_id,
@@ -474,16 +395,13 @@ def get_result_detail(
     data = _build_session_result_data(db, session)
 
     access_step(
-        AuditMessage.API_RESULT_DETAIL,
+        "api_result_detail",
         step="result_detail_success",
-        action=AuditAction.RESULT_DETAIL,
         task_name="result.detail",
         session_id=session_id,
         patient_id=session.patient_id,
         session_status=session.status,
         feature_count=len(data["features"]),
-        predict_count=len(data["predicts"]),
-        signal_count=len(data["signal_segments"]),
     )
 
     return {

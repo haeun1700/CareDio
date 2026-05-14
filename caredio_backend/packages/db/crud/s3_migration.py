@@ -309,7 +309,10 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             is_placeholder = selected_path is None
 
             if is_placeholder:
-                celery_step("preprocessed_file_missing_skip_s3_upload", task_name=TASK_NAME, level="warning", session_id=session_id, preprocessing_id=prep.id, db_file_path=prep.file_path)
+                # status=="DONE"이면 분석은 완료됐으나 파일이 진짜 없는 것 → warning
+                # 그 외(분석 진행 중 또는 실패)이면 아직 기록될 수 있음 → debug
+                log_level = "warning" if prep.status == "DONE" else "debug"
+                celery_step("preprocessed_file_missing_skip_s3_upload", task_name=TASK_NAME, level=log_level, session_id=session_id, preprocessing_id=prep.id, db_file_path=prep.file_path, prep_status=prep.status)
                 continue
 
             else:

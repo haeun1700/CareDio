@@ -107,6 +107,7 @@ def complete_session(self, session_id: int):
             bulk_update_signal_status(db, remaining_ids, "DROPPED")
         finally:
             db.close()
+        celery_step("signals_dropped_on_completion", task_name=TASK_NAME, session_id=session_id, dropped_signal_ids=remaining_ids, dropped_count=len(remaining_ids))
 
     clear_window(sid)
 
@@ -119,6 +120,7 @@ def complete_session(self, session_id: int):
             bulk_update_feature_status(db, remaining_feature_ids, "DROPPED")
         finally:
             db.close()
+        celery_step("features_dropped_on_completion", task_name=TASK_NAME, session_id=session_id, dropped_feature_ids=remaining_feature_ids, dropped_count=len(remaining_feature_ids))
 
     clear_features(sid)
     redis_buffer.delete(f"last_seq:{sid}")

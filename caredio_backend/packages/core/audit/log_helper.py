@@ -31,7 +31,6 @@ def access_step(
     *,
     step: str,
     task_name: str,
-    action: str | None = None,
     level: str = "info",
     **fields,
 ) -> None:
@@ -73,7 +72,6 @@ def celery_step(
 
 def access_log(
     task_name: str,
-    action: str | None = None,
     action_success: str | None = None,
     action_failure: str | None = None,
 ):
@@ -235,8 +233,8 @@ def task_audit_log(
 
             except Exception as ex:
                 try:
-                    from celery.exceptions import Retry
-                    if isinstance(ex, Retry):
+                    from celery.exceptions import Retry, SoftTimeLimitExceeded
+                    if isinstance(ex, (Retry, SoftTimeLimitExceeded)):
                         raise
                 except ImportError:
                     pass
@@ -249,6 +247,7 @@ def task_audit_log(
                 }
 
                 celery_step("task_failed", task_name=task_name, level="exception", message=failure_message, task_id=task_id, service_name="celery-worker", reason=exception_data["reason"], error_type=exception_data["type"], error_message=exception_data["message"], elapsed_ms=elapsed_ms, **named)
+                _mark_session_failed_on_task_error(named.get("session_id"), task_name)
                 raise
 
         return wrapper
@@ -257,6 +256,22 @@ def task_audit_log(
 
 
 # ── 내부 헬퍼 ──────────────────────────────────────────────────────
+def _mark_session_failed_on_task_error(session_id: Any, task_name: str) -> None:
+    if session_id is None:
+        return
+    try:
+        from packages.db.session import SessionLocal
+        from packages.db.crud.caredio import update_session
+        db = SessionLocal()
+        try:
+            update_session(db, int(session_id), status="FAILED")
+            celery_step("session_marked_failed", task_name=task_name, level="error", session_id=session_id, reason="task_exception")
+        finally:
+            db.close()
+    except Exception as update_ex:
+        celery_step("session_mark_failed_error", task_name=task_name, level="error", session_id=session_id, error_type=update_ex.__class__.__name__, error_message=str(update_ex))
+
+
 def _get_context_value(key: str) -> Any:
     try:
         context = structlog.contextvars.get_contextvars()

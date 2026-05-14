@@ -19,7 +19,6 @@ from packages.core.auth_error_codes import (
     INVALID_AUTH_SCHEME,
     INVALID_TOKEN,
 )
-from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_step
 from packages.core.security import claims_to_auth_user, verify_token
@@ -63,9 +62,8 @@ def _raise_auth_exception(
     token: str | None = None,
 ) -> None:
     access_step(
-        AuditMessage.API_AUTH,
+        "api_auth",
         step="validation_failed",
-        action=AuditAction.AUTH_VALIDATE_TOKEN,
         task_name="auth.get_current_user",
         level="warning",
         code=code,
@@ -122,9 +120,8 @@ async def get_current_user(
         token_claims = extract_unverified_token_claims(credentials.credentials)
 
         access_step(
-            AuditMessage.API_AUTH,
+            "api_auth",
             step="validation_failed",
-            action=AuditAction.AUTH_VERIFY_TOKEN,
             task_name="auth.get_current_user",
             level="warning",
             code=code,
@@ -154,9 +151,8 @@ def require_role(required_role: str) -> Callable[..., Any]:
     ) -> AuthUser:
         if required_role not in current_user.roles:
             access_step(
-                AuditMessage.API_AUTH,
+                "api_auth",
                 step="validation_failed",
-                action=AuditAction.AUTH_REQUIRE_ROLE,
                 task_name="auth.require_role",
                 level="warning",
                 code=INSUFFICIENT_ROLE,
@@ -198,9 +194,8 @@ async def ensure_doctor_profile(
 
     doctor = get_or_create_doctor_profile(db, current_user)
     access_step(
-        AuditMessage.API_AUTH,
+        "api_auth",
         step="doctor_profile_ready",
-        action=AuditAction.AUTH_REQUIRE_ROLE,
         task_name="auth.ensure_doctor_profile",
         keycloak_id=current_user.sub,
         doctor_id=doctor.id,
@@ -225,9 +220,8 @@ async def ensure_patient_profile(
 
     patient = get_or_create_patient_profile(db, current_user)
     access_step(
-        AuditMessage.API_AUTH,
+        "api_auth",
         step="patient_profile_ready",
-        action=AuditAction.AUTH_REQUIRE_ROLE,
         task_name="auth.ensure_patient_profile",
         keycloak_id=current_user.sub,
         patient_id=patient.id,
