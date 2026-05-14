@@ -300,6 +300,48 @@ def start_record(
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
 
+        # 기존 활성 세션 강제 종료 (한 계정당 진행 중 세션 1개 유지)
+        existing_session = get_active_session_by_patient(db, patient.id)
+        if existing_session:
+            redis = get_redis_buffer()
+            mark_timeout_key = f"{MARK_TIMEOUT_TASK_PREFIX}{existing_session.id}"
+            old_task_id = redis.get(mark_timeout_key)
+            if old_task_id:
+                celery_app.control.revoke(old_task_id.decode())
+                redis.delete(mark_timeout_key)
+
+            last_signal = get_last_signal(db, existing_session.id)
+            final_seq_no = last_signal.seq_no if last_signal else None
+
+            if existing_session.status == "TIMEOUT":
+                force_status = "TERMINATED_BY_TIMEOUT"
+            elif existing_session.status == "TIMEOUT_PROCESSING":
+                force_status = "COMPLETING_WITH_TIMEOUT"
+            else:
+                force_status = "COMPLETING"
+
+            update_session(
+                db,
+                existing_session.id,
+                status=force_status,
+                end_at=datetime.now(timezone.utc),
+                final_seq_no=final_seq_no,
+            )
+            complete_session.delay(existing_session.id)
+
+            access_step(
+                AuditMessage.API_SESSION_START,
+                step="existing_session_force_terminated",
+                action=AuditAction.SESSION_START,
+                task_name="session.start",
+                level="warning",
+                patient_id=patient.id,
+                terminated_session_id=existing_session.id,
+                prev_status=existing_session.status,
+                force_status=force_status,
+                final_seq_no=final_seq_no,
+            )
+
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
         session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")
 
