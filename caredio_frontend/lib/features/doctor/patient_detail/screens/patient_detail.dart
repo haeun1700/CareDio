@@ -260,6 +260,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   _LiveView(
                     stream: _liveController.stream,
                     headers: _liveHeaders,
+                    sessionId: _currentSessionId,
                   ),
                   _HistoryView(patientId: widget.patientId),
                 ],
@@ -275,7 +276,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 class _LiveView extends StatefulWidget {
   final Stream<LiveEvent> stream;
   final List<String> headers;
-  const _LiveView({required this.stream, required this.headers});
+  final int? sessionId;
+  const _LiveView({
+    required this.stream,
+    required this.headers,
+    this.sessionId,
+  });
 
   @override
   State<_LiveView> createState() => _LiveViewState();
@@ -321,7 +327,11 @@ class _LiveViewState extends State<_LiveView> {
       itemBuilder: (context, i) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 24),
-          child: Graph(data: _liveData, featureKey: widget.headers[i]),
+          child: Graph(
+            data: _liveData,
+            featureKey: widget.headers[i],
+            sessionId: widget.sessionId,
+          ),
         );
       },
     );
@@ -339,6 +349,7 @@ class _HistoryView extends StatefulWidget {
 class _HistoryViewState extends State<_HistoryView> {
   List<HrvData> _sessionData = [];
   List<dynamic> _recordings = [];
+  int? _selectedSessionId;
   bool _isLoading = true;
 
   final List<String> _headers = [
@@ -394,7 +405,13 @@ class _HistoryViewState extends State<_HistoryView> {
       children: [
         FilterBar(
           recordings: _recordings,
-          onSessionLoaded: (data) => setState(() => _sessionData = data),
+          onSessionLoaded: (data, sessionId) {
+            // ← sessionId 같이 받기
+            setState(() {
+              _sessionData = data;
+              _selectedSessionId = sessionId; // ← 저장
+            });
+          },
         ),
         Expanded(
           child: _sessionData.isEmpty
@@ -403,7 +420,11 @@ class _HistoryViewState extends State<_HistoryView> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     for (final header in _headers) ...[
-                      Graph(data: _sessionData, featureKey: header),
+                      Graph(
+                        data: _sessionData,
+                        featureKey: header,
+                        sessionId: _selectedSessionId,
+                      ),
                       const SizedBox(height: 24),
                     ],
                   ],
@@ -416,7 +437,7 @@ class _HistoryViewState extends State<_HistoryView> {
 
 class FilterBar extends StatefulWidget {
   final List<dynamic> recordings;
-  final void Function(List<HrvData>) onSessionLoaded;
+  final void Function(List<HrvData>, int?) onSessionLoaded;
 
   const FilterBar({
     super.key,
@@ -524,7 +545,10 @@ class _FilterBarState extends State<FilterBar> {
                                       },
                                     );
                                   }).toList();
-                                  widget.onSessionLoaded(hrvList);
+                                  widget.onSessionLoaded(
+                                    hrvList,
+                                    rec['session_id'] as int?,
+                                  );
                                 }
                               } catch (e) {
                                 print('[FilterBar] 세션 로드 오류: $e');
