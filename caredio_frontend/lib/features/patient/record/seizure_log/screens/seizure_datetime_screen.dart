@@ -99,7 +99,7 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
           const SizedBox(height: 32),
 
           RecordTimePicker(
-            title: '복용 시간',
+            title: '발작 시간',
             selectedTime: selectedTime,
             onPressed: pickTime,
           ),
