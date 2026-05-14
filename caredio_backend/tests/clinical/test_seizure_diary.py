@@ -4,10 +4,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -42,10 +38,7 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import get_current_user, require_patient
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
-from packages.db.crud.clinical import seizure_diary as seizure_diary_crud
-from packages.db.models.clinical import SeizureDiary
-from packages.db.models.user import Doctor, Patient
-from packages.db.session import Base, get_db
+from packages.db.session import get_db
 
 _CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.seizure_diary"
 _API_PATH = "/api/v1/seizure-diaries"
@@ -111,54 +104,6 @@ def _make_diary(
     d.created_at = _PAST
     d.deleted_at = deleted_at
     return d
-
-
-@pytest.fixture
-def seizure_db():
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(
-        bind=engine,
-        tables=[
-            Doctor.__table__,
-            Patient.__table__,
-            SeizureDiary.__table__,
-        ],
-    )
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def _seed_patient(db, patient_id: int = 5):
-    patient = Patient(
-        id=patient_id,
-        name="patient",
-        keycloak_id=f"patient-{patient_id}",
-        doctor_id=None,
-        created_at=_NOW,
-    )
-    db.add(patient)
-    db.commit()
-    return patient
-
-
-def _seed_seizure(db, diary_id: int, patient_id: int, start_at: datetime):
-    diary = SeizureDiary(
-        id=diary_id,
-        patient_id=patient_id,
-        start_at=start_at,
-        duration_sec=30,
-        category="CONVULSIVE",
-        seizure_type="tonic-clonic",
-        intensity="MODERATE",
-        is_warning=False,
-        created_at=_NOW,
-    )
-    db.add(diary)
-    return diary
 
 
 _VALID_BODY = {
@@ -323,195 +268,12 @@ def test_create_diary_returns_403_with_doctor_role():
     assert response.status_code == 403
 
 
-# ════════════════════════════════════════════════════
-# GET list — 목록 조회
-# ════════════════════════════════════════════════════
+def test_collection_get_is_not_exposed_in_openapi():
+    app.openapi_schema = None
+    path_item = app.openapi()["paths"][_API_PATH]
 
-def test_list_diaries_returns_200_with_envelope():
-    patient = _make_patient()
-    diaries = [_make_diary(diary_id=1), _make_diary(diary_id=2)]
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.count_seizure_diaries", return_value=2),
-        patch(f"{_CRUD_MODULE}.list_seizure_diaries", return_value=diaries),
-        TestClient(app) as client,
-    ):
-        response = client.get(_API_PATH)
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "success"
-    assert body["message"] == "조회 성공"
-    data = body["data"]
-    assert data["total"] == 2
-    assert data["page"] == 1
-    assert data["size"] == 20
-    assert len(data["items"]) == 2
-
-
-def test_list_diaries_category_filter():
-    patient = _make_patient()
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.count_seizure_diaries", return_value=0) as mock_count,
-        patch(f"{_CRUD_MODULE}.list_seizure_diaries", return_value=[]) as mock_list,
-        TestClient(app) as client,
-    ):
-        response = client.get(_API_PATH, params={"category": "CONVULSIVE"})
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    mock_count.assert_called_once_with(ANY, patient.id, category="CONVULSIVE", intensity=None,
-                                        is_warning=None, start_date=None, end_date=None)
-    mock_list.assert_called_once_with(ANY, patient.id, offset=0, limit=20, sort="start_at_desc",
-                                       category="CONVULSIVE", intensity=None, is_warning=None,
-                                       start_date=None, end_date=None)
-
-
-def test_list_diaries_is_warning_filter():
-    patient = _make_patient()
-    warning_diary = _make_diary(is_warning=True)
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.count_seizure_diaries", return_value=1),
-        patch(f"{_CRUD_MODULE}.list_seizure_diaries", return_value=[warning_diary]) as mock_list,
-        TestClient(app) as client,
-    ):
-        response = client.get(_API_PATH, params={"is_warning": "true"})
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    assert response.json()["data"]["total"] == 1
-    call_kwargs = mock_list.call_args.kwargs
-    assert call_kwargs["is_warning"] is True
-
-
-def test_list_diaries_date_range_filter():
-    patient = _make_patient()
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.count_seizure_diaries", return_value=0),
-        patch(f"{_CRUD_MODULE}.list_seizure_diaries", return_value=[]) as mock_list,
-        TestClient(app) as client,
-    ):
-        response = client.get(_API_PATH, params={"start_date": "2026-04-01", "end_date": "2026-04-30"})
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    from datetime import date
-    call_kwargs = mock_list.call_args.kwargs
-    assert call_kwargs["start_date"] == date(2026, 4, 1)
-    assert call_kwargs["end_date"] == date(2026, 4, 30)
-
-
-def test_list_diaries_pagination():
-    patient = _make_patient()
-    diaries = [_make_diary(diary_id=3)]
-
-    app.dependency_overrides[require_patient] = _patient_override()
-    app.dependency_overrides[get_db] = _mock_db()
-
-    with (
-        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=patient),
-        patch(f"{_CRUD_MODULE}.count_seizure_diaries", return_value=5),
-        patch(f"{_CRUD_MODULE}.list_seizure_diaries", return_value=diaries) as mock_list,
-        TestClient(app) as client,
-    ):
-        response = client.get(_API_PATH, params={"page": 2, "size": 2})
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    data = response.json()["data"]
-    assert data["page"] == 2
-    assert data["size"] == 2
-    assert data["total"] == 5
-    mock_list.assert_called_once_with(ANY, patient.id, offset=2, limit=2, sort="start_at_desc",
-                                       category=None, intensity=None, is_warning=None,
-                                       start_date=None, end_date=None)
-
-
-def test_list_seizure_diaries_start_at_asc_orders_by_time_then_id(seizure_db):
-    patient = _seed_patient(seizure_db)
-    _seed_seizure(seizure_db, 4, patient.id, datetime(2026, 4, 26, 16, 4, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 3, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 2, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 1, patient.id, datetime(2026, 4, 26, 15, 50, tzinfo=timezone.utc))
-    seizure_db.commit()
-
-    diaries = seizure_diary_crud.list_seizure_diaries(
-        seizure_db,
-        patient.id,
-        offset=0,
-        limit=10,
-        sort="start_at_asc",
-        start_date=datetime(2026, 4, 26, tzinfo=timezone.utc).date(),
-        end_date=datetime(2026, 4, 26, tzinfo=timezone.utc).date(),
-    )
-
-    assert [diary.id for diary in diaries] == [1, 2, 3, 4]
-    assert [diary.start_at.hour for diary in diaries] == [15, 16, 16, 16]
-    assert [diary.start_at.minute for diary in diaries] == [50, 1, 1, 4]
-
-
-def test_list_seizure_diaries_start_at_desc_orders_by_time_then_id(seizure_db):
-    patient = _seed_patient(seizure_db)
-    _seed_seizure(seizure_db, 1, patient.id, datetime(2026, 4, 26, 15, 50, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 2, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 3, patient.id, datetime(2026, 4, 26, 16, 1, tzinfo=timezone.utc))
-    _seed_seizure(seizure_db, 4, patient.id, datetime(2026, 4, 26, 16, 4, tzinfo=timezone.utc))
-    seizure_db.commit()
-
-    diaries = seizure_diary_crud.list_seizure_diaries(
-        seizure_db,
-        patient.id,
-        offset=0,
-        limit=10,
-        sort="start_at_desc",
-    )
-
-    assert [diary.id for diary in diaries] == [4, 3, 2, 1]
-
-
-def test_list_diaries_returns_403_with_doctor_role():
-    async def _doctor_override() -> AuthUser:
-        return _DOCTOR_AUTH_USER
-
-    app.dependency_overrides[get_current_user] = _doctor_override
-
-    with TestClient(app) as client:
-        response = client.get(_API_PATH)
-
-    app.dependency_overrides.clear()
-
-    assert response.status_code == 403
-
-
-# ════════════════════════════════════════════════════
-# GET /{diary_id} — 단건 조회
-# ════════════════════════════════════════════════════
-
+    assert "get" not in path_item
+    assert "post" in path_item
 def test_get_diary_returns_200_with_full_body():
     patient = _make_patient()
     diary = _make_diary(patient_id=patient.id)

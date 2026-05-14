@@ -1,53 +1,55 @@
 import 'package:caredio_frontend/core/contants/seizure_constants.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class SeizureTypeScreen extends ConsumerStatefulWidget {
-  const SeizureTypeScreen({super.key});
+class SeizureIntensityScreen extends ConsumerStatefulWidget {
+  const SeizureIntensityScreen({super.key});
 
   @override
-  ConsumerState<SeizureTypeScreen> createState() => _SeizureTypeScreenState();
+  ConsumerState<SeizureIntensityScreen> createState() =>
+      _SeizureIntensityScreenState();
 }
 
-class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
-  String? selectedType;
+class _SeizureIntensityScreenState
+    extends ConsumerState<SeizureIntensityScreen> {
+  String? selectedIntensity;
 
   @override
   Widget build(BuildContext context) {
     return SeizureLayout(
-      title: '발작 유형 기록',
-      header: '어떤 형태의 발작이었나요?',
-      currentStep: 2,
+      title: '발작 강도 기록',
+      header: '얼마나 강렬했나요?',
+      currentStep: 4,
       totalSteps: 7,
 
       onNext: () {
-        if (selectedType == null) return;
+        if (selectedIntensity == null) return;
 
-        ref.read(seizureLogProvider.notifier).setSeizureType(selectedType!);
+        ref.read(seizureLogProvider.notifier).setIntensity(selectedIntensity!);
 
-        context.push('/seizure-log/detail');
+        context.push('/seizure-log/trigger');
       },
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 40),
+          const SizedBox(height: 32),
 
-          ...SeizureConstants.categories.map((type) {
-            final isSelected = selectedType == type;
+          ...SeizureConstants.intensities.map((intensity) {
+            final isSelected = selectedIntensity == intensity;
 
             return Padding(
-              padding: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.only(bottom: 14),
 
               child: InkWell(
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
 
                 onTap: () {
                   setState(() {
-                    selectedType = type;
+                    selectedIntensity = intensity;
                   });
                 },
 
@@ -56,14 +58,17 @@ class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
 
                   width: double.infinity,
 
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 18,
+                  ),
 
                   decoration: BoxDecoration(
                     color: isSelected
                         ? Theme.of(context).colorScheme.primaryContainer
                         : Colors.white,
 
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(16),
 
                     border: Border.all(
                       color: isSelected
@@ -78,9 +83,9 @@ class _SeizureTypeScreenState extends ConsumerState<SeizureTypeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          type,
+                          intensity,
                           style: TextStyle(
-                            fontSize: 18,
+                            fontSize: 17,
                             fontWeight: FontWeight.w600,
 
                             color: isSelected
