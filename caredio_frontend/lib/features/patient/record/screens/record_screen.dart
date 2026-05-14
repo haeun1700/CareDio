@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'dart:convert';
+import 'dart:developer' as dev;
 
 class RecordScreen extends StatefulWidget {
   const RecordScreen({super.key});
@@ -95,29 +97,130 @@ class _RecordScreenState extends State<RecordScreen> {
     }
   }
 
+  void printFullLog(String text) {
+    final pattern = RegExp('.{1,800}'); // 800자 단위로 자름
+    pattern.allMatches(text).forEach((match) => debugPrint(match.group(0)));
+  }
+
   Future<void> _generateAndPrintPdf() async {
-    final pdf = pw.Document();
+    try {
+      final int year = selectedDate.year;
+      final int month = selectedDate.month;
 
-    // 한글 폰트 적용 (중요: PDF는 기본적으로 한글을 지원하지 않으므로 폰트 데이터가 필요합니다)
-    final font = await PdfGoogleFonts.nanumGothicRegular();
+      final res = await dio.get(
+        '/api/v1/diary/search/monthly',
+        queryParameters: {'year': year, 'month': month},
+      );
 
-    pdf.addPage(
-      pw.Page(
-        build: (pw.Context context) {
-          return pw.Center(
-            child: pw.Text(
-              '보고서 내용',
-              style: pw.TextStyle(font: font, fontSize: 40),
-            ),
-          );
-        },
-      ),
-    );
+      final data = res.data['data'];
+      final List items = data['items'];
 
-    // 1. 바로 프린트하거나 PDF 미리보기 창 띄우기
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => pdf.save(),
-    );
+      // 전체 데이터 로그 출력 (필요 시)
+      printFullLog("전체 데이터: ${jsonEncode(res.data)}");
+
+      final pdf = pw.Document();
+      final font = await PdfGoogleFonts.nanumGothicRegular();
+      final boldFont = await PdfGoogleFonts.nanumGothicBold();
+
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(32),
+          build: (pw.Context context) {
+            return [
+              // 1. 제목
+              pw.Header(
+                level: 0,
+                child: pw.Text(
+                  '$year년 $month월 기록 보고서',
+                  style: pw.TextStyle(font: boldFont, fontSize: 24),
+                ),
+              ),
+              pw.SizedBox(height: 10),
+
+              // 2. 요약 정보
+              pw.Container(
+                padding: const pw.EdgeInsets.all(10),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey100,
+                  borderRadius: pw.BorderRadius.circular(8),
+                ),
+                child: pw.Row(
+                  children: [
+                    pw.Text('총 기록 건수: ', style: pw.TextStyle(font: font)),
+                    pw.Text(
+                      '${data['total']}건',
+                      style: pw.TextStyle(font: boldFont),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 20),
+
+              // 3. 데이터 테이블 (중복 제거 및 괄호 정리 완료)
+              pw.TableHelper.fromTextArray(
+                context: context,
+                headers: ['날짜', '시간', '구분', '상세 기록'],
+                headerStyle: pw.TextStyle(
+                  font: boldFont,
+                  color: PdfColors.white,
+                ),
+                headerDecoration: const pw.BoxDecoration(
+                  color: PdfColors.blueGrey800,
+                ),
+                cellStyle: pw.TextStyle(font: font, fontSize: 9),
+                cellAlignment: pw.Alignment.centerLeft,
+                columnWidths: {
+                  0: const pw.FixedColumnWidth(40), // 날짜
+                  1: const pw.FixedColumnWidth(45), // 시간
+                  2: const pw.FixedColumnWidth(40), // 구분
+                  3: const pw.FlexColumnWidth(), // 상세 기록 (가장 넓게)
+                },
+                data: items.map((item) {
+                  final dateTime = DateTime.parse(
+                    item['occurred_at'],
+                  ).toLocal();
+                  final dateStr = "${dateTime.month}/${dateTime.day}";
+                  final timeStr =
+                      "${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}";
+
+                  if (item['diary_type'] == 'medicine') {
+                    final m = item['medicine'];
+                    return [
+                      dateStr,
+                      timeStr,
+                      '약물',
+                      "${m['medicine_name']} / ${m['dosage']}${m['unit']} 복용",
+                    ];
+                  } else {
+                    final s = item['seizure'];
+                    final String category = s['category'] ?? '미지정';
+                    final String intensity = s['intensity'] == 'MILD'
+                        ? '경미'
+                        : s['intensity'];
+                    final int duration = s['duration_sec'] ?? 0;
+                    final String trigger = s['trigger'] ?? '없음';
+                    final bool warning = s['is_warning'] ?? false;
+
+                    return [
+                      dateStr,
+                      timeStr,
+                      '발작',
+                      "유형: $category | 강도: $intensity | 지속시간: ${duration}초\n"
+                          "트리거: $trigger | 전조증상: ${warning ? '있음' : '없음'}",
+                    ];
+                  }
+                }).toList(),
+              ),
+            ];
+          },
+        ),
+      );
+
+      await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    } catch (e) {
+      debugPrint('PDF 생성 중 오류 발생: $e');
+    }
   }
 
   @override
