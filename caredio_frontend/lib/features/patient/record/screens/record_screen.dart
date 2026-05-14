@@ -6,6 +6,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 class RecordScreen extends StatefulWidget {
   const RecordScreen({super.key});
@@ -92,6 +95,31 @@ class _RecordScreenState extends State<RecordScreen> {
     }
   }
 
+  Future<void> _generateAndPrintPdf() async {
+    final pdf = pw.Document();
+
+    // 한글 폰트 적용 (중요: PDF는 기본적으로 한글을 지원하지 않으므로 폰트 데이터가 필요합니다)
+    final font = await PdfGoogleFonts.nanumGothicRegular();
+
+    pdf.addPage(
+      pw.Page(
+        build: (pw.Context context) {
+          return pw.Center(
+            child: pw.Text(
+              '보고서 내용',
+              style: pw.TextStyle(font: font, fontSize: 40),
+            ),
+          );
+        },
+      ),
+    );
+
+    // 1. 바로 프린트하거나 PDF 미리보기 창 띄우기
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -158,7 +186,7 @@ class _RecordScreenState extends State<RecordScreen> {
 
                   GestureDetector(
                     onTap: () {
-                      print('asd');
+                      _generateAndPrintPdf();
                     },
                     child: Row(
                       children: [Icon(Icons.assessment, size: 28), Text('보고서')],
