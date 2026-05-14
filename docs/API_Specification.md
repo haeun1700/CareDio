@@ -69,6 +69,7 @@ FastAPI에서 생성한 OpenAPI 원본(`docs/API_OpenAPI.json`)을 기준으로 
 | Method | Endpoint | Summary | Auth |
 |---|---|---|---|
 | `GET` | `/api/v1/diary/search` | Search Diaries | Required |
+| `GET` | `/api/v1/diary/search/monthly` | Search Monthly Diaries | Required |
 
 ### 5.5 medication-diary
 

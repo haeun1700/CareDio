@@ -12,6 +12,7 @@
 | auth | `GET` | `/api/v1/auth/me` | Get Me | Y |
 | auth | `GET` | `/api/v1/auth/patient-only` | Patient Only | Y |
 | diary | `GET` | `/api/v1/diary/search` | Search Diaries | Y |
+| diary | `GET` | `/api/v1/diary/search/monthly` | Search Monthly Diaries | Y |
 | medication-diary | `GET` | `/api/v1/medication-diary/` | List Diaries | N |
 | medication-diary | `POST` | `/api/v1/medication-diary/` | Create Diary | N |
 | medication-diary | `DELETE` | `/api/v1/medication-diary/{diary_id}` | Delete Diary | N |
