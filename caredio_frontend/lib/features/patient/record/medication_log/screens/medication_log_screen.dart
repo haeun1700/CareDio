@@ -1,8 +1,10 @@
 import 'package:caredio_frontend/features/patient/record/widgets/record_date_picker.dart';
 import 'package:caredio_frontend/features/patient/record/widgets/record_time_picker.dart';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 class MedicationLogScreen extends StatefulWidget {
@@ -52,7 +54,7 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
     });
   }
 
-  void _submitData() {
+  Future<void> _submitData() async {
     final name = _nameController.text.trim();
     final dosage = _dosageController.text.trim();
     final note = _noteController.text.trim();
@@ -78,7 +80,15 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
     };
 
     print("전송 데이터: $requestData");
-    // TODO: API 전송 로직
+    try {
+      await dio.post('/api/v1/medication-diary/', data: requestData);
+
+      if (!mounted) return;
+
+      context.go('/log-complete');
+    } catch (e) {
+      debugPrint(e.toString());
+    }
   }
 
   @override
