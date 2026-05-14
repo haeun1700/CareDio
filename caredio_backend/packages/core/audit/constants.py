@@ -18,8 +18,6 @@ class AuditAction:
     RESULT_LIST = "result_list"
     RESULT_DETAIL = "result_detail"
 
-    WS_SESSION_CONNECT = "ws_session_connect"
-    WS_PATIENT_CONNECT = "ws_patient_connect"
 
     AUTH_VALIDATE_TOKEN = "auth.validate_token"
     AUTH_VERIFY_TOKEN = "auth.verify_token"
@@ -27,6 +25,8 @@ class AuditAction:
 
     SECURITY_TOKEN_VALIDATE = "security_token_validate"
     CELERY_COMPLETE_SESSION = "complete_session"
+
+    AUDIT_LOG_LIST = "audit_log_list"
 
 
 class AuditMessage:

@@ -11,13 +11,14 @@ from sqlalchemy.orm import Session
 from packages.db.session import get_audit_db
 from packages.db.models.system import Audit
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
-from packages.core.audit.log_helper import access_log
+from packages.core.audit.log_helper import access_log, access_step
+from packages.core.audit.constants import AuditAction
 
 router = APIRouter()
 
 
 @router.get("")
-@access_log(task_name="audit.list", action="audit_list")
+@access_log(task_name="audit.list", action=AuditAction.AUDIT_LOG_LIST)
 def get_audit_logs(
     request: Request,  # 인증이 없으므로 요청한 사람의 IP라도 로그에 남기기 위해 추가
     keycloak_id: str | None = Query(None),
@@ -46,6 +47,8 @@ def get_audit_logs(
     except ValueError as ex:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex)) from ex
 
+    access_step("audit_log filter applied", step="filter_applied", task_name="audit.list", client_ip=request.client.host, filters={"keycloak_id": keycloak_id, "session_id": session_id, "task_name": task_name, "service_name": service_name, "from_dt": from_dt.isoformat() if from_dt else None, "to_dt": to_dt.isoformat() if to_dt else None}, skip=skip, limit=limit)
+
     # 검색 필터 적용
     if keycloak_id:
         query = query.filter(Audit.keycloak_id == keycloak_id)
@@ -62,6 +65,8 @@ def get_audit_logs(
 
     total = query.count()
     rows = query.order_by(Audit.created_at.desc()).offset(skip).limit(limit).all()
+
+    access_step("audit_log query result", step="query_result", task_name="audit.list", total=total, returned=len(rows), skip=skip, limit=limit)
 
     # 인증이 없으므로 current_user 대신 client IP를 로그에 기록
     return {
