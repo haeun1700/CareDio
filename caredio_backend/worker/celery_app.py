@@ -16,11 +16,6 @@ def _configure_worker_logging(*args, **kwargs):
 @worker_process_init.connect
 def _configure_worker_process_logging(*args, **kwargs):
     configure_celery_logging()
-    # prefork 환경에서 부모 프로세스의 커넥션 풀을 상속받지 않도록 초기화.
-    # 각 자식 프로세스가 독립적인 풀을 새로 생성한다.
-    from packages.db.session import engine, audit_engine
-    engine.dispose()
-    audit_engine.dispose()
 
 
 @after_setup_logger.connect
@@ -60,11 +55,6 @@ celery_app.conf.beat_schedule = {
 }
 celery_app.conf.timezone = "UTC"
 
-# analyze_segment는 전용 큐로 라우팅하여 동시 실행 수를 제한.
-# worker 실행 시 --queues=analyze --concurrency=4 로 별도 기동.
-celery_app.conf.task_routes = {
-    "worker.tasks.analyze_segment": {"queue": "analyze"},
-}
 celery_app.conf.task_default_queue = "celery"
 
 celery = celery_app   # celery CLI 자동 탐지용
