@@ -10,6 +10,7 @@ DROP TABLE IF EXISTS public.batch CASCADE;
 DROP TABLE IF EXISTS public.config CASCADE;
 DROP TABLE IF EXISTS public.model CASCADE;
 DROP TABLE IF EXISTS public.hrv_bookmark CASCADE;
+DROP TABLE IF EXISTS public.sms_message CASCADE;
 DROP TABLE IF EXISTS public.emergency_contact CASCADE;
 DROP TABLE IF EXISTS public.medication_diary CASCADE;
 DROP TABLE IF EXISTS public.seizure_diary CASCADE;
@@ -217,6 +218,35 @@ CREATE TABLE public.emergency_contact (
 
 CREATE INDEX ix_emergency_contact_patient_id
     ON public.emergency_contact (patient_id);
+
+CREATE TABLE public.sms_message (
+    id                   serial PRIMARY KEY,
+    patient_id            integer NOT NULL REFERENCES public.patient(id),
+    emergency_contact_id  integer REFERENCES public.emergency_contact(id),
+    to_number             varchar(20) NOT NULL,
+    message               text NOT NULL,
+    alert_page_url        text NOT NULL,
+    latitude              double precision NOT NULL,
+    longitude             double precision NOT NULL,
+    occurred_at           timestamp with time zone NOT NULL,
+    status                varchar(50) DEFAULT 'QUEUED' NOT NULL,
+    provider              varchar(50) DEFAULT 'solapi' NOT NULL,
+    task_id               varchar(155),
+    provider_response     text,
+    error_message         text,
+    sent_at               timestamp with time zone,
+    created_at            timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at            timestamp with time zone
+);
+
+CREATE INDEX ix_sms_message_patient_id
+    ON public.sms_message (patient_id);
+
+CREATE INDEX ix_sms_message_emergency_contact_id
+    ON public.sms_message (emergency_contact_id);
+
+CREATE INDEX ix_sms_message_status
+    ON public.sms_message (status);
 
 CREATE TABLE public.enum_code_group (
     group_code varchar(50) PRIMARY KEY,

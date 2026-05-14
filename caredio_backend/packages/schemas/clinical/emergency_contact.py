@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class EmergencyContactCreate(BaseModel):
@@ -44,12 +44,24 @@ class EmergencyContactDeleteData(BaseModel):
 
 
 class EmergencyContactNotifyRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000)
+    message: Optional[str] = Field(default=None, min_length=1, max_length=1500)
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    occurred_at: datetime
+
+    @field_validator("occurred_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("occurred_at must include timezone offset.")
+        return value
 
 
 class EmergencyContactNotifyData(BaseModel):
     queued_count: int
     contact_ids: list[int]
+    sms_message_ids: list[int]
+    alert_page_url: str
 
 
 class EmergencyContactCreateEnvelope(BaseModel):

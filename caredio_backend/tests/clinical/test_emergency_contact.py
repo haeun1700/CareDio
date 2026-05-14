@@ -39,6 +39,7 @@ from fastapi.testclient import TestClient
 from fast_api.api.dependencies import require_patient
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
+from packages.core.config import settings
 from packages.db.session import get_db
 
 _CRUD_MODULE = "fast_api.api.v1.endpoints.clinical.emergency_contact"
@@ -83,6 +84,10 @@ def _make_contact(contact_id: int = 1, patient_id: int = 5) -> SimpleNamespace:
         updated_at=None,
         deleted_at=None,
     )
+
+
+def _make_sms_message(sms_message_id: int = 10) -> SimpleNamespace:
+    return SimpleNamespace(id=sms_message_id)
 
 
 def _set_overrides():
@@ -200,3 +205,55 @@ def test_update_emergency_contact_rejects_other_patient_contact():
 
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "FORBIDDEN"
+
+
+def test_notify_contacts_queues_sms_with_alert_location_link():
+    contacts = [_make_contact(contact_id=1), _make_contact(contact_id=2)]
+    sms_messages = [_make_sms_message(10), _make_sms_message(11)]
+    async_result = SimpleNamespace(id="celery-task-id")
+    body = {
+        "message": "응급 상황입니다.",
+        "latitude": 37.5665,
+        "longitude": 126.978,
+        "occurred_at": "2026-05-12T01:02:03+09:00",
+    }
+    _set_overrides()
+
+    with (
+        patch.object(settings, "SMS_ENABLED", True),
+        patch.object(settings, "ALERT_PAGE_BASE_URL", "https://alerts.example.com"),
+        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=_make_patient()),
+        patch(f"{_CRUD_MODULE}.list_emergency_contacts", return_value=contacts),
+        patch(f"{_CRUD_MODULE}.create_sms_message", side_effect=sms_messages) as mock_create_sms,
+        patch(f"{_CRUD_MODULE}.set_sms_message_task_id") as mock_set_task_id,
+        patch(f"{_CRUD_MODULE}.send_sms_task.apply_async", return_value=async_result) as mock_apply_async,
+        TestClient(app) as client,
+    ):
+        response = client.post(f"{_API_PATH}/notify", json=body)
+
+    _clear_overrides()
+
+    assert response.status_code == 202
+    data = response.json()["data"]
+    assert data["queued_count"] == 2
+    assert data["sms_message_ids"] == [10, 11]
+    assert data["alert_page_url"].startswith("https://alerts.example.com?")
+    assert "lat=37.566500" in data["alert_page_url"]
+    assert "lng=126.978000" in data["alert_page_url"]
+    assert "time=2026-05-11T16%3A02%3A03Z" in data["alert_page_url"]
+
+    assert mock_create_sms.call_count == 2
+    first_sms_kwargs = mock_create_sms.call_args_list[0].kwargs
+    assert first_sms_kwargs["patient_id"] == 5
+    assert first_sms_kwargs["emergency_contact_id"] == 1
+    assert first_sms_kwargs["latitude"] == 37.5665
+    assert first_sms_kwargs["longitude"] == 126.978
+    assert first_sms_kwargs["message"].startswith("응급 상황입니다.")
+    assert data["alert_page_url"] in first_sms_kwargs["message"]
+
+    first_task_kwargs = mock_apply_async.call_args_list[0].kwargs["kwargs"]
+    assert first_task_kwargs["sms_message_id"] == 10
+    assert first_task_kwargs["metadata"]["sms_message_id"] == 10
+    assert data["alert_page_url"] in first_task_kwargs["text"]
+    assert mock_set_task_id.call_args_list[0].args[1:] == (10, "celery-task-id")
+    assert mock_set_task_id.call_args_list[1].args[1:] == (11, "celery-task-id")

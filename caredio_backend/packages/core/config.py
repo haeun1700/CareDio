@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     SMS_API_SECRET: str = ""
     SMS_FROM_NUMBER: str = ""
     SMS_SOLAPI_BASE_URL: str = "https://api.solapi.com"
+    ALERT_PAGE_BASE_URL: str = "http://localhost:5500"
 
     # ── S3 설정 ──────────────────────────────────────────────
     S3_ENDPOINT_URL: str = ""        # 비어있으면 AWS 정식 S3

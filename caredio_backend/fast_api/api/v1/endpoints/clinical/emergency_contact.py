@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from starlette import status
@@ -6,7 +8,7 @@ from fast_api.api.dependencies import require_patient
 from fast_api.celery_client import send_sms as send_sms_task
 from packages.core.auth_user import AuthUser
 from packages.core.config import settings
-from packages.core.datetime_utils import utc_isoformat
+from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 from packages.db.crud.clinical.emergency_contact import (
     create_emergency_contact,
     get_emergency_contact,
@@ -15,6 +17,7 @@ from packages.db.crud.clinical.emergency_contact import (
     soft_delete_emergency_contact,
     update_emergency_contact,
 )
+from packages.db.crud.sms import create_sms_message, set_sms_message_task_id
 from packages.db.session import get_db
 from packages.schemas.clinical.emergency_contact import (
     EmergencyContactCreate,
@@ -33,6 +36,25 @@ from packages.schemas.clinical.emergency_contact import (
 )
 
 router = APIRouter()
+
+
+def _build_alert_page_url(body: EmergencyContactNotifyRequest) -> tuple[str, str]:
+    occurred_at = ensure_aware_utc(body.occurred_at, field_name="occurred_at")
+    base_url = settings.ALERT_PAGE_BASE_URL.rstrip("/")
+    query = urlencode(
+        {
+            "lat": f"{body.latitude:.6f}",
+            "lng": f"{body.longitude:.6f}",
+            "time": utc_isoformat(occurred_at),
+        }
+    )
+    separator = "&" if "?" in base_url else "?"
+    return f"{base_url}{separator}{query}", utc_isoformat(occurred_at) or ""
+
+
+def _build_sms_text(body: EmergencyContactNotifyRequest, alert_page_url: str) -> str:
+    message = body.message.strip() if body.message else "응급 알림이 발생했습니다."
+    return f"{message}\n위치/시간 확인: {alert_page_url}"
 
 
 def _get_patient_or_404(db: Session, keycloak_id: str):
@@ -124,17 +146,41 @@ async def notify_contacts(
             detail={"code": "EMERGENCY_CONTACT_PHONE_NOT_FOUND", "message": "No emergency contact phone number was found."},
         )
 
+    alert_page_url, occurred_at_text = _build_alert_page_url(body)
+    sms_text = _build_sms_text(body, alert_page_url)
+    occurred_at = ensure_aware_utc(body.occurred_at, field_name="occurred_at")
+    sms_message_ids: list[int] = []
+
     for contact in contacts:
-        send_sms_task.apply_async(
+        sms_message = create_sms_message(
+            db,
+            patient_id=patient.id,
+            emergency_contact_id=contact.id,
+            to_number=contact.phone_number,
+            message=sms_text,
+            alert_page_url=alert_page_url,
+            latitude=body.latitude,
+            longitude=body.longitude,
+            occurred_at=occurred_at,
+            provider=settings.SMS_PROVIDER,
+        )
+        result = send_sms_task.apply_async(
             kwargs={
                 "to_number": contact.phone_number,
-                "text": body.message,
+                "text": sms_text,
+                "sms_message_id": sms_message.id,
                 "metadata": {
                     "patient_id": patient.id,
                     "contact_id": contact.id,
+                    "sms_message_id": sms_message.id,
+                    "latitude": body.latitude,
+                    "longitude": body.longitude,
+                    "occurred_at": occurred_at_text,
                 },
             },
         )
+        set_sms_message_task_id(db, sms_message.id, result.id)
+        sms_message_ids.append(sms_message.id)
 
     return EmergencyContactNotifyEnvelope(
         status="success",
@@ -142,6 +188,8 @@ async def notify_contacts(
         data=EmergencyContactNotifyData(
             queued_count=len(contacts),
             contact_ids=[contact.id for contact in contacts],
+            sms_message_ids=sms_message_ids,
+            alert_page_url=alert_page_url,
         ),
     )
 
