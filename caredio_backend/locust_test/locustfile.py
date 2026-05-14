@@ -141,8 +141,10 @@ def _patch_webui_bundle_add_max_size_column() -> None:
         print("[locust] WARNING: failed to patch Web UI bundle - no matching patterns found")
 
 
-_patch_stats_entry_max_content_length()
-_patch_webui_bundle_add_max_size_column()
+@events.init.add_listener
+def _apply_locust_runtime_patches(environment, **kwargs):
+    _patch_stats_entry_max_content_length()
+    _patch_webui_bundle_add_max_size_column()
 
 
 def _read_csv_files(test_data_dir: str) -> list[Path]:
