@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import require_role
+from packages.core.audit.log_helper import access_log, access_step
+from packages.core.audit.constants import AuditAction
 from packages.core.auth_user import AuthUser
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.realtime_events import publish_doctor_event, get_doctor_channel
@@ -45,6 +47,7 @@ def _alert_dict(alert) -> dict:
 
 
 @router.get("")
+@access_log(task_name="alert.list", action=AuditAction.ALERT_LIST)
 def list_alerts(
     status: str | None = Query(None, description="CREATED | READ (없으면 전체)"),
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -56,6 +59,7 @@ def list_alerts(
     """
     doctor = _get_doctor(db, current_user)
     alerts = get_alerts_by_doctor(db, doctor.id, status=status)
+    access_step("alert list query result", step="query_result", task_name="alert.list", doctor_id=doctor.id, status_filter=status, returned=len(alerts))
     return {
         "status": "success",
         "data": {"alerts": [_alert_dict(a) for a in alerts]},
@@ -108,10 +112,11 @@ async def realtime_doctor(
     await websocket.accept()
 
     now = datetime.now(timezone.utc)
-    client_host = websocket.client.host if websocket.client else None
+    client_ip = websocket.client.host if websocket.client else None
 
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
+        access_step("ws doctor not found", step="ws_doctor_not_found", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip)
         await websocket.send_text(json.dumps({
             "status": "error",
             "event_type": "DOCTOR_NOT_FOUND",
@@ -121,6 +126,7 @@ async def realtime_doctor(
         return
 
     active_sessions = get_active_sessions_by_doctor(db, doctor_id)
+    access_step("ws doctor connected", step="ws_connected", task_name="alert.ws", doctor_id=doctor_id, client_ip=client_ip, active_sessions_count=len(active_sessions))
     await websocket.send_text(json.dumps({
         "status": "success",
         "event_type": "DOCTOR_SNAPSHOT",
@@ -157,10 +163,10 @@ async def realtime_doctor(
                 await websocket.send_text(data)
 
     except WebSocketDisconnect:
-        log.debug("ws_doctor_disconnected", doctor_id=doctor_id, client_host=client_host)
+        access_step("ws doctor disconnected", step="ws_disconnected", task_name="alert.ws", level="debug", doctor_id=doctor_id, client_ip=client_ip)
 
     except Exception as ex:
-        log.error("ws_doctor_error", doctor_id=doctor_id, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step("ws doctor error", step="ws_error", task_name="alert.ws", level="exception", doctor_id=doctor_id, client_ip=client_ip, error_type=ex.__class__.__name__, error_message=str(ex))
 
     finally:
         pubsub.unsubscribe(get_doctor_channel(doctor_id))
@@ -168,6 +174,7 @@ async def realtime_doctor(
 
 
 @router.patch("/{alert_id}/read")
+@access_log(task_name="alert.read", action=AuditAction.ALERT_READ)
 def read_alert(
     alert_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -178,6 +185,7 @@ def read_alert(
     alert = mark_alert_read(db, alert_id, doctor.id)
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    access_step("alert marked read", step="alert_marked_read", task_name="alert.read", alert_id=alert_id, doctor_id=doctor.id, read_at=utc_isoformat(alert.read_at))
     return {
         "status": "success",
         "data": _alert_dict(alert),

@@ -28,6 +28,9 @@ class AuditAction:
 
     AUDIT_LOG_LIST = "audit_log_list"
 
+    ALERT_LIST = "alert_list"
+    ALERT_READ = "alert_read"
+
 
 class AuditMessage:
     API_SESSION_START = "api_session_start"
