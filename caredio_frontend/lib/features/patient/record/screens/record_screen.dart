@@ -209,17 +209,22 @@ class _RecordScreenState extends State<RecordScreen> {
                     return GestureDetector(
                       onTap: () async {
                         if (entry.diaryType == 'seizure') {
-                          final deleted = await context.push(
+                          final deletedSeizure = await context.push(
                             '/diary/seizure/${entry.id}',
                           );
 
-                          if (deleted == true) {
+                          if (deletedSeizure == true) {
                             fetchDiaryEntries();
                           }
                         }
 
                         if (entry.diaryType == 'medicine') {
-                          context.push('/diary/medicine/${entry.id}');
+                          final deletedMedicine = await context.push(
+                            '/diary/medicine/${entry.id}',
+                          );
+                          if (deletedMedicine == true) {
+                            fetchDiaryEntries();
+                          }
                         }
                       },
                       child: Padding(
