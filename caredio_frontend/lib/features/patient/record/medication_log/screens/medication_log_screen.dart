@@ -3,6 +3,7 @@ import 'package:caredio_frontend/features/patient/record/widgets/record_time_pic
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 class MedicationLogScreen extends StatefulWidget {
   const MedicationLogScreen({super.key});
@@ -12,107 +13,136 @@ class MedicationLogScreen extends StatefulWidget {
 }
 
 class _MedicationLogScreenState extends State<MedicationLogScreen> {
-  DateTime selectedDate = DateTime.now();
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _dosageController = TextEditingController();
+  final TextEditingController _noteController = TextEditingController();
 
+  DateTime selectedDate = DateTime.now();
   TimeOfDay selectedTime = TimeOfDay.now();
 
   final List<String> units = ['밀리그램', '밀리리터', '그램'];
+  final List<String> unitCodes = ['mg', 'ml', 'g'];
   int selectedUnitIndex = 0;
 
-  Future<void> pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
-    );
-
-    if (picked != null) {
-      setState(() {
-        selectedDate = picked;
-      });
-    }
-  }
-
-  Future<void> pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: selectedTime,
-    );
-
-    if (picked != null) {
-      setState(() {
-        selectedTime = picked;
-      });
-    }
-  }
+  bool _isFormValid = false;
 
   @override
   void initState() {
     super.initState();
+    _nameController.addListener(_updateButtonState);
+    _dosageController.addListener(_updateButtonState);
   }
 
   @override
   void dispose() {
+    _nameController.removeListener(_updateButtonState);
+    _dosageController.removeListener(_updateButtonState);
+    _nameController.dispose();
+    _dosageController.dispose();
+    _noteController.dispose();
     super.dispose();
+  }
+
+  void _updateButtonState() {
+    final bool isNameFilled = _nameController.text.trim().isNotEmpty;
+    final bool isDosageFilled = _dosageController.text.trim().isNotEmpty;
+
+    setState(() {
+      _isFormValid = isNameFilled && isDosageFilled;
+    });
+  }
+
+  void _submitData() {
+    final name = _nameController.text.trim();
+    final dosage = _dosageController.text.trim();
+    final note = _noteController.text.trim();
+
+    final combinedDateTime = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      selectedTime.hour,
+      selectedTime.minute,
+    );
+
+    final String formattedDate = DateFormat(
+      'yyyy-MM-dd HH:mm:ss',
+    ).format(combinedDateTime);
+
+    final Map<String, dynamic> requestData = {
+      "medicine_name": name,
+      "dosage": int.tryParse(dosage) ?? 0,
+      "taken_at": formattedDate,
+      "unit": unitCodes[selectedUnitIndex],
+      "note": note.isEmpty ? null : note,
+    };
+
+    print("전송 데이터: $requestData");
+    // TODO: API 전송 로직
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('복용 일지 기록')),
+      appBar: AppBar(title: const Text('복용 일지 기록')),
       body: Column(
         children: [
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('복용 날짜와 시간을 선택 해주세요.'),
+                  const Text(
+                    '복용 날짜와 시간을 선택 해주세요.',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   RecordDatePicker(
                     selectedDate: selectedDate,
-                    onDateChanged: (date) {
-                      setState(() {
-                        selectedDate = date;
-                      });
-                    },
+                    onDateChanged: (date) =>
+                        setState(() => selectedDate = date),
                   ),
-
                   RecordTimePicker(
                     title: '복용 시간',
                     selectedTime: selectedTime,
-                    onPressed: pickTime,
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: selectedTime,
+                      );
+                      if (picked != null) setState(() => selectedTime = picked);
+                    },
                   ),
-
-                  SizedBox(height: 40),
-
-                  Text('복용 약물은 무엇인가요?'),
+                  const SizedBox(height: 32),
+                  const Text(
+                    '복용 약물은 무엇인가요?',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
-                    maxLines: 1,
-                    minLines: 1,
-                    keyboardType: TextInputType.multiline,
-                    decoration: InputDecoration(
-                      hintText: "ex)레베티라세탐",
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      hintText: "ex) 레베티라세탐",
                       border: OutlineInputBorder(),
                     ),
                   ),
-
-                  SizedBox(height: 40),
-
-                  Text('복용 당 용량은 얼마인가요?'),
-
+                  const SizedBox(height: 32),
+                  const Text(
+                    '복용 당 용량은 얼마인가요?',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // 1. 숫자 입력 칸
                       Expanded(
                         flex: 2,
                         child: TextField(
+                          controller: _dosageController,
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                           ],
-                          decoration: InputDecoration(
+                          decoration: const InputDecoration(
                             hintText: "복용량",
                             border: OutlineInputBorder(),
                             contentPadding: EdgeInsets.symmetric(
@@ -121,26 +151,21 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
                           ),
                         ),
                       ),
-                      SizedBox(width: 10),
-
-                      // 단위 선택 슬롯 (카지노 슬롯 느낌)
+                      const SizedBox(width: 10),
                       Expanded(
                         flex: 1,
                         child: SizedBox(
-                          height: 50, // 슬롯의 높이 조절
+                          height: 60,
                           child: CupertinoPicker(
-                            itemExtent: 30, // 각 아이템의 높이
-                            onSelectedItemChanged: (int index) {
-                              setState(() {
-                                selectedUnitIndex = index;
-                              });
-                            },
+                            itemExtent: 32,
+                            onSelectedItemChanged: (index) =>
+                                setState(() => selectedUnitIndex = index),
                             children: units
                                 .map(
-                                  (unit) => Center(
+                                  (u) => Center(
                                     child: Text(
-                                      unit,
-                                      style: TextStyle(fontSize: 18),
+                                      u,
+                                      style: const TextStyle(fontSize: 16),
                                     ),
                                   ),
                                 )
@@ -150,16 +175,17 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
                       ),
                     ],
                   ),
-
-                  SizedBox(height: 40),
-
-                  Text('메모하실 사항이 있으시다면 작성해주세요.'),
+                  const SizedBox(height: 32),
+                  const Text(
+                    '메모(선택)',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
-                    maxLines: null,
-                    minLines: 3,
-                    keyboardType: TextInputType.multiline,
-                    decoration: InputDecoration(
-                      hintText: "빈 칸으로 두셔도 됩니다.",
+                    controller: _noteController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      hintText: "특이사항을 적어주세요.",
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -167,12 +193,16 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
               ),
             ),
           ),
-
           Padding(
             padding: const EdgeInsets.all(24),
             child: SizedBox(
               width: double.infinity,
-              child: FilledButton(onPressed: () {}, child: Text('추가')),
+              height: 54,
+              child: FilledButton(
+                // 이 부분이 핵심입니다.
+                onPressed: _isFormValid ? _submitData : null,
+                child: const Text('추가하기', style: TextStyle(fontSize: 18)),
+              ),
             ),
           ),
         ],
