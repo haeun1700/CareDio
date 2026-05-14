@@ -126,6 +126,8 @@ def _handle_delayed(session_id: str, signal_id: int, seq_no: int) -> None:
     finally:
         db.close()
 
+    celery_step("signal_delayed", task_name=TASK_NAME, level="warning", session_id=session_id, signal_id=signal_id, seq_no=seq_no)
+
 
 
 # ── window push ───────────────────────────────────────────────────
@@ -172,6 +174,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
     db = SessionLocal()
     try:
         update_signal_status(db, signal_id, "QUEUED")
+        celery_step("signal_queued", task_name=TASK_NAME, session_id=session_id, signal_id=signal_id, seq_no=seq_no)
 
         if current_len == N:
             window_raw = get_window(session_id)
@@ -194,6 +197,7 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             if popped_raw:
                 popped_signal_id = pickle.loads(popped_raw)["signal_id"]
                 update_signal_status(db, popped_signal_id, "DONE")
+                celery_step("signal_done", task_name=TASK_NAME, session_id=session_id, signal_id=popped_signal_id, batch_id=batch_id)
     finally:
         db.close()
 
