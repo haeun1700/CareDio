@@ -170,6 +170,7 @@ class _GraphState extends State<Graph> {
           'start_at': startDt.toUtc().toIso8601String(),
           'end_at': endDt.toUtc().toIso8601String(),
           'note': note,
+          'hrv_metric': widget.featureKey,
         },
       );
 
