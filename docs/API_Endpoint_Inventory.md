@@ -29,6 +29,7 @@
 | PATCH | `/api/v1/emergency-contacts/{contact_id}` | Update Contact |
 | DELETE | `/api/v1/emergency-contacts/{contact_id}` | Delete Contact |
 | GET | `/api/v1/diary/search` | Search Diaries |
+| GET | `/api/v1/diary/search/monthly` | Search Monthly Diaries |
 | POST | `/api/v1/assignments` | Assign Patient |
 | GET | `/api/v1/assignments` | List Assigned Patients |
 | GET | `/api/v1/assignments/unassigned-patients` | List Unassigned Patient Candidates |
