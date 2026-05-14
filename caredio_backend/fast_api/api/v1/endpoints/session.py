@@ -317,9 +317,8 @@ def start_record(
             complete_session.delay(existing_session.id)
 
             access_step(
-                AuditMessage.API_SESSION_START,
+                "api_session_start",
                 step="existing_session_force_terminated",
-                action=AuditAction.SESSION_START,
                 task_name="session.start",
                 level="warning",
                 patient_id=patient.id,
