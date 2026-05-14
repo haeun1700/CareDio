@@ -8,7 +8,6 @@ from fast_api.api.dependencies import (
     require_doctor,
     require_patient,
 )
-from packages.core.audit.constants import AuditAction
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_log
 from packages.db.session import get_db
@@ -19,7 +18,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.get("/me")
-@access_log(task_name="auth.me", action=AuditAction.AUTH_ME)
+@access_log(task_name="auth.me")
 async def get_me(
     current_user: AuthUser = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -38,7 +37,7 @@ async def get_me(
 
 
 @router.get("/doctor-only", response_model=RoleGuardResponse)
-@access_log(task_name="auth.doctor_only", action=AuditAction.AUTH_DOCTOR_ONLY)
+@access_log(task_name="auth.doctor_only")
 async def doctor_only(
     current_user: AuthUser = Depends(require_doctor),
 ):
@@ -52,7 +51,7 @@ async def doctor_only(
 
 
 @router.get("/patient-only", response_model=RoleGuardResponse)
-@access_log(task_name="auth.patient_only", action=AuditAction.AUTH_PATIENT_ONLY)
+@access_log(task_name="auth.patient_only")
 async def patient_only(
     current_user: AuthUser = Depends(require_patient),
 ):
