@@ -5,9 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from packages.core.audit.log_helper import access_log, access_step
-from packages.core.audit.constants import AuditAction, AuditMessage
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
-from packages.core.integrity import compute_and_verify_on_upload
 from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
@@ -42,7 +40,6 @@ from packages.schemas.session import (
     FinishRecordRequest, FinishRecordResponse,
 )
 
-log = structlog.get_logger("session")
 router = APIRouter()
 
 MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
@@ -71,7 +68,7 @@ def _schedule_session_mark_timeout(session_id: int) -> None:
 def _get_signal_window_count(db: Session) -> int:
     config = get_latest_config(db)
     if config is None or not config.redis_signals_max_count:
-        log.error("analysis_config_missing", field="redis_signals_max_count")
+        access_step("analysis config missing", step="system_error", task_name="session.send", level="error", reason="analysis_config_missing", field="redis_signals_max_count")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Analysis config is not configured.",
@@ -123,7 +120,6 @@ def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -
         access_step(
             "hash_invalid_on_upload",
             step="hash_verify",
-            action="hash.upload_verify",
             task_name="integrity.upload_hash_verify",
             level="warning",
             target=target_id,
@@ -137,7 +133,6 @@ def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -
         access_step(
             "hash_mismatch_on_upload",
             step="hash_verify",
-            action="hash.upload_verify",
             task_name="integrity.upload_hash_verify",
             level="warning",
             target=target_id,
@@ -152,7 +147,6 @@ def _compute_hash_status(raw_bytes: bytes, expected_hash: str, target_id: str) -
     access_step(
         "hash_verified_on_upload",
         step="hash_verify",
-        action="hash.upload_verify",
         task_name="integrity.upload_hash_verify",
         target=target_id,
         sha256=computed_hash[:12],
@@ -217,14 +211,7 @@ def _validate_signal_timing(db: Session, session_id: int, start_at: datetime) ->
         .first()
     )
     if previous and previous.end_at and start_at < previous.end_at:
-        log.warning(
-            "validation_failed",
-            reason="SIGNAL_START_BEFORE_PREVIOUS_END",
-            session_id=session_id,
-            previous_seq_no=previous.seq_no,
-            previous_end_at=previous.end_at.isoformat(),
-            start_at=start_at.isoformat(),
-        )
+        access_step("signal timing invalid", step="validation_failed", task_name="session.send", level="warning", reason="SIGNAL_START_BEFORE_PREVIOUS_END", session_id=session_id, previous_seq_no=previous.seq_no, previous_end_at=previous.end_at.isoformat(), start_at=start_at.isoformat())
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="start_at must be greater than or equal to previous signal end_at.",
@@ -234,19 +221,19 @@ def _validate_signal_timing(db: Session, session_id: int, start_at: datetime) ->
 def _get_current_patient(db: Session, current_user: AuthUser):
     patient = get_patient_by_keycloak_id(db, current_user.sub)
     if not patient:
-        access_step("api_patient_auth", step="validation_failed", action="patient_lookup", task_name="patient.lookup", level="warning", reason="patient_not_found", keycloak_id=current_user.sub)
+        access_step("api_patient_auth", step="validation_failed", task_name="patient.lookup", level="warning", reason="patient_not_found", keycloak_id=current_user.sub)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found.")
     return patient
 
 
 def _assert_patient_owns_session(session, patient_id: int) -> None:
     if session.patient_id != patient_id:
-        access_step("api_session_auth", step="validation_failed", action="session_access_check", task_name="session.access_check", level="warning", reason="session_access_denied", session_id=session.id, patient_id=patient_id)
+        access_step("api_session_auth", step="validation_failed", task_name="session.access_check", level="warning", reason="session_access_denied", session_id=session.id, patient_id=patient_id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Session access denied.")
 
 
 @router.get("/active")
-@access_log(task_name="session.active", action=AuditAction.SESSION_ACTIVE_GET)
+@access_log(task_name="session.active")
 def get_active_session(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -254,7 +241,7 @@ def get_active_session(
 ):
     doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
     if not doctor:
-        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub)
+        access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="doctor_not_found", keycloak_id=current_user.sub)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found")
 
     patient = db.query(Patient).filter(
@@ -262,15 +249,15 @@ def get_active_session(
         Patient.doctor_id == doctor.id,
     ).first()
     if not patient:
-        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="patient_access_denied", patient_id=patient_id, doctor_id=doctor.id)
+        access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="patient_access_denied", patient_id=patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
 
     active_session = get_active_session_by_patient(db, patient_id)
     if not active_session:
-        access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
+        access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
 
-    access_step("api_session_active", step="active_session_found", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", patient_id=patient_id, session_id=active_session.id, session_status=active_session.status)
+    access_step("api_session_active", step="active_session_found", task_name="session.active", patient_id=patient_id, session_id=active_session.id, session_status=active_session.status)
     return {
         "status": "success",
         "data": {
@@ -287,7 +274,7 @@ def get_active_session(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/start", response_model=StartRecordResponse)
-@access_log(task_name="session.start", action=AuditAction.SESSION_START)
+@access_log(task_name="session.start")
 def start_record(
     body: StartRecordRequest,
     current_user: AuthUser = Depends(require_patient),
@@ -310,7 +297,7 @@ def start_record(
         _schedule_session_mark_timeout(session.id)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
-        access_step(AuditMessage.API_SESSION_START, step="session_start_success", action=AuditAction.SESSION_START, task_name="session.start", patient_id=patient.id, session_id=session.id, session_status="RECORDING", fs=body.fs, upload_type="STREAM")
+        access_step("api_session_start", step="session_start_success", task_name="session.start", patient_id=patient.id, session_id=session.id, session_status="RECORDING", fs=body.fs, upload_type="STREAM")
 
         publish_patient_event(
             patient_id=patient.id,
@@ -334,7 +321,7 @@ def start_record(
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
             update_session(db, session.id, status="FAILED")
-        access_step(AuditMessage.API_SESSION_START, step="system_error", action=AuditAction.SESSION_START, task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step("api_session_start", step="system_error", task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -345,7 +332,7 @@ def start_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
-@access_log(task_name="session.send", action=AuditAction.SIGNAL_SEND)
+@access_log(task_name="session.send")
 async def send_record(
     request: Request,
     session_id: int = Form(...),
@@ -385,20 +372,20 @@ async def send_record(
         # TIMEOUT 으로 마킹된 세션도 client 가 밀린 신호를 보내올 수 있으므로 수신을 계속 허용한다.
         session = get_session(db, session_id)
         if not session:
-            access_step("api_session_active", step="validation_failed", action=AuditAction.SESSION_ACTIVE_GET, task_name="session.active", level="warning", reason="active_session_not_found")
+            access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="session_not_found", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
         if session.end_at is not None:
-            log.warning("validation_failed", reason="SESSION_ALREADY_ENDED", session_id=session_id)
+            access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
         if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
-            log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=session_id)
+            access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="INVALID_SESSION_STATUS", session_id=session_id, session_status=session.status)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
         if fs is not None:
             if fs <= 0:
                 raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="fs must be greater than 0.")
             if session.fs is not None and fs != session.fs:
-                log.warning("validation_failed", reason="FS_MISMATCH", session_id=session_id, session_fs=session.fs, signal_fs=fs)
+                access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="FS_MISMATCH", session_id=session_id, session_fs=session.fs, signal_fs=fs)
                 raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="fs does not match session fs.")
 
         # 2. seq_no 연속성 검증 + 60초 갭 검사
@@ -425,13 +412,6 @@ async def send_record(
             and elapsed_since_last_seen >= SESSION_MARK_TIMEOUT_SEC
         ):
             update_session(db, session_id, status="TIMEOUT")
-            log.warning(
-                "session_marked_timeout_on_send",
-                session_id=session_id,
-                gap_sec=int(elapsed_since_last_seen),
-                last_seen_at=last_seen_at.isoformat(),
-                seen_at_source="received_at" if last_signal and last_signal.received_at else "send_at",
-            )
             structlog.contextvars.bind_contextvars(
                 audit_content_extra={
                     "session_timeout": {
@@ -447,9 +427,8 @@ async def send_record(
                 }
             )
             access_step(
-                AuditMessage.API_SIGNAL_SEND,
+                "api_signal_send",
                 step="session_marked_timeout_on_send",
-                action=AuditAction.SIGNAL_SEND,
                 task_name="session.send",
                 level="warning",
                 session_id=session_id,
@@ -471,7 +450,7 @@ async def send_record(
         # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
         elif entry_status == "TIMEOUT":
             update_session(db, session_id, status="TIMEOUT_PROCESSING")
-            access_step(AuditMessage.API_SIGNAL_SEND, step="session_timeout_processing", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id)
+            access_step("api_signal_send", step="session_timeout_processing", task_name="session.send", session_id=session_id)
             publish_patient_event(
                 patient_id=patient.id,
                 event_type="SESSION_TIMEOUT_PROCESSING",
@@ -489,11 +468,9 @@ async def send_record(
             .first()
         )
         if duplicate is not None:
-            log.warning("validation_failed", reason="DUPLICATE_SEQ_NO", seq_no=seq_no, session_id=session_id)
             access_step(
-                AuditMessage.API_SIGNAL_SEND,
+                "api_signal_send",
                 step="validation_failed",
-                action=AuditAction.SIGNAL_SEND,
                 task_name="session.send",
                 level="warning",
                 reason="DUPLICATE_SEQ_NO",
@@ -556,37 +533,16 @@ async def send_record(
                 received_at=server_received_at,
                 status=signal_status,
             )
-            log.warning(
-                "signal_unreliable" if is_unreliable else "signal_delayed_on_timeout",
-                session_id=session_id,
-                seq_no=seq_no,
-                signal_id=signal.id,
-                send_time=send_time.isoformat(),
-                server_received_at=server_received_at.isoformat(),
-                receive_delay_sec=round(receive_delay_sec, 3),
-                unreliable_reasons=unreliable_reasons,
-            )
             if is_unreliable:
                 dropped_signal_ids, dropped_feature_ids = _clear_analysis_windows_for_unreliable(db, session_id, seq_no)
-                access_step(
-                    "signal_unreliable",
-                    step="signal_unreliable",
-                    action=AuditAction.SIGNAL_SEND,
-                    task_name="session.send",
-                    level="warning",
-                    session_id=session_id,
-                    signal_id=signal.id,
-                    seq_no=seq_no,
-                    unreliable_reasons=unreliable_reasons,
-                    receive_delay_sec=round(receive_delay_sec, 3),
-                    dropped_signal_ids=dropped_signal_ids,
-                    dropped_feature_ids=dropped_feature_ids,
-                )
+                access_step("signal_unreliable", step="signal_unreliable", task_name="session.send", level="warning", session_id=session_id, signal_id=signal.id, seq_no=seq_no, unreliable_reasons=unreliable_reasons, receive_delay_sec=round(receive_delay_sec, 3), dropped_signal_ids=dropped_signal_ids, dropped_feature_ids=dropped_feature_ids)
                 if _is_hash_unreliable(hash_unreliable_reason):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=_hash_rejection_detail(hash_unreliable_reason, signal.id, seq_no),
                     )
+            else:
+                access_step("signal_delayed_on_timeout", step="signal_delayed", task_name="session.send", level="warning", session_id=session_id, signal_id=signal.id, seq_no=seq_no, receive_delay_sec=round(receive_delay_sec, 3))
             return SendRecordResponse(
                 session_id=session_id,
                 seq_no=seq_no,
@@ -612,24 +568,9 @@ async def send_record(
 
         if is_unreliable:
             dropped_signal_ids, dropped_feature_ids = _clear_analysis_windows_for_unreliable(db, session_id, seq_no)
-            log.warning(
-                "signal_unreliable",
-                session_id=session_id,
-                seq_no=seq_no,
-                signal_id=signal.id,
-                batch_id=batch.id,
-                send_time=send_time.isoformat(),
-                server_received_at=server_received_at.isoformat(),
-                receive_delay_sec=round(receive_delay_sec, 3),
-                threshold_sec=SIGNAL_UNRELIABLE_THRESHOLD_SEC,
-                unreliable_reasons=unreliable_reasons,
-                dropped_signal_ids=dropped_signal_ids,
-                dropped_feature_ids=dropped_feature_ids,
-            )
             access_step(
                 "signal_unreliable",
                 step="signal_unreliable",
-                action=AuditAction.SIGNAL_SEND,
                 task_name="session.send",
                 level="warning",
                 session_id=session_id,
@@ -673,7 +614,7 @@ async def send_record(
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
         _schedule_session_mark_timeout(session_id)
 
-        access_step(AuditMessage.API_SIGNAL_SEND, step="signal_received", action=AuditAction.SIGNAL_SEND, task_name="session.send", session_id=session_id, seq_no=seq_no, signal_id=signal.id, batch_id=batch.id)
+        access_step("api_signal_send", step="signal_received", task_name="session.send", session_id=session_id, seq_no=seq_no, signal_id=signal.id, batch_id=batch.id)
 
         return SendRecordResponse(
             session_id=session_id,
@@ -688,7 +629,7 @@ async def send_record(
     except Exception as ex:
         if signal_file and signal_file.exists():
             signal_file.unlink(missing_ok=True)
-        access_step(AuditMessage.API_SIGNAL_SEND, step="system_error", action=AuditAction.SIGNAL_SEND, task_name="session.send", level="exception", session_id=session_id, seq_no=seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step("api_signal_send", step="system_error", task_name="session.send", level="exception", session_id=session_id, seq_no=seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to receive signal.")
     finally:
         structlog.contextvars.clear_contextvars()
@@ -699,7 +640,7 @@ async def send_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/finish", response_model=FinishRecordResponse)
-@access_log(task_name="session.finish", action=AuditAction.SESSION_FINISH)
+@access_log(task_name="session.finish")
 def finish_record(
     body: FinishRecordRequest,
     current_user: AuthUser = Depends(require_patient),
@@ -717,23 +658,18 @@ def finish_record(
         # 1. 세션 유효성 검사
         session = get_session(db, body.session_id)
         if not session:
-            log.warning("validation_failed", reason="SESSION_NOT_FOUND", session_id=body.session_id)
+            access_step("api_session_finish", step="validation_failed", task_name="session.finish", level="warning", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
         finishable_statuses = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
         if session.status not in finishable_statuses:
-            log.warning("validation_failed", reason="INVALID_SESSION_STATUS", status=session.status, session_id=body.session_id)
+            access_step("api_session_finish", step="validation_failed", task_name="session.finish", level="warning", reason="INVALID_SESSION_STATUS", session_id=body.session_id, session_status=session.status)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session cannot be finished in state: {session.status}")
 
         # 2. 마지막 seq_no 검증
         last_signal = get_last_signal(db, body.session_id)
         if last_signal and last_signal.seq_no != body.final_seq_no:
-            log.warning(
-                "validation_failed",
-                reason="FINAL_SEQ_NO_MISMATCH",
-                expected=last_signal.seq_no,
-                received=body.final_seq_no,
-            )
+            access_step("api_session_finish", step="validation_failed", task_name="session.finish", level="warning", reason="FINAL_SEQ_NO_MISMATCH", session_id=body.session_id, expected_seq_no=last_signal.seq_no, received_seq_no=body.final_seq_no)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(
@@ -760,7 +696,7 @@ def finish_record(
 
         complete_session.delay(body.session_id)
 
-        access_step(AuditMessage.API_SESSION_FINISH, step="session_finishing", action=AuditAction.SESSION_FINISH, task_name="session.finish", session_id=body.session_id, patient_id=patient.id, final_seq_no=body.final_seq_no, session_status=new_status)
+        access_step("api_session_finish", step="session_finishing", task_name="session.finish", session_id=body.session_id, patient_id=patient.id, final_seq_no=body.final_seq_no, session_status=new_status)
 
         publish_patient_event(
             patient_id=patient.id,
@@ -784,7 +720,7 @@ def finish_record(
     except HTTPException:
         raise
     except Exception as ex:
-        access_step(AuditMessage.API_SESSION_FINISH, step="system_error", action=AuditAction.SESSION_FINISH, task_name="session.finish", level="exception", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
+        access_step("api_session_finish", step="system_error", task_name="session.finish", level="exception", session_id=body.session_id, final_seq_no=body.final_seq_no, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to finish recording.")
     finally:
         structlog.contextvars.clear_contextvars()
