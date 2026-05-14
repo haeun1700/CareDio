@@ -229,7 +229,7 @@ def get_result_list(
             detail="해당 환자에 대한 접근 권한이 없습니다.",
         )
 
-    session = db.query(RecordSession).filter(
+    sessions = db.query(RecordSession).filter(
         RecordSession.patient_id == patient_id,
         RecordSession.status.in_([
             "COMPLETED",
@@ -237,19 +237,22 @@ def get_result_list(
             "COMPLETED_WITH_TIMEOUT",
             "TERMINATED_BY_TIMEOUT",
         ])
-    ).order_by(RecordSession.created_at.desc()).first()
+    ).order_by(RecordSession.created_at.desc()).all()
 
-    access_step("api_result_list", step="result_list_success", task_name="result.list", patient_id=patient_id, doctor_id=doctor.id, session_id=session.id if session else None)
+    access_step("api_result_list", step="result_list_success", task_name="result.list", patient_id=patient_id, doctor_id=doctor.id, session_count=len(sessions))
 
     return {
         "status": "success",
-        "data": {
-            "session_id": session.id if session else None,
-            "start_at": utc_isoformat(session.start_at) if session else None,
-            "end_at": utc_isoformat(session.end_at) if session else None,
-            "status": session.status if session else None,
-            "created_at": utc_isoformat(session.created_at) if session else None,
-        },
+        "data": [
+            {
+                "session_id": s.id,
+                "start_at": utc_isoformat(s.start_at),
+                "end_at": utc_isoformat(s.end_at),
+                "status": s.status,
+                "created_at": utc_isoformat(s.created_at),
+            }
+            for s in sessions
+        ],
     }
 
 
