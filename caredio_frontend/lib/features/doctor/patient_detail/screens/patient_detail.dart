@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
+import 'package:caredio_frontend/features/doctor/patient_detail/widgets/bookmark_panel.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:flutter/material.dart';
@@ -351,6 +352,9 @@ class _HistoryViewState extends State<_HistoryView> {
   List<dynamic> _recordings = [];
   int? _selectedSessionId;
   bool _isLoading = true;
+  bool _isPanelOpen = false;
+
+  final GlobalKey<BookmarkPanelState> _bookmarkKey = GlobalKey();
 
   final List<String> _headers = [
     'MeanNN',
@@ -398,38 +402,112 @@ class _HistoryViewState extends State<_HistoryView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    return Column(
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+
+    return Row(
       children: [
-        FilterBar(
-          recordings: _recordings,
-          onSessionLoaded: (data, sessionId) {
-            // ← sessionId 같이 받기
-            setState(() {
-              _sessionData = data;
-              _selectedSessionId = sessionId; // ← 저장
-            });
-          },
-        ),
+        // 메인 콘텐츠
         Expanded(
-          child: _sessionData.isEmpty
-              ? const EmptyState(message: '분석 이력이 없습니다')
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    for (final header in _headers) ...[
-                      Graph(
-                        data: _sessionData,
-                        featureKey: header,
-                        sessionId: _selectedSessionId,
+          child: Column(
+            children: [
+              FilterBar(
+                recordings: _recordings,
+                onSessionLoaded: (data, sessionId) {
+                  setState(() {
+                    _sessionData = data;
+                    _selectedSessionId = sessionId;
+                    _isPanelOpen = false; // 세션 바뀌면 패널 닫기
+                  });
+                },
+              ),
+              Expanded(
+                child: _sessionData.isEmpty
+                    ? const EmptyState(message: '분석 이력이 없습니다')
+                    : ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          for (final header in _headers) ...[
+                            Graph(
+                              data: _sessionData,
+                              featureKey: header,
+                              sessionId: _selectedSessionId,
+                              onBookmarkSaved: () {
+                                _bookmarkKey.currentState?.fetch();
+                              },
+                            ),
+                            const SizedBox(height: 24),
+                          ],
+                        ],
                       ),
-                      const SizedBox(height: 24),
-                    ],
-                  ],
-                ),
+              ),
+            ],
+          ),
         ),
+
+        // 토글 버튼 + 슬라이드 패널
+        if (_selectedSessionId != null)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 패널 열기/닫기 핸들
+              GestureDetector(
+                onTap: () => setState(() => _isPanelOpen = !_isPanelOpen),
+                child: Container(
+                  margin: const EdgeInsets.only(top: 24),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 4,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF005FAA),
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(8),
+                      bottomLeft: Radius.circular(8),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.bookmark, size: 16, color: Colors.white),
+                      const SizedBox(height: 6),
+                      RotatedBox(
+                        quarterTurns: 1,
+                        child: Text(
+                          '북마크',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Icon(
+                        _isPanelOpen ? Icons.chevron_right : Icons.chevron_left,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // 슬라이드 패널
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeInOut,
+                width: _isPanelOpen ? 320 : 0,
+                child: _isPanelOpen
+                    ? SingleChildScrollView(
+                        child: BookmarkPanel(
+                          key: _bookmarkKey,
+                          sessionId: _selectedSessionId!,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
       ],
     );
   }
