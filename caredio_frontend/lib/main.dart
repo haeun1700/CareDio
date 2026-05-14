@@ -9,6 +9,7 @@ import 'routes/app_router.dart';
 import '/shared/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,6 +50,8 @@ void main() async {
         statusBarIconBrightness: Brightness.dark, // 안드로이드: 아이콘을 검정색으로 (밝은 배경용)
       ),
     );
+
+    await initializeDateFormatting('ko_KR', null);
   }
 
   runApp(const ProviderScope(child: MyApp()));
