@@ -19,7 +19,6 @@
 | medication-diary | `PATCH` | `/api/v1/medication-diary/{diary_id}` | Update Diary | N |
 | result | `GET` | `/api/v1/results` | Get Result List | Y |
 | result | `GET` | `/api/v1/results/{session_id}` | Get Result Detail | Y |
-| seizure-diary | `GET` | `/api/v1/seizure-diaries` | List Diaries | Y |
 | seizure-diary | `POST` | `/api/v1/seizure-diaries` | Create Diary | Y |
 | seizure-diary | `DELETE` | `/api/v1/seizure-diaries/{diary_id}` | Delete Diary | Y |
 | seizure-diary | `GET` | `/api/v1/seizure-diaries/{diary_id}` | Get Diary | Y |
