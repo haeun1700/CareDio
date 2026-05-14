@@ -1,70 +1,58 @@
-import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:caredio_frontend/core/contants/seizure_constants.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-class SeizureTriggerScreen extends ConsumerStatefulWidget {
-  const SeizureTriggerScreen({super.key});
+class SeizureDetailScreen extends ConsumerStatefulWidget {
+  const SeizureDetailScreen({super.key});
 
   @override
-  ConsumerState<SeizureTriggerScreen> createState() =>
-      _SeizureTriggerScreenState();
+  ConsumerState<SeizureDetailScreen> createState() =>
+      _SeizureDetailScreenState();
 }
 
-class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
-  final Set<String> selectedTriggers = {};
-
-  void toggleTrigger(String trigger) {
-    setState(() {
-      if (selectedTriggers.contains(trigger)) {
-        selectedTriggers.remove(trigger);
-      } else {
-        selectedTriggers.add(trigger);
-      }
-    });
-  }
+class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
+  String? selectedDetail;
 
   @override
   Widget build(BuildContext context) {
     return SeizureLayout(
-      title: '발작 트리거 기록',
-      header: '잠재적인 트리거가 있었나요?',
-      currentStep: 5,
+      title: '발작 상세 기록',
+      header: '어떤 증상이 나타났나요?',
+      currentStep: 3,
       totalSteps: 7,
 
       onNext: () {
-        ref.read(seizureLogProvider.notifier).setTrigger(selectedTriggers!);
-        context.push('/seizure-log/description');
+        if (selectedDetail == null) return;
+
+        ref.read(seizureLogProvider.notifier).setDetail(selectedDetail!);
+
+        context.push('/seizure-log/intensity');
       },
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 12),
-
-          const Center(
-            child: Text(
-              '여러 개를 선택할 수 있어요',
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-          ),
-
           const SizedBox(height: 32),
 
           Wrap(
             spacing: 12,
             runSpacing: 12,
 
-            children: SeizureConstants.triggers.map((trigger) {
-              final isSelected = selectedTriggers.contains(trigger);
+            children: SeizureConstants.details.map((detail) {
+              final isSelected = selectedDetail == detail;
 
               return GestureDetector(
-                onTap: () => toggleTrigger(trigger),
+                onTap: () {
+                  setState(() {
+                    selectedDetail = detail;
+                  });
+                },
 
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: const Duration(milliseconds: 200),
 
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
@@ -91,7 +79,7 @@ class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        trigger,
+                        detail,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,

@@ -1,10 +1,10 @@
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_complete_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_datetime_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_description_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_detail_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_intensity_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_trigger_screen.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/screens/seizure_type_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_complete_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_datetime_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_description_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_detail_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_intensity_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_trigger_screen.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_type_screen.dart';
 import 'package:go_router/go_router.dart';
 
 final List<RouteBase> seizureLogRoutes = [
