@@ -27,7 +27,7 @@ class BookmarkPanelState extends State<BookmarkPanel> {
         '/api/v1/bookmarks?session_id=${widget.sessionId}',
       );
       if (res.data['status'] == 'success') {
-        setState(() => _bookmarks = res.data['data'] ?? []);
+        setState(() => _bookmarks = res.data['data']['bookmarks'] ?? []);
       }
     } catch (e) {
       print('[Bookmark] 조회 오류: $e');
@@ -84,7 +84,7 @@ class BookmarkPanelState extends State<BookmarkPanel> {
               Navigator.pop(ctx);
               try {
                 await dio.patch(
-                  '/api/v1/bookmarks/${bookmark['bookmark_id']}',
+                  '/api/v1/bookmarks/${bookmark['id']}',
                   data: {'note': controller.text},
                 );
                 await fetch();
@@ -190,11 +190,32 @@ class BookmarkPanelState extends State<BookmarkPanel> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 시간 + 메모
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // hrv_metric 뱃지
+                            if ((bm['hrv_metric'] ?? '').isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF005FAA),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  bm['hrv_metric'],
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             Row(
                               children: [
                                 const Icon(
@@ -213,6 +234,7 @@ class BookmarkPanelState extends State<BookmarkPanel> {
                                 ),
                               ],
                             ),
+
                             if ((bm['note'] ?? '').isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text(
@@ -226,8 +248,6 @@ class BookmarkPanelState extends State<BookmarkPanel> {
                           ],
                         ),
                       ),
-
-                      // 수정 / 삭제
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -248,8 +268,7 @@ class BookmarkPanelState extends State<BookmarkPanel> {
                               size: 18,
                               color: Colors.redAccent,
                             ),
-                            onPressed: () =>
-                                _showDeleteConfirm(bm['bookmark_id']),
+                            onPressed: () => _showDeleteConfirm(bm['id']),
                             tooltip: '삭제',
                             constraints: const BoxConstraints(),
                             padding: const EdgeInsets.all(6),
