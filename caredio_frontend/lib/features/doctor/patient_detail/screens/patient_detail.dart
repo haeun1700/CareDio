@@ -1,15 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 Timer? _pollingTimer;
-final Set<String> _receivedTimes = {};
 
 Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
@@ -29,11 +26,9 @@ Future<Map<String, dynamic>?> fetchPatientLiveSession(String patientId) async {
     final response = await dio.get(
       '/api/v1/session/active?patient_id=$patientId',
     );
-
     if (response.data['status'] == 'success') {
       return response.data['data'];
     }
-
     return null;
   } catch (e) {
     print('Error fetching session: $e');
@@ -47,15 +42,12 @@ Future<Map<String, dynamic>?> fetchPatientLiveSessionResult(
 }) async {
   try {
     String url = '/api/v1/results/$sessionId/updates';
-
-    // 커서가 있으면 쿼리파라미터 추가
     if (afterFeatureId != null) {
       url += '?after_feature_id=$afterFeatureId';
     }
-
     final response = await dio.get(url);
     if (response.data['status'] == 'success') {
-      return response.data['data']; // features  + next_cursor 통째로 반환
+      return response.data['data'];
     }
     return null;
   } catch (e) {
@@ -66,7 +58,6 @@ Future<Map<String, dynamic>?> fetchPatientLiveSessionResult(
 
 class PatientDetailScreen extends StatefulWidget {
   final String patientId;
-
   const PatientDetailScreen({super.key, required this.patientId});
 
   @override
@@ -75,6 +66,8 @@ class PatientDetailScreen extends StatefulWidget {
 
 class _PatientDetailScreenState extends State<PatientDetailScreen>
     with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
   final StreamController<LiveEvent> _liveController =
       StreamController<LiveEvent>.broadcast();
 
@@ -104,44 +97,55 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   @override
   void initState() {
     super.initState();
-    loadSessionData();
 
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (_tabController.indexIsChanging) return;
+      if (_tabController.index == 0) {
+        _startPolling(); // Live 탭 진입 시 폴링 시작
+      } else {
+        _stopPolling(); // Past 탭 진입 시 폴링 중단
+      }
+    });
+
+    loadSessionData();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    if (_pollingTimer?.isActive ?? false) return;
     _pollingTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => loadSessionData(),
     );
   }
 
+  void _stopPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
+  }
+
   void loadSessionData() async {
     try {
-      // ✅ 세션 ID가 없을 때만 세션 조회
       if (_currentSessionId == null) {
         final res = await fetchPatientLiveSession(widget.patientId);
         print('Session Info: $res');
         if (res == null) return;
-
         _currentSessionId = res['session_id'];
       }
 
-      // ✅ 커서 포함해서 호출
       final data = await fetchPatientLiveSessionResult(
         _currentSessionId!,
         afterFeatureId: _afterFeatureId,
       );
-
       if (data == null) return;
 
-      print('Recordings: $data');
-
-      // ✅ next_cursor 저장
       final nextCursor = data['next_cursor'];
       if (nextCursor != null) {
         _afterFeatureId = nextCursor['after_feature_id'];
-
-        print('[Polling] 다음 커서: feature=$_afterFeatureId, ');
+        print('[Polling] 다음 커서: feature=$_afterFeatureId');
       }
 
-      // ✅ features → HrvData 변환 후 스트림에 추가
       final features = data['features'] as List<dynamic>? ?? [];
       if (features.isNotEmpty) {
         final points = features.map<HrvData>((item) {
@@ -169,12 +173,11 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
           );
         }).toList();
 
-        // 첫 호출이면 snapshot, 이후는 일반 업데이트
         final isSnapshot = _afterFeatureId == null || features.length > 10;
         _liveController.add(LiveEvent(points: points, isSnapshot: isSnapshot));
       }
 
-      setState(() {});
+      if (mounted) setState(() {});
     } catch (e) {
       print('Error in sequence: $e');
     }
@@ -182,7 +185,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
+    _stopPolling();
+    _tabController.dispose();
     _liveController.close();
     super.dispose();
   }
@@ -192,80 +196,76 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     return DesktopLayout(
       child: Container(
         color: const Color(0xFFF9F9F9),
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 40,
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(
-                        Icons.arrow_back,
-                        color: Color(0xFF005FAA),
-                      ),
-                      onPressed: () => context.pop(),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: Color(0xFF005FAA),
                     ),
-                    const Text(
-                      'Back to patients',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF005FAA),
-                      ),
+                    onPressed: () => context.pop(),
+                  ),
+                  const Text(
+                    'Back to patients',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF005FAA),
                     ),
-                    const SizedBox(width: 32),
-                    Text(
-                      '환자 (${widget.patientId})',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  ),
+                  const SizedBox(width: 32),
+                  Text(
+                    '환자 (${widget.patientId})',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
                     ),
-                    const Spacer(),
-                    Container(
-                      width: 200,
-                      height: 40,
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Color(0xFFE8E8E8),
+                  ),
+                  const Spacer(),
+                  Container(
+                    width: 200,
+                    height: 40,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8E8E8),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: TabBar(
+                      controller: _tabController,
+                      indicator: BoxDecoration(
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: TabBar(
-                        indicator: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        labelColor: Color(0xFF005FAA),
-                        unselectedLabelColor: Colors.grey,
-                        indicatorSize: TabBarIndicatorSize.tab,
-                        dividerColor: Colors.transparent,
-                        tabs: [
-                          Tab(text: 'Live'),
-                          Tab(text: 'Past'),
-                        ],
-                      ),
+                      labelColor: const Color(0xFF005FAA),
+                      unselectedLabelColor: Colors.grey,
+                      indicatorSize: TabBarIndicatorSize.tab,
+                      dividerColor: Colors.transparent,
+                      tabs: const [
+                        Tab(text: 'Live'),
+                        Tab(text: 'Past'),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    _LiveView(
-                      stream: _liveController.stream,
-                      headers: _liveHeaders,
-                    ),
-                    _HistoryView(patientId: widget.patientId),
-                  ],
-                ),
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _LiveView(
+                    stream: _liveController.stream,
+                    headers: _liveHeaders,
+                  ),
+                  _HistoryView(patientId: widget.patientId),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -275,7 +275,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 class _LiveView extends StatefulWidget {
   final Stream<LiveEvent> stream;
   final List<String> headers;
-
   const _LiveView({required this.stream, required this.headers});
 
   @override
@@ -291,26 +290,16 @@ class _LiveViewState extends State<_LiveView> {
     super.initState();
     _sub = widget.stream.listen((event) {
       if (!mounted) return;
-
       setState(() {
         if (event.isSnapshot) {
-          print('[UI] snapshot ${event.points.length}개 추가');
-
           _liveData.addAll(event.points);
         } else {
           final point = event.points.first;
-
           final exists = _liveData.any((e) => e.measuredAt == point.measuredAt);
-
-          if (!exists) {
-            _liveData.add(point);
-          }
+          if (!exists) _liveData.add(point);
         }
-
-        // 시간순 정렬
         _liveData.sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
       });
-
       print('[UI] 현재 총 ${_liveData.length}개');
     });
   }
@@ -326,15 +315,13 @@ class _LiveViewState extends State<_LiveView> {
     if (_liveData.isEmpty) {
       return const EmptyState(message: '실시간 데이터를 기다리는 중...');
     }
-
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: widget.headers.length,
       itemBuilder: (context, i) {
-        final key = widget.headers[i];
         return Padding(
           padding: const EdgeInsets.only(bottom: 24),
-          child: Graph(data: _liveData, featureKey: key),
+          child: Graph(data: _liveData, featureKey: widget.headers[i]),
         );
       },
     );
@@ -343,7 +330,6 @@ class _LiveViewState extends State<_LiveView> {
 
 class _HistoryView extends StatefulWidget {
   final String patientId;
-
   const _HistoryView({required this.patientId});
 
   @override
@@ -352,6 +338,8 @@ class _HistoryView extends StatefulWidget {
 
 class _HistoryViewState extends State<_HistoryView> {
   List<HrvData> _sessionData = [];
+  List<dynamic> _recordings = [];
+  bool _isLoading = true;
 
   final List<String> _headers = [
     'MeanNN',
@@ -372,8 +360,6 @@ class _HistoryViewState extends State<_HistoryView> {
     'MSE',
   ];
 
-  List<dynamic> _recordings = [];
-  bool _isLoading = true;
   @override
   void initState() {
     super.initState();
@@ -383,8 +369,15 @@ class _HistoryViewState extends State<_HistoryView> {
   Future<void> _loadInitialData() async {
     setState(() => _isLoading = true);
 
-    // 외부로 뺀 함수 호출 (전달받은 patientId 사용)
     final data = await fetchPatientRecordings(widget.patientId);
+
+    // 디버그 로그 — 날짜가 안 나올 때 여기서 원인 확인
+    print('[Past] recordings 총 ${data.length}개');
+    for (final r in data) {
+      print(
+        '[Past] session_id=${r['session_id']} status=${r['status']} end_at=${r['end_at']}',
+      );
+    }
 
     setState(() {
       _recordings = data;
@@ -394,15 +387,14 @@ class _HistoryViewState extends State<_HistoryView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
     return Column(
       children: [
         FilterBar(
           recordings: _recordings,
-          onSessionLoaded: (data) {
-            setState(() {
-              _sessionData = data;
-            });
-          },
+          onSessionLoaded: (data) => setState(() => _sessionData = data),
         ),
         Expanded(
           child: _sessionData.isEmpty
@@ -410,8 +402,8 @@ class _HistoryViewState extends State<_HistoryView> {
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    for (int i = 0; i < _headers.length; i++) ...[
-                      Graph(data: _sessionData, featureKey: _headers[i]),
+                    for (final header in _headers) ...[
+                      Graph(data: _sessionData, featureKey: header),
                       const SizedBox(height: 24),
                     ],
                   ],
@@ -444,10 +436,11 @@ class _FilterBarState extends State<FilterBar> {
   void _showDropdown(Offset position) {
     setState(() => isOpen = true);
 
-    // 1. status가 COMPLETED인 데이터만 필터링
     final completedRecordings = widget.recordings
         .where((r) => r['status'] == 'COMPLETED')
         .toList();
+
+    print('[FilterBar] COMPLETED 항목 수: ${completedRecordings.length}');
 
     _overlayEntry = OverlayEntry(
       builder: (context) => Stack(
@@ -465,78 +458,76 @@ class _FilterBarState extends State<FilterBar> {
               elevation: 6,
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                width: 300, // 너비를 조금 넓힘
-                constraints: const BoxConstraints(maxHeight: 250), // 최대 높이 지정
+                width: 300,
+                constraints: const BoxConstraints(maxHeight: 250),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: completedRecordings.isEmpty
                     ? const Padding(
-                        padding: EdgeInsets.all(16.0),
-                        child: Text("기록이 없습니다."),
+                        padding: EdgeInsets.all(16),
+                        child: Text('기록이 없습니다.'),
                       )
                     : ListView(
                         padding: EdgeInsets.zero,
                         shrinkWrap: true,
                         children: completedRecordings.map((rec) {
-                          // 1. 종료 시간(end_at)만 파싱
                           final DateTime end = DateTime.parse(
                             rec['end_at'],
                           ).toLocal();
-
-                          // 2. 날짜 포맷 (예: 2026-05-07)
                           final String dateStr =
-                              "${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}";
-
-                          // 3. 종료 시각 포맷 (예: 02:00)
+                              '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
                           final String endTimeStr =
-                              "${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')} 측정 종료";
+                              '${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')} 측정 종료';
 
                           return _DateItem(
                             date: dateStr,
-                            timeRange: endTimeStr, // timeRange 자리에 종료 시간 표시
+                            timeRange: endTimeStr,
                             onTap: () async {
-                              setState(() {
-                                // 선택된 텍스트도 종료 시간 기준으로 표시
-                                selectedText = '$dateStr $endTimeStr';
-                              });
-                              _hideDropdown();
-                              final res = await dio.get(
-                                '/api/v1/results/${rec['session_id']}',
+                              setState(
+                                () => selectedText = '$dateStr $endTimeStr',
                               );
-                              if (res.data['status'] == 'success') {
-                                final features =
-                                    res.data['data']['features']
-                                        as List<dynamic>;
-                                final hrvList = features.map<HrvData>((item) {
-                                  return HrvData(
-                                    measuredAt: DateTime.parse(
-                                      item['measured_at'],
-                                    ),
-                                    features: {
-                                      'MeanNN': item['MeanNN'],
-                                      'SDNN': item['SDNN'],
-                                      'RMSSD': item['RMSSD'],
-                                      'pNN20': item['pNN20'],
-                                      'pNN50': item['pNN50'],
-                                      'LF': item['LF'],
-                                      'HF': item['HF'],
-                                      'LFHF': item['LFHF'],
-                                      'SD1': item['SD1'],
-                                      'SD2': item['SD2'],
-                                      'SD1SD2': item['SD1SD2'],
-                                      'ApEn': item['ApEn'],
-                                      'SampEn': item['SampEn'],
-                                      'DFA1': item['DFA1'],
-                                      'DFA2': item['DFA2'],
-                                      'CorrDim': item['CorrDim'],
-                                      'MSE': item['MSE'],
-                                    },
-                                  );
-                                }).toList();
+                              _hideDropdown();
 
-                                widget.onSessionLoaded(hrvList);
+                              try {
+                                final res = await dio.get(
+                                  '/api/v1/results/${rec['session_id']}',
+                                );
+                                if (res.data['status'] == 'success') {
+                                  final features =
+                                      res.data['data']['features']
+                                          as List<dynamic>;
+                                  final hrvList = features.map<HrvData>((item) {
+                                    return HrvData(
+                                      measuredAt: DateTime.parse(
+                                        item['measured_at'],
+                                      ),
+                                      features: {
+                                        'MeanNN': item['MeanNN'],
+                                        'SDNN': item['SDNN'],
+                                        'RMSSD': item['RMSSD'],
+                                        'pNN20': item['pNN20'],
+                                        'pNN50': item['pNN50'],
+                                        'LF': item['LF'],
+                                        'HF': item['HF'],
+                                        'LFHF': item['LFHF'],
+                                        'SD1': item['SD1'],
+                                        'SD2': item['SD2'],
+                                        'SD1SD2': item['SD1SD2'],
+                                        'ApEn': item['ApEn'],
+                                        'SampEn': item['SampEn'],
+                                        'DFA1': item['DFA1'],
+                                        'DFA2': item['DFA2'],
+                                        'CorrDim': item['CorrDim'],
+                                        'MSE': item['MSE'],
+                                      },
+                                    );
+                                  }).toList();
+                                  widget.onSessionLoaded(hrvList);
+                                }
+                              } catch (e) {
+                                print('[FilterBar] 세션 로드 오류: $e');
                               }
                             },
                           );
@@ -568,7 +559,6 @@ class _FilterBarState extends State<FilterBar> {
       ),
       padding: const EdgeInsets.all(16),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           GestureDetector(
             onTapDown: (details) {
@@ -580,7 +570,7 @@ class _FilterBarState extends State<FilterBar> {
             },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 border: Border(bottom: BorderSide(color: Colors.black)),
               ),
               child: Row(
@@ -621,7 +611,6 @@ class _DateItem extends StatelessWidget {
         child: Row(
           children: [
             Text(date, style: const TextStyle(fontWeight: FontWeight.w500)),
-
             const SizedBox(width: 8),
             Text(timeRange, style: const TextStyle(color: Colors.grey)),
           ],
@@ -633,7 +622,6 @@ class _DateItem extends StatelessWidget {
 
 class EmptyState extends StatelessWidget {
   final String message;
-
   const EmptyState({super.key, required this.message});
 
   @override
@@ -658,6 +646,5 @@ class EmptyState extends StatelessWidget {
 class LiveEvent {
   final List<HrvData> points;
   final bool isSnapshot;
-
   LiveEvent({required this.points, this.isSnapshot = false});
 }
