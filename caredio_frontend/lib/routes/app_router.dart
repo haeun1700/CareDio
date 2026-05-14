@@ -5,6 +5,7 @@ import 'package:caredio_frontend/features/patient/ecg_history/screens/ecg_histor
 import 'package:caredio_frontend/features/patient/patient_root_tab.dart';
 import 'package:caredio_frontend/features/patient/record/medication_log/screens/medication_log_screen.dart';
 import 'package:caredio_frontend/features/patient/record/screens/medication_diary_entry_detail_screen.dart';
+import 'package:caredio_frontend/features/patient/record/screens/log_complete_screen.dart';
 import 'package:caredio_frontend/features/patient/record/screens/seizure_diary_entry_detail_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/routes/seizure_log_routes.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +62,11 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) {
         return MedicationLogScreen();
       },
+    ),
+
+    GoRoute(
+      path: '/log-complete',
+      builder: (context, state) => const LogCompleteScreen(),
     ),
 
     GoRoute(
