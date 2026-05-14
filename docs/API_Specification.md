@@ -91,7 +91,6 @@ FastAPI에서 생성한 OpenAPI 원본(`docs/API_OpenAPI.json`)을 기준으로 
 
 | Method | Endpoint | Summary | Auth |
 |---|---|---|---|
-| `GET` | `/api/v1/seizure-diaries` | List Diaries | Required |
 | `POST` | `/api/v1/seizure-diaries` | Create Diary | Required |
 | `DELETE` | `/api/v1/seizure-diaries/{diary_id}` | Delete Diary | Required |
 | `GET` | `/api/v1/seizure-diaries/{diary_id}` | Get Diary | Required |
