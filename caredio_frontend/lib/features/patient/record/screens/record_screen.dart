@@ -293,7 +293,9 @@ class _RecordScreenState extends State<RecordScreen> {
             FloatingActionButton.extended(
               heroTag: 'medicine',
               backgroundColor: AppColors.primaryBackgroundColor,
-              onPressed: () {},
+              onPressed: () {
+                context.push('/medication-log');
+              },
               icon: const Icon(Icons.medication),
               label: const Text('약물'),
             ),

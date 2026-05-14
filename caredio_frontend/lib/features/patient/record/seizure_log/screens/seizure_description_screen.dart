@@ -1,5 +1,5 @@
-import 'package:caredio_frontend/features/patient/record/seizure__log/layout/seizure_layout.dart';
-import 'package:caredio_frontend/features/patient/record/seizure__log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
+import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
 import 'package:flutter/material.dart';
