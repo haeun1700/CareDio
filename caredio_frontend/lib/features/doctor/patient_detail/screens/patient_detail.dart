@@ -44,20 +44,18 @@ Future<Map<String, dynamic>?> fetchPatientLiveSession(String patientId) async {
 Future<Map<String, dynamic>?> fetchPatientLiveSessionResult(
   int sessionId, {
   int? afterFeatureId,
-  int? afterPredictId,
 }) async {
   try {
     String url = '/api/v1/results/$sessionId/updates';
 
     // 커서가 있으면 쿼리파라미터 추가
-    if (afterFeatureId != null && afterPredictId != null) {
-      url +=
-          '?after_feature_id=$afterFeatureId&after_predict_id=$afterPredictId';
+    if (afterFeatureId != null) {
+      url += '?after_feature_id=$afterFeatureId';
     }
 
     final response = await dio.get(url);
     if (response.data['status'] == 'success') {
-      return response.data['data']; // features + predicts + next_cursor 통째로 반환
+      return response.data['data']; // features  + next_cursor 통째로 반환
     }
     return null;
   } catch (e) {
@@ -82,7 +80,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
   int? _currentSessionId;
   int? _afterFeatureId;
-  int? _afterPredictId;
 
   final List<String> _liveHeaders = [
     'MeanNN',
@@ -130,7 +127,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       final data = await fetchPatientLiveSessionResult(
         _currentSessionId!,
         afterFeatureId: _afterFeatureId,
-        afterPredictId: _afterPredictId,
       );
 
       if (data == null) return;
@@ -141,10 +137,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       final nextCursor = data['next_cursor'];
       if (nextCursor != null) {
         _afterFeatureId = nextCursor['after_feature_id'];
-        _afterPredictId = nextCursor['after_predict_id'];
-        print(
-          '[Polling] 다음 커서: feature=$_afterFeatureId, predict=$_afterPredictId',
-        );
+
+        print('[Polling] 다음 커서: feature=$_afterFeatureId, ');
       }
 
       // ✅ features → HrvData 변환 후 스트림에 추가
