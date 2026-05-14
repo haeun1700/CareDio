@@ -5,6 +5,7 @@ import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 class RecordScreen extends StatefulWidget {
   const RecordScreen({super.key});
@@ -102,7 +103,7 @@ class _RecordScreenState extends State<RecordScreen> {
   @override
   Widget build(BuildContext context) {
     final days = List.generate(7, (index) {
-      final base = today.subtract(const Duration(days: 5));
+      final base = selectedDate.subtract(const Duration(days: 5));
       return base.add(Duration(days: index));
     });
 
@@ -148,7 +149,7 @@ class _RecordScreenState extends State<RecordScreen> {
                       }
                     },
                     child: Text(
-                      '< ${today.year}년 ${today.month}월',
+                      '< ${selectedDate.year}년 ${selectedDate.month}월',
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w600,
@@ -163,10 +164,9 @@ class _RecordScreenState extends State<RecordScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: days.map((date) {
-                  final weekDays = ['일', '월', '화', '수', '목', '금', '토'];
-                  final dayName = weekDays[date.weekday % 7];
+                  final dayName = DateFormat.E('ko_KR').format(date);
 
-                  final isFuture = date.isAfter(today);
+                  final isFuture = date.isAfter(DateTime.now());
                   final isSelected =
                       date.year == selectedDate.year &&
                       date.month == selectedDate.month &&
@@ -200,7 +200,18 @@ class _RecordScreenState extends State<RecordScreen> {
                                   ? AppColors.buttonBackgroundColor
                                   : Colors.transparent,
                             ),
-                            child: Text('${date.day}'),
+                            child: Text(
+                              '${date.day}',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: isFuture
+                                    ? Colors.grey.shade400
+                                    : isSelected
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
                           ),
                         ],
                       ),
