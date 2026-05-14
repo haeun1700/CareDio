@@ -75,10 +75,8 @@ class PatientDetailScreen extends StatefulWidget {
   State<PatientDetailScreen> createState() => _PatientDetailScreenState();
 }
 
-class _PatientDetailScreenState extends State<PatientDetailScreen> {
-  WebSocketChannel? patientChannel;
-  WebSocketChannel? resultChannel;
-
+class _PatientDetailScreenState extends State<PatientDetailScreen>
+    with SingleTickerProviderStateMixin {
   final StreamController<LiveEvent> _liveController =
       StreamController<LiveEvent>.broadcast();
 
@@ -192,8 +190,6 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> {
   void dispose() {
     _pollingTimer?.cancel();
     _liveController.close();
-    patientChannel?.sink.close();
-    resultChannel?.sink.close();
     super.dispose();
   }
 
