@@ -1,4 +1,5 @@
 import 'package:caredio_frontend/features/patient/record/models/diary_model.dart';
+import 'package:caredio_frontend/features/patient/record/widgets/record_date_picker.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dio/dio.dart';
@@ -19,12 +20,13 @@ class _RecordScreenState extends State<RecordScreen> {
   List<DiaryEntry> diaryEntries = []; // 파싱된 데이터를 담을 리스트
 
   final DateTime today = DateTime.now();
-  late int selectedDay;
+
+  DateTime selectedDate = DateTime.now();
 
   Future<void> fetchDiaryEntries() async {
-    final String year = today.year.toString();
-    final String month = today.month.toString().padLeft(2, '0');
-    final String day = selectedDay.toString().padLeft(2, '0');
+    final String year = selectedDate.year.toString();
+    final String month = selectedDate.month.toString().padLeft(2, '0');
+    final String day = selectedDate.day.toString().padLeft(2, '0');
     final String formattedDate = "$year-$month-$day";
 
     try {
@@ -92,14 +94,17 @@ class _RecordScreenState extends State<RecordScreen> {
   @override
   void initState() {
     super.initState();
-    selectedDay = today.day;
+    selectedDate = today;
 
     fetchDiaryEntries();
   }
 
   @override
   Widget build(BuildContext context) {
-    final days = List.generate(7, (index) => today.day - 5 + index);
+    final days = List.generate(7, (index) {
+      final base = today.subtract(const Duration(days: 5));
+      return base.add(Duration(days: index));
+    });
 
     return Scaffold(
       backgroundColor: AppColors.primaryBackgroundColor,
@@ -120,23 +125,34 @@ class _RecordScreenState extends State<RecordScreen> {
               Row(
                 children: [
                   GestureDetector(
-                    onTap: () {},
+                    onTap: () async {
+                      final picked = await showDialog<DateTime>(
+                        context: context,
+                        builder: (context) {
+                          return Dialog(
+                            child: RecordDatePicker(
+                              selectedDate: selectedDate,
+                              onDateChanged: (date) {
+                                Navigator.pop(context, date);
+                              },
+                            ),
+                          );
+                        },
+                      );
+
+                      if (picked != null) {
+                        setState(() {
+                          selectedDate = picked;
+                        });
+                        fetchDiaryEntries();
+                      }
+                    },
                     child: Text(
-                      '<',
+                      '< ${today.year}년 ${today.month}월',
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ),
-
-                  const SizedBox(width: 14),
-
-                  Text(
-                    '${today.month}월',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
@@ -146,21 +162,24 @@ class _RecordScreenState extends State<RecordScreen> {
 
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: days.map((day) {
-                  final date = DateTime(today.year, today.month, day);
+                children: days.map((date) {
                   final weekDays = ['일', '월', '화', '수', '목', '금', '토'];
                   final dayName = weekDays[date.weekday % 7];
-                  final isFuture = day > today.day;
-                  final isSelected = day == selectedDay;
+
+                  final isFuture = date.isAfter(today);
+                  final isSelected =
+                      date.year == selectedDate.year &&
+                      date.month == selectedDate.month &&
+                      date.day == selectedDate.day;
 
                   return GestureDetector(
                     onTap: isFuture
                         ? null
                         : () {
                             setState(() {
-                              selectedDay = day;
-                              fetchDiaryEntries();
+                              selectedDate = date;
                             });
+                            fetchDiaryEntries();
                           },
                     child: Container(
                       width: 42,
@@ -181,18 +200,7 @@ class _RecordScreenState extends State<RecordScreen> {
                                   ? AppColors.buttonBackgroundColor
                                   : Colors.transparent,
                             ),
-                            child: Text(
-                              '$day',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isFuture
-                                    ? Colors.grey.shade400
-                                    : isSelected
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
+                            child: Text('${date.day}'),
                           ),
                         ],
                       ),
