@@ -1,4 +1,4 @@
-import 'package:caredio_frontend/features/patient/record/seizure_log/screens/log_complete_screen.dart';
+import 'package:caredio_frontend/features/patient/record/screens/log_complete_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_datetime_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_description_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/screens/seizure_detail_screen.dart';
