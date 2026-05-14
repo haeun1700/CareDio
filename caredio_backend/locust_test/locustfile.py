@@ -2,12 +2,15 @@ import hashlib
 import itertools
 import os
 import random
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from gevent import sleep as gevent_sleep
 from locust import HttpUser, events, task, constant
+from locust import __file__ as _locust_pkg_file
+from locust import stats as _locust_stats
 
 
 class TokenPool:
@@ -33,6 +36,98 @@ TOKEN_POOL = TokenPool()
 
 # 파일별 사전 슬라이싱된 세그먼트 캐시: path.as_posix() → list[bytes]
 _FILE_SEGMENTS: dict[str, list[bytes]] = {}
+
+
+def _patch_stats_entry_max_content_length() -> None:
+    if getattr(_locust_stats.StatsEntry, "_max_content_length_patched", False):
+        return
+
+    typed_annotations = getattr(_locust_stats.StatsEntryDict, "__annotations__", {})
+    if "max_content_length" not in typed_annotations:
+        typed_annotations["max_content_length"] = int
+
+    original_init = _locust_stats.StatsEntry.__init__
+    original_reset = _locust_stats.StatsEntry.reset
+    original_log = _locust_stats.StatsEntry.log
+    original_extend = _locust_stats.StatsEntry.extend
+    original_to_dict = _locust_stats.StatsEntry.to_dict
+
+    def patched_init(self, stats, name, method, use_response_times_cache=False):
+        original_init(self, stats, name, method, use_response_times_cache)
+        self.max_content_length = 0
+
+    def patched_reset(self):
+        original_reset(self)
+        self.max_content_length = 0
+
+    def patched_log(self, response_time, content_length):
+        original_log(self, response_time, content_length)
+        if content_length is not None:
+            self.max_content_length = max(self.max_content_length, int(content_length))
+
+    def patched_extend(self, other):
+        original_extend(self, other)
+        self.max_content_length = max(
+            getattr(self, "max_content_length", 0),
+            getattr(other, "max_content_length", 0),
+        )
+
+    def patched_to_dict(self, escape_string_values=False):
+        result = original_to_dict(self, escape_string_values)
+        result["max_content_length"] = getattr(self, "max_content_length", 0)
+        return result
+
+    _locust_stats.StatsEntry.__init__ = patched_init
+    _locust_stats.StatsEntry.reset = patched_reset
+    _locust_stats.StatsEntry.log = patched_log
+    _locust_stats.StatsEntry.extend = patched_extend
+    _locust_stats.StatsEntry.to_dict = patched_to_dict
+    _locust_stats.StatsEntry._max_content_length_patched = True
+
+
+def _patch_webui_bundle_add_max_size_column() -> None:
+    locust_pkg_dir = Path(_locust_pkg_file).resolve().parent
+    assets_dir = locust_pkg_dir / "webui" / "dist" / "assets"
+    if not assets_dir.exists():
+        return
+
+    for bundle_path in assets_dir.glob("src-*.js"):
+        content = bundle_path.read_text(encoding="utf-8")
+        if "maxContentLength" in content:
+            return
+
+        updated = content
+        replacement_candidates = [
+            (
+                "{key:`avgContentLength`,title:`Average size (bytes)`,round:2},{key:`currentRps`",
+                "{key:`avgContentLength`,title:`Average size (bytes)`,round:2},{key:`maxContentLength`,title:`Max size (bytes)`},{key:`currentRps`",
+            ),
+            (
+                '{key:"avgContentLength",title:"Average size (bytes)",round:2},{key:"currentRps"',
+                '{key:"avgContentLength",title:"Average size (bytes)",round:2},{key:"maxContentLength",title:"Max size (bytes)"},{key:"currentRps"',
+            ),
+        ]
+        for old, new in replacement_candidates:
+            if old in updated:
+                updated = updated.replace(old, new)
+
+        # Fallback for minified variants with different spacing/quoting.
+        if updated == content:
+            updated = re.sub(
+                r"(avgContentLength[\"`],title:[\"`]Average size \(bytes\)[\"`],round:2\}\s*,\s*\{key:[\"`]currentRps)",
+                r"avgContentLength`,title:`Average size (bytes)`,round:2},{key:`maxContentLength`,title:`Max size (bytes)`},{key:`currentRps",
+                updated,
+                count=1,
+            )
+
+        if updated != content:
+            bundle_path.write_text(updated, encoding="utf-8")
+            print("[locust] patched Web UI bundle with max size column")
+            return
+
+
+_patch_stats_entry_max_content_length()
+_patch_webui_bundle_add_max_size_column()
 
 
 def _read_csv_files(test_data_dir: str) -> list[Path]:
