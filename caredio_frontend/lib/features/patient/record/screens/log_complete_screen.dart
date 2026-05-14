@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-class SeizureCompleteScreen extends StatefulWidget {
-  const SeizureCompleteScreen({super.key});
+class LogCompleteScreen extends StatefulWidget {
+  const LogCompleteScreen({super.key});
 
   @override
-  State<SeizureCompleteScreen> createState() => _SeizureCompleteScreenState();
+  State<LogCompleteScreen> createState() => _LogCompleteScreenState();
 }
 
-class _SeizureCompleteScreenState extends State<SeizureCompleteScreen> {
+class _LogCompleteScreenState extends State<LogCompleteScreen> {
   @override
   void initState() {
     super.initState();

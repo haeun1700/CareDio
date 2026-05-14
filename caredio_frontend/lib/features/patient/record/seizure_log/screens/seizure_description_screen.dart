@@ -52,7 +52,7 @@ class _SeizureDescriptionScreenState
 
       if (!mounted) return;
 
-      context.go('/seizure-log/complete');
+      context.go('/log-complete');
     } catch (e) {
       debugPrint(e.toString());
     }
