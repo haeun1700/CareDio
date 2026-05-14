@@ -1,5 +1,7 @@
 import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/features/patient/record/widgets/record_date_picker.dart';
+import 'package:caredio_frontend/features/patient/record/widgets/record_time_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,11 +87,8 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
         children: [
           const SizedBox(height: 12),
 
-          CalendarDatePicker(
-            initialDate: selectedDate,
-            firstDate: DateTime(2020),
-            lastDate: DateTime.now(),
-
+          RecordDatePicker(
+            selectedDate: selectedDate,
             onDateChanged: (date) {
               setState(() {
                 selectedDate = date;
@@ -99,22 +98,10 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
 
           const SizedBox(height: 32),
 
-          Row(
-            children: [
-              const Text(
-                '시작 시간',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              Spacer(),
-              SizedBox(
-                child: OutlinedButton(
-                  onPressed: pickTime,
-                  child: Text(
-                    '${selectedTime.hour.toString().padLeft(2, '0')}:${selectedTime.minute.toString().padLeft(2, '0')}',
-                  ),
-                ),
-              ),
-            ],
+          RecordTimePicker(
+            title: '복용 시간',
+            selectedTime: selectedTime,
+            onPressed: pickTime,
           ),
 
           const SizedBox(height: 32),
