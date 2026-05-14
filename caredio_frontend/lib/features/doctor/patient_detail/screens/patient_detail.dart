@@ -12,7 +12,7 @@ Future<List<dynamic>> fetchPatientRecordings(String patientId) async {
   try {
     final response = await dio.get('/api/v1/results?patient_id=$patientId');
     if (response.data['status'] == 'success') {
-      return response.data['data']['recordings'] ?? [];
+      return response.data['data'] ?? [];
     }
     return [];
   } catch (e) {
