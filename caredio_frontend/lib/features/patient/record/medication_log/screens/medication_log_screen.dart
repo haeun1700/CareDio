@@ -67,9 +67,11 @@ class _MedicationLogScreenState extends State<MedicationLogScreen> {
       selectedTime.minute,
     );
 
-    final String formattedDate = DateFormat(
-      'yyyy-MM-dd HH:mm:ss',
-    ).format(combinedDateTime);
+    String formattedDate = combinedDateTime.toIso8601String();
+
+    if (!formattedDate.contains('Z') && !formattedDate.contains('+')) {
+      formattedDate = "${formattedDate}+09:00"; // 한국 표준시 기준
+    }
 
     final Map<String, dynamic> requestData = {
       "medicine_name": name,
