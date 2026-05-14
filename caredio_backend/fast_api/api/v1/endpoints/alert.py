@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from fast_api.api.dependencies import require_role
 from packages.core.audit.log_helper import access_log, access_step
-from packages.core.audit.constants import AuditAction
 from packages.core.auth_user import AuthUser
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.realtime_events import publish_doctor_event, get_doctor_channel
@@ -25,9 +24,10 @@ log = structlog.get_logger("alert")
 router = APIRouter()
 
 
-def _get_doctor(db: Session, current_user: AuthUser) -> Doctor:
+def _get_doctor(db: Session, current_user: AuthUser, task_name: str) -> Doctor:
     doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
     if not doctor:
+        access_step("doctor not found", step="validation_failed", task_name=task_name, level="warning", reason="doctor_not_found", keycloak_id=current_user.sub)
         raise HTTPException(status_code=404, detail="Doctor not found")
     return doctor
 
@@ -47,7 +47,7 @@ def _alert_dict(alert) -> dict:
 
 
 @router.get("")
-@access_log(task_name="alert.list", action=AuditAction.ALERT_LIST)
+@access_log(task_name="alert.list")
 def list_alerts(
     status: str | None = Query(None, description="CREATED | READ (없으면 전체)"),
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -57,7 +57,7 @@ def list_alerts(
     의사 본인의 알림 목록 조회.
     status=CREATED 로 필터하면 읽지 않은 알림만 반환.
     """
-    doctor = _get_doctor(db, current_user)
+    doctor = _get_doctor(db, current_user, task_name="alert.list")
     alerts = get_alerts_by_doctor(db, doctor.id, status=status)
     access_step("alert list query result", step="query_result", task_name="alert.list", doctor_id=doctor.id, status_filter=status, returned=len(alerts))
     return {
@@ -78,7 +78,7 @@ def test_alert(
     db: Session = Depends(get_db),
 ):
     """테스트용: score를 직접 지정해 alert DB INSERT + WS push까지 전체 흐름 확인."""
-    doctor = _get_doctor(db, current_user)
+    doctor = _get_doctor(db, current_user, task_name="alert.test")
 
     patient = db.query(Patient).filter(Patient.id == body.patient_id, Patient.doctor_id == doctor.id).first()
     if not patient:
@@ -174,14 +174,14 @@ async def realtime_doctor(
 
 
 @router.patch("/{alert_id}/read")
-@access_log(task_name="alert.read", action=AuditAction.ALERT_READ)
+@access_log(task_name="alert.read")
 def read_alert(
     alert_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
     db: Session = Depends(get_db),
 ):
     """알림 읽음 처리."""
-    doctor = _get_doctor(db, current_user)
+    doctor = _get_doctor(db, current_user, task_name="alert.read")
     alert = mark_alert_read(db, alert_id, doctor.id)
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
