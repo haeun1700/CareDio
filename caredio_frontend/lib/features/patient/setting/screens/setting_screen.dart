@@ -119,7 +119,10 @@ class _SettingScreenState extends State<SettingScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: GestureDetector(
                               onTap: () {
-                                context.push('/emergency-contact/detail');
+                                context.push(
+                                  '/emergency-contact/detail',
+                                  extra: contact,
+                                );
                               },
                               child: Container(
                                 width: double.infinity,
