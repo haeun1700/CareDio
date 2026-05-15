@@ -257,3 +257,29 @@ def test_notify_contacts_queues_sms_with_alert_location_link():
     assert data["alert_page_url"] in first_task_kwargs["text"]
     assert mock_set_task_id.call_args_list[0].args[1:] == (10, "celery-task-id")
     assert mock_set_task_id.call_args_list[1].args[1:] == (11, "celery-task-id")
+
+
+def test_notify_contacts_rejects_blank_alert_page_base_url():
+    body = {
+        "message": "Emergency alert",
+        "latitude": 37.5665,
+        "longitude": 126.978,
+        "occurred_at": "2026-05-12T01:02:03+09:00",
+    }
+    _set_overrides()
+
+    with (
+        patch.object(settings, "SMS_ENABLED", True),
+        patch.object(settings, "ALERT_PAGE_BASE_URL", ""),
+        patch(f"{_CRUD_MODULE}.get_patient_by_keycloak_id", return_value=_make_patient()),
+        patch(f"{_CRUD_MODULE}.list_emergency_contacts", return_value=[_make_contact()]),
+        patch(f"{_CRUD_MODULE}.send_sms_task.apply_async") as mock_apply_async,
+        TestClient(app) as client,
+    ):
+        response = client.post(f"{_API_PATH}/notify", json=body)
+
+    _clear_overrides()
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "ALERT_PAGE_BASE_URL_NOT_CONFIGURED"
+    mock_apply_async.assert_not_called()
