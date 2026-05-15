@@ -1,3 +1,4 @@
+import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 
 class EmergencyContactCreateScreen extends StatefulWidget {
@@ -10,8 +11,149 @@ class EmergencyContactCreateScreen extends StatefulWidget {
 
 class _EmergencyContactCreateScreenState
     extends State<EmergencyContactCreateScreen> {
+  final TextEditingController nameController = TextEditingController();
+  final TextEditingController phoneController = TextEditingController();
+
+  final List<String> relationOptions = ['가족', '친구', '동료', '기타'];
+
+  String selectedRelation = '가족';
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    phoneController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: Center(child: Text('비상연락망 등록')));
+    return Scaffold(
+      appBar: AppBar(title: const Text('연락처 추가')),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _buildTextField(
+                        label: '이름',
+                        controller: nameController,
+                        hintText: '이름을 입력하세요',
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      _buildRelationDropdown(),
+
+                      const SizedBox(height: 20),
+
+                      _buildTextField(
+                        label: '전화번호',
+                        controller: phoneController,
+                        hintText: '전화번호를 입력하세요',
+                        keyboardType: TextInputType.phone,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: () {
+                    // TODO: 등록 API 연결
+                  },
+                  child: const Text('등록', style: TextStyle(fontSize: 16)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRelationDropdown() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '관계',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+
+        const SizedBox(height: 8),
+
+        DropdownButtonFormField2<String>(
+          value: selectedRelation,
+          isExpanded: true,
+
+          items: relationOptions.map((relation) {
+            return DropdownMenuItem<String>(
+              value: relation,
+              child: Text(relation),
+            );
+          }).toList(),
+
+          onChanged: (value) {
+            if (value == null) return;
+
+            setState(() {
+              selectedRelation = value;
+            });
+          },
+
+          decoration: InputDecoration(
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+
+          buttonStyleData: const ButtonStyleData(height: 56),
+
+          dropdownStyleData: DropdownStyleData(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+          ),
+
+          menuItemStyleData: const MenuItemStyleData(height: 48),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTextField({
+    required String label,
+    required TextEditingController controller,
+    required String hintText,
+    TextInputType keyboardType = TextInputType.text,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+
+        const SizedBox(height: 8),
+
+        TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          decoration: InputDecoration(
+            hintText: hintText,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 14,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
