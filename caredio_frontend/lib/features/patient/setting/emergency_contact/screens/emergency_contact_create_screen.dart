@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 
@@ -17,6 +18,25 @@ class _EmergencyContactCreateScreenState
   final List<String> relationOptions = ['가족', '친구', '동료', '기타'];
 
   String selectedRelation = '가족';
+
+  bool get isFormValid {
+    return nameController.text.trim().isNotEmpty &&
+        phoneController.text.trim().isNotEmpty &&
+        selectedRelation.isNotEmpty;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    nameController.addListener(() {
+      setState(() {});
+    });
+
+    phoneController.addListener(() {
+      setState(() {});
+    });
+  }
 
   @override
   void dispose() {
@@ -65,10 +85,29 @@ class _EmergencyContactCreateScreenState
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // TODO: 등록 API 연결
-                  },
-                  child: const Text('등록', style: TextStyle(fontSize: 16)),
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith((states) {
+                      if (states.contains(WidgetState.disabled)) {
+                        return null;
+                      }
+
+                      return AppColors.buttonBackgroundColor;
+                    }),
+                  ),
+                  onPressed: isFormValid
+                      ? () {
+                          // TODO: 등록 API 연결
+                        }
+                      : null,
+                  child: Text(
+                    '등록',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: isFormValid
+                          ? AppColors.primaryBackgroundColor
+                          : null,
+                    ),
+                  ),
                 ),
               ),
             ],
