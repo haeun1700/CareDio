@@ -43,7 +43,7 @@ class _EmergencyContactCreateScreenState
         context,
       ).showSnackBar(const SnackBar(content: Text('비상 연락처가 등록되었습니다.')));
 
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (e) {
       debugPrint('비상 연락처 등록 실패: $e');
 

@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
@@ -57,6 +58,74 @@ class _EmergencyContactDetailScreenState
     super.dispose();
   }
 
+  Future<void> updateEmergencyContact() async {
+    try {
+      await dio.patch(
+        '/api/v1/emergency-contacts/${widget.contact['id']}',
+        data: {
+          "contact_name": nameController.text.trim(),
+          "phone_number": phoneController.text.trim(),
+          "relationship": selectedRelation,
+        },
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('비상 연락처가 수정되었습니다.')));
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      debugPrint('비상 연락처 수정 실패: $e');
+    }
+  }
+
+  Future<void> deleteEmergencyContact() async {
+    try {
+      await dio.delete('/api/v1/emergency-contacts/${widget.contact['id']}');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('비상 연락처가 삭제되었습니다.')));
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      debugPrint('비상 연락처 삭제 실패: $e');
+    }
+  }
+
+  void _showDeleteDialog() {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('비상 연락처 삭제'),
+          content: const Text('정말 이 비상 연락처를 삭제하시겠습니까?'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+              },
+              child: const Text('취소'),
+            ),
+
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(context);
+
+                await deleteEmergencyContact();
+              },
+              child: const Text('삭제', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -99,7 +168,9 @@ class _EmergencyContactDetailScreenState
                     child: SizedBox(
                       height: 52,
                       child: OutlinedButton(
-                        onPressed: () {},
+                        onPressed: () {
+                          _showDeleteDialog();
+                        },
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: Colors.red),
                         ),
@@ -128,7 +199,11 @@ class _EmergencyContactDetailScreenState
                             return AppColors.buttonBackgroundColor;
                           }),
                         ),
-                        onPressed: isFormValid ? () {} : null,
+                        onPressed: isFormValid
+                            ? () {
+                                updateEmergencyContact();
+                              }
+                            : null,
                         child: Text(
                           '수정',
                           style: TextStyle(
