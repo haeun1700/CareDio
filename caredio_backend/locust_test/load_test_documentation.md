@@ -15,6 +15,8 @@
 - Timeout 및 finish 미호출 상황 대응
 - Nginx, API Server, DB, Celery, Redis 관측 지표 확인
 
+- 정합성을 위해 세션이 DB connection pool(최대 40개)을 유지하는 방식이기 때문에 그에 맞게 테스트 인원수를 적게 유지하여 테스트를 진행하였습니다.
+- 추후 서버 증설이 진행된다면 Users, Spawn rate, Run time 등의 조건을 점진적으로 상향 조정하여 시스템의 최대 처리량 및 응답 시간을 재평가할 필요가 있습니다.
 ---
 
 ## 2. 테스트 범위
@@ -233,10 +235,10 @@ locust -f locustfile.py \
 
 | 항목 | 값 |
 |---|---|
-| Users | 10~30 |
-| Spawn rate | 1~2 |
-| 전송 간격 | 500~1000ms |
-| 지속 시간 | 5~10분 |
+| Users | 10 |
+| Spawn rate | 2 |
+| 전송 간격 | 500ms |
+| 지속 시간 | 3분 |
 
 목적:
 
@@ -257,8 +259,8 @@ locust -f locustfile.py \
 
 | 항목 | 값 |
 |---|---|
-| Users | 30~50 |
-| Spawn rate | 10 이상 |
+| Users | 10 |
+| Spawn rate | 5 |
 | 전송 간격 | 500ms |
 
 목적:
@@ -279,8 +281,8 @@ locust -f locustfile.py \
 
 | 항목 | 값 |
 |---|---|
-| Users | 5~10 |
-| 전송 간격 | 100~200ms |
+| Users | 5 |
+| 전송 간격 | 100ms |
 | 이상 옵션 | 모두 0 |
 
 목적:
@@ -423,7 +425,7 @@ locust -f locustfile.py \
 
 ---
 
-## TC-LOAD-011. finish 없이 중단
+## TC-LOAD-011. finish api 없이 중단
 
 실행 예시:
 
@@ -469,9 +471,9 @@ locust -f locustfile.py \
 
 | 항목 | 값 |
 |---|---|
-| Users | 5~10 |
-| Run time | 30분 이상 |
-| 전송 간격 | 1000~2000ms |
+| Users | 5 |
+| Run time | 15분 이상 |
+| 전송 간격 | 1000ms |
 | 이상 옵션 | 일부 소량 적용 가능 |
 
 목적:
@@ -485,6 +487,25 @@ locust -f locustfile.py \
 - Celery worker error / restart 여부
 - DB connection 누수
 - 로그 파일 과도 증가
+
+
+## TC-LOAD-014. 활성 세션 존재 도중 새로운 세션 시작 테스트
+
+| 항목 | 값 |
+|---|---|
+| Users | 1 |
+| 조건 | 세션 시작 후 fastapi docs를 이용해 session/start api 호출 |
+
+목적:
+
+- 비정상 종료로 finish api를 호출하지 않아 세션 상태가 RECORDING, TIMEOUT, TIMEOUT_PROCESSING 상태일 때,
+  기존 세션을 종료하고 새로운 세션이 정상적으로 시작되는지 확인
+
+확인 항목:
+
+- 기존 Session의 Status가 SUPERSEDING -> COMPLETED_AS_SUPERSEDED로 상태변경 되는지 확인
+- 새로운 Session이 정상적으로 시작되는지 확인
+
 
 ---
 
