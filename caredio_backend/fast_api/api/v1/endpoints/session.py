@@ -27,7 +27,8 @@ from packages.db.models.user import Doctor, Patient
 from packages.db.crud.caredio import (
     create_session,
     get_session,
-    get_active_session_by_patient,
+    get_active_recording_session_by_patient,
+    get_session_blocking_start_by_patient,
     update_session,
     get_last_signal,
     create_signal_with_batch,
@@ -140,7 +141,7 @@ def _start_conflict(message: str, *, patient_id: int, reason: str) -> None:
 
 
 def _close_existing_session_before_replacement(db: Session, patient_id: int) -> JSONResponse | None:
-    existing_session = get_active_session_by_patient(db, patient_id)
+    existing_session = get_session_blocking_start_by_patient(db, patient_id)
     if existing_session is None:
         return
 
@@ -375,7 +376,7 @@ def get_active_session(
         access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="patient_access_denied", patient_id=patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
 
-    active_session = get_active_session_by_patient(db, patient_id)
+    active_session = get_active_recording_session_by_patient(db, patient_id)
     if not active_session:
         access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")

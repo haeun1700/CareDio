@@ -151,7 +151,7 @@ def _session_start_patches():
         patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient),
         patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"),
         patch(f"{_SESSION_MOD}._release_session_start_lock"),
-        patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None),
+        patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None),
         patch(f"{_SESSION_MOD}.create_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.update_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.create_batch", return_value=mock_batch),
@@ -242,7 +242,7 @@ class TestErrorAudit:
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
              patch(f"{_SESSION_MOD}._release_session_start_lock"), \
-             patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             resp = client.post("/api/v1/session/start", json={"fs": 250})
@@ -263,7 +263,7 @@ class TestErrorAudit:
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
              patch(f"{_SESSION_MOD}._release_session_start_lock"), \
-             patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             client.post("/api/v1/session/start", json={"fs": 250})
@@ -284,7 +284,7 @@ class TestErrorAudit:
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
              patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
              patch(f"{_SESSION_MOD}._release_session_start_lock"), \
-             patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             client.post("/api/v1/session/start", json={"fs": 250})

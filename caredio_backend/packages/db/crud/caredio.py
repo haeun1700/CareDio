@@ -43,23 +43,43 @@ def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
     return db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
 
-def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
-    latest_session = (
+ACTIVE_RECORDING_SESSION_STATUSES = {
+    RecordSessionStatusEnum.RECORDING.value,
+    RecordSessionStatusEnum.TIMEOUT.value,
+    RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+}
+
+START_BLOCKING_SESSION_STATUSES = ACTIVE_RECORDING_SESSION_STATUSES | {
+    RecordSessionStatusEnum.SUPERSEDING.value,
+}
+
+
+def _get_latest_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    return (
         db.query(RecordSession)
         .filter(RecordSession.patient_id == patient_id)
         .order_by(RecordSession.created_at.desc())
         .first()
     )
 
+
+def get_active_recording_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    latest_session = _get_latest_session_by_patient(db, patient_id)
     if latest_session is None:
         return None
 
-    if latest_session.status in {
-        RecordSessionStatusEnum.RECORDING.value,
-        RecordSessionStatusEnum.TIMEOUT.value,
-        RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
-        RecordSessionStatusEnum.SUPERSEDING.value,
-    }:
+    if latest_session.status in ACTIVE_RECORDING_SESSION_STATUSES:
+        return latest_session
+
+    return None
+
+
+def get_session_blocking_start_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    latest_session = _get_latest_session_by_patient(db, patient_id)
+    if latest_session is None:
+        return None
+
+    if latest_session.status in START_BLOCKING_SESSION_STATUSES:
         return latest_session
 
     return None

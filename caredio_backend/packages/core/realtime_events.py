@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.redis_client import get_redis
-from packages.db.crud.caredio import get_active_session_by_patient
+from packages.db.crud.caredio import get_active_recording_session_by_patient
 
 
 def get_patient_channel(patient_id: int) -> str:
@@ -31,7 +31,7 @@ def publish_doctor_event(doctor_id: int, event_type: str, data: dict[str, Any]) 
 
 
 def build_active_session_payload(db: Session, patient_id: int) -> dict[str, Any] | None:
-    active_session = get_active_session_by_patient(db, patient_id)
+    active_session = get_active_recording_session_by_patient(db, patient_id)
     if not active_session:
         return None
 
