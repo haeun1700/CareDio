@@ -4,6 +4,7 @@ import structlog
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 from packages.core.audit.log_helper import access_log, access_step
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 from packages.core.hash_util import compute_sha256_from_bytes
@@ -11,6 +12,7 @@ from packages.core.realtime_events import publish_active_session_changed, publis
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -20,12 +22,13 @@ from packages.core.config import settings
 from packages.core.redis_client import get_redis_buffer, get_redis_signal, get_redis_feature
 from fast_api.celery_client import celery_app, complete_session, terminate_session_by_timeout, mark_session_timeout
 from packages.db.session import get_db
-from packages.db.models.recording import Signal
+from packages.db.models.recording import RecordSessionStatusEnum, Signal
 from packages.db.models.user import Doctor, Patient
 from packages.db.crud.caredio import (
     create_session,
     get_session,
-    get_active_session_by_patient,
+    get_active_recording_session_by_patient,
+    get_session_blocking_start_by_patient,
     update_session,
     get_last_signal,
     create_signal_with_batch,
@@ -43,8 +46,12 @@ from packages.schemas.session import (
 router = APIRouter()
 
 MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
+SESSION_START_LOCK_PREFIX = "session_start_lock:"
+SESSION_START_LOCK_TTL_SEC = 30
+SESSION_START_RETRY_AFTER_SEC = 2
 SESSION_MARK_TIMEOUT_SEC = 60
 SIGNAL_UNRELIABLE_THRESHOLD_SEC = 5
+SESSION_REPLACEMENT_SUPERSEDING_STATUS = RecordSessionStatusEnum.SUPERSEDING.value
 
 
 def _is_sha256_hex(value: str) -> bool:
@@ -63,6 +70,123 @@ def _schedule_session_mark_timeout(session_id: int) -> None:
         countdown=SESSION_MARK_TIMEOUT_SEC,
     )
     redis.set(key, result.id, ex=SESSION_MARK_TIMEOUT_SEC + 60)
+
+
+def _cancel_session_mark_timeout(session_id: int) -> None:
+    redis = get_redis_buffer()
+    key = f"{MARK_TIMEOUT_TASK_PREFIX}{session_id}"
+    old_task_id = redis.get(key)
+    if old_task_id:
+        celery_app.control.revoke(old_task_id.decode())
+        redis.delete(key)
+
+
+def _session_start_lock_key(patient_id: int) -> str:
+    return f"{SESSION_START_LOCK_PREFIX}{patient_id}"
+
+
+def _acquire_session_start_lock(patient_id: int) -> str | None:
+    holder = str(uuid4())
+    acquired = get_redis_buffer().set(
+        _session_start_lock_key(patient_id),
+        holder,
+        nx=True,
+        ex=SESSION_START_LOCK_TTL_SEC,
+    )
+    return holder if acquired else None
+
+
+def _release_session_start_lock(patient_id: int, holder: str | None) -> None:
+    if holder is None:
+        return
+    redis = get_redis_buffer()
+    key = _session_start_lock_key(patient_id)
+    current_holder = redis.get(key)
+    if isinstance(current_holder, bytes):
+        current_holder = current_holder.decode()
+    if current_holder == holder:
+        redis.delete(key)
+
+
+def _replacement_in_progress_response(session_id: int) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        headers={"Retry-After": str(SESSION_START_RETRY_AFTER_SEC)},
+        content={
+            "status": "pending",
+            "code": "PREVIOUS_SESSION_CLOSING",
+            "message": "Previous session is closing. Retry session start shortly.",
+            "data": {
+                "closing_session_id": session_id,
+                "session_status": SESSION_REPLACEMENT_SUPERSEDING_STATUS,
+                "retry_after_sec": SESSION_START_RETRY_AFTER_SEC,
+            },
+        },
+    )
+
+
+def _start_conflict(message: str, *, patient_id: int, reason: str) -> None:
+    access_step(
+        "api_session_start",
+        step="session_start_conflict",
+        task_name="session.start",
+        level="warning",
+        patient_id=patient_id,
+        reason=reason,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=message,
+    )
+
+
+def _close_existing_session_before_replacement(db: Session, patient_id: int) -> JSONResponse | None:
+    existing_session = get_session_blocking_start_by_patient(db, patient_id)
+    if existing_session is None:
+        return
+
+    previous_status = existing_session.status
+    close_status = SESSION_REPLACEMENT_SUPERSEDING_STATUS
+
+    if previous_status == close_status:
+        return _replacement_in_progress_response(existing_session.id)
+
+    _cancel_session_mark_timeout(existing_session.id)
+
+    last_signal = get_last_signal(db, existing_session.id)
+    final_seq_no = last_signal.seq_no if last_signal else None
+    update_session(
+        db,
+        existing_session.id,
+        status=close_status,
+        end_at=datetime.now(timezone.utc),
+        final_seq_no=final_seq_no,
+    )
+
+    access_step(
+        "api_session_start",
+        step="existing_session_close_started",
+        task_name="session.start",
+        level="warning",
+        patient_id=patient_id,
+        closing_session_id=existing_session.id,
+        prev_status=previous_status,
+        close_status=close_status,
+        final_seq_no=final_seq_no,
+    )
+
+    complete_session.apply_async(args=[existing_session.id])
+    publish_active_session_changed(db, patient_id, reason="SESSION_SUPERSEDING")
+    access_step(
+        "api_session_start",
+        step="existing_session_close_enqueued",
+        task_name="session.start",
+        patient_id=patient_id,
+        closing_session_id=existing_session.id,
+        close_status=close_status,
+        final_seq_no=final_seq_no,
+    )
+    return _replacement_in_progress_response(existing_session.id)
 
 
 def _get_signal_window_count(db: Session) -> int:
@@ -252,7 +376,7 @@ def get_active_session(
         access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="patient_access_denied", patient_id=patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this patient")
 
-    active_session = get_active_session_by_patient(db, patient_id)
+    active_session = get_active_recording_session_by_patient(db, patient_id)
     if not active_session:
         access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
@@ -283,9 +407,23 @@ def start_record(
     structlog.contextvars.bind_contextvars(keycloak_id=current_user.sub)
 
     session = None
+    patient_id = None
+    session_start_lock_holder = None
     try:
         patient = _get_current_patient(db, current_user)
+        patient_id = patient.id
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
+        session_start_lock_holder = _acquire_session_start_lock(patient.id)
+        if session_start_lock_holder is None:
+            _start_conflict(
+                "Session start is already being processed. Please retry shortly.",
+                patient_id=patient.id,
+                reason="SESSION_START_LOCKED",
+            )
+
+        replacement_response = _close_existing_session_before_replacement(db, patient.id)
+        if replacement_response is not None:
+            return replacement_response
 
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
         session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")
@@ -297,21 +435,21 @@ def start_record(
         _schedule_session_mark_timeout(session.id)
         terminate_session_by_timeout.apply_async(args=[session.id], countdown=3600)
 
-        access_step("api_session_start", step="session_start_success", task_name="session.start", patient_id=patient.id, session_id=session.id, session_status="RECORDING", fs=body.fs, upload_type="STREAM")
+        access_step("api_session_start", step="session_start_success", task_name="session.start", patient_id=patient.id, session_id=session.id, session_status=RecordSessionStatusEnum.RECORDING.value, fs=body.fs, upload_type="STREAM")
 
         publish_patient_event(
             patient_id=patient.id,
             event_type="SESSION_STARTED",
             data={
                 "session_id": session.id,
-                "session_status": "RECORDING",
+                "session_status": RecordSessionStatusEnum.RECORDING.value,
             },
         )
         publish_active_session_changed(db, patient.id, reason="SESSION_STARTED")
 
         return StartRecordResponse(
             session_id=session.id,
-            status="RECORDING",
+            status=RecordSessionStatusEnum.RECORDING.value,
             message="Recording started.",
         )
 
@@ -320,10 +458,12 @@ def start_record(
     except Exception as ex:
         # batch/preprocessing 생성 실패 시 orphan session 정리
         if session:
-            update_session(db, session.id, status="FAILED")
+            update_session(db, session.id, status=RecordSessionStatusEnum.FAILED.value)
         access_step("api_session_start", step="system_error", task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
+        if patient_id is not None:
+            _release_session_start_lock(patient_id, session_start_lock_holder)
         structlog.contextvars.clear_contextvars()
 
 
@@ -378,7 +518,11 @@ async def send_record(
         if session.end_at is not None:
             access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="SESSION_ALREADY_ENDED", session_id=session_id)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is already ended.")
-        if session.status not in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
+        if session.status not in {
+            RecordSessionStatusEnum.RECORDING.value,
+            RecordSessionStatusEnum.TIMEOUT.value,
+            RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+        }:
             access_step("api_signal_send", step="validation_failed", task_name="session.send", level="warning", reason="INVALID_SESSION_STATUS", session_id=session_id, session_status=session.status)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session is not accepting signals: {session.status}")
         if fs is not None:
@@ -407,11 +551,11 @@ async def send_record(
         )
 
         if (
-            entry_status == "RECORDING"
+            entry_status == RecordSessionStatusEnum.RECORDING.value
             and elapsed_since_last_seen is not None
             and elapsed_since_last_seen >= SESSION_MARK_TIMEOUT_SEC
         ):
-            update_session(db, session_id, status="TIMEOUT")
+            update_session(db, session_id, status=RecordSessionStatusEnum.TIMEOUT.value)
             structlog.contextvars.bind_contextvars(
                 audit_content_extra={
                     "session_timeout": {
@@ -419,7 +563,7 @@ async def send_record(
                         "reason": "NO_SIGNAL_FOR_60_SEC",
                         "session_id": session_id,
                         "previous_status": entry_status,
-                        "session_status": "TIMEOUT",
+                        "session_status": RecordSessionStatusEnum.TIMEOUT.value,
                         "elapsed_sec": round(elapsed_since_last_seen, 3),
                         "last_seen_at": last_seen_at.isoformat(),
                         "last_seen_source": "received_at" if last_signal and last_signal.received_at else "send_at",
@@ -433,7 +577,7 @@ async def send_record(
                 level="warning",
                 session_id=session_id,
                 previous_status=entry_status,
-                session_status="TIMEOUT",
+                session_status=RecordSessionStatusEnum.TIMEOUT.value,
                 elapsed_sec=round(elapsed_since_last_seen, 3),
                 last_seen_at=last_seen_at.isoformat(),
                 last_seen_source="received_at" if last_signal and last_signal.received_at else "send_at",
@@ -443,20 +587,20 @@ async def send_record(
                 event_type="SESSION_TIMEOUT",
                 data={
                     "session_id": session_id,
-                    "session_status": "TIMEOUT",
+                    "session_status": RecordSessionStatusEnum.TIMEOUT.value,
                 },
             )
             publish_active_session_changed(db, patient.id, reason="SESSION_TIMEOUT")
         # 이미 TIMEOUT으로 마킹된 세션에 다음 신호가 들어옴 → TIMEOUT_PROCESSING 으로 전이
-        elif entry_status == "TIMEOUT":
-            update_session(db, session_id, status="TIMEOUT_PROCESSING")
+        elif entry_status == RecordSessionStatusEnum.TIMEOUT.value:
+            update_session(db, session_id, status=RecordSessionStatusEnum.TIMEOUT_PROCESSING.value)
             access_step("api_signal_send", step="session_timeout_processing", task_name="session.send", session_id=session_id)
             publish_patient_event(
                 patient_id=patient.id,
                 event_type="SESSION_TIMEOUT_PROCESSING",
                 data={
                     "session_id": session_id,
-                    "session_status": "TIMEOUT_PROCESSING",
+                    "session_status": RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
                 },
             )
             publish_active_session_changed(db, patient.id, reason="SESSION_TIMEOUT_PROCESSING")
@@ -517,7 +661,10 @@ async def send_record(
         is_unreliable = bool(unreliable_reasons)
 
         # TIMEOUT / TIMEOUT_PROCESSING: 한번 갭 발생 후 수신된 신호는 전부 DELAYED
-        if entry_status in ("TIMEOUT", "TIMEOUT_PROCESSING"):
+        if entry_status in {
+            RecordSessionStatusEnum.TIMEOUT.value,
+            RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+        }:
             signal_status = "UNRELIABLE" if is_unreliable else "DELAYED"
             signal, batch = create_signal_with_batch(
                 db,
@@ -661,7 +808,11 @@ def finish_record(
             access_step("api_session_finish", step="validation_failed", task_name="session.finish", level="warning", reason="SESSION_NOT_FOUND", session_id=body.session_id)
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         _assert_patient_owns_session(session, patient.id)
-        finishable_statuses = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
+        finishable_statuses = {
+            RecordSessionStatusEnum.RECORDING.value,
+            RecordSessionStatusEnum.TIMEOUT.value,
+            RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+        }
         if session.status not in finishable_statuses:
             access_step("api_session_finish", step="validation_failed", task_name="session.finish", level="warning", reason="INVALID_SESSION_STATUS", session_id=body.session_id, session_status=session.status)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Session cannot be finished in state: {session.status}")
@@ -679,12 +830,12 @@ def finish_record(
             )
 
         # 3. 세션 완료 처리
-        if session.status == "TIMEOUT":
-            new_status = "TERMINATED_BY_TIMEOUT"
-        elif session.status == "TIMEOUT_PROCESSING":
-            new_status = "COMPLETING_WITH_TIMEOUT"
+        if session.status == RecordSessionStatusEnum.TIMEOUT.value:
+            new_status = RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value
+        elif session.status == RecordSessionStatusEnum.TIMEOUT_PROCESSING.value:
+            new_status = RecordSessionStatusEnum.COMPLETING_WITH_TIMEOUT.value
         else:
-            new_status = "COMPLETING"
+            new_status = RecordSessionStatusEnum.COMPLETING.value
 
         update_session(
             db,

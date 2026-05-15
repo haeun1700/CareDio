@@ -3,7 +3,7 @@ from typing import Optional, Any
 
 from sqlalchemy.orm import Session
 
-from ..models.recording import RecordSession, Batch, Preprocessing, Signal, BatchSignal
+from ..models.recording import Batch, BatchSignal, Preprocessing, RecordSession, RecordSessionStatusEnum, Signal
 from ..models.analysis import Feature, PredictResult, PredictFeature
 from ..models.alert import Alert
 from ..models.user import Patient
@@ -33,7 +33,7 @@ def create_session(
         fs=fs,
         upload_type=upload_type,
         start_at=datetime.now(timezone.utc),
-        status="RECORDING",
+        status=RecordSessionStatusEnum.RECORDING.value,
         file_path="",
     )
     return _commit(db, obj)
@@ -43,18 +43,43 @@ def get_session(db: Session, session_id: int) -> Optional[RecordSession]:
     return db.query(RecordSession).filter(RecordSession.id == session_id).first()
 
 
-def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
-    latest_session = (
+ACTIVE_RECORDING_SESSION_STATUSES = {
+    RecordSessionStatusEnum.RECORDING.value,
+    RecordSessionStatusEnum.TIMEOUT.value,
+    RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+}
+
+START_BLOCKING_SESSION_STATUSES = ACTIVE_RECORDING_SESSION_STATUSES | {
+    RecordSessionStatusEnum.SUPERSEDING.value,
+}
+
+
+def _get_latest_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    return (
         db.query(RecordSession)
         .filter(RecordSession.patient_id == patient_id)
         .order_by(RecordSession.created_at.desc())
         .first()
     )
 
+
+def get_active_recording_session_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    latest_session = _get_latest_session_by_patient(db, patient_id)
     if latest_session is None:
         return None
 
-    if latest_session.status in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
+    if latest_session.status in ACTIVE_RECORDING_SESSION_STATUSES:
+        return latest_session
+
+    return None
+
+
+def get_session_blocking_start_by_patient(db: Session, patient_id: int) -> Optional[RecordSession]:
+    latest_session = _get_latest_session_by_patient(db, patient_id)
+    if latest_session is None:
+        return None
+
+    if latest_session.status in START_BLOCKING_SESSION_STATUSES:
         return latest_session
 
     return None
@@ -250,7 +275,11 @@ def get_active_sessions_by_doctor(db: Session, doctor_id: int) -> list[RecordSes
         .join(Patient, RecordSession.patient_id == Patient.id)
         .filter(
             Patient.doctor_id == doctor_id,
-            RecordSession.status.in_(["RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"]),
+            RecordSession.status.in_([
+                RecordSessionStatusEnum.RECORDING.value,
+                RecordSessionStatusEnum.TIMEOUT.value,
+                RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+            ]),
         )
         .all()
     )

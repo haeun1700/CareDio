@@ -5,11 +5,11 @@ from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
-from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock, acquire_session_complete_lock, release_session_complete_lock
+from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
-from packages.db.models.recording import Signal, RecordSession
+from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
 from packages.db.models.analysis import Feature
 from packages.db.crud.caredio import update_session, bulk_update_signal_status, bulk_update_feature_status
 from packages.db.crud.s3_migration import migrate_session_to_s3
@@ -22,22 +22,32 @@ MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
 
 def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
     """Return the target status and whether it waits for S3 migration."""
-    if session_status == "TERMINATED_BY_TIMEOUT":
-        return "TERMINATED_BY_TIMEOUT", False
+    if session_status == RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value:
+        return RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value, False
 
-    if session_status == "COMPLETING":
-        return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
+    if session_status == RecordSessionStatusEnum.SUPERSEDING.value:
+        return RecordSessionStatusEnum.COMPLETED_AS_SUPERSEDED.value, False
 
-    if session_status == "COMPLETING_WITH_TIMEOUT":
-        return "COMPLETED_WITH_TIMEOUT", True
+    if session_status == RecordSessionStatusEnum.COMPLETING.value:
+        return (
+            RecordSessionStatusEnum.COMPLETED_WITH_GAP.value
+            if has_gap
+            else RecordSessionStatusEnum.COMPLETED.value
+        ), False
 
-    if session_status in {"TIMEOUT", "TIMEOUT_PROCESSING"}:
-        return "COMPLETED_WITH_TIMEOUT", True
+    if session_status == RecordSessionStatusEnum.COMPLETING_WITH_TIMEOUT.value:
+        return RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value, True
+
+    if session_status in {
+        RecordSessionStatusEnum.TIMEOUT.value,
+        RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+    }:
+        return RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value, True
 
     if has_gap:
-        return "COMPLETED_WITH_GAP", False
+        return RecordSessionStatusEnum.COMPLETED_WITH_GAP.value, False
 
-    return session_status or "COMPLETED", False
+    return session_status or RecordSessionStatusEnum.COMPLETED.value, False
 
 
 @celery_app.task(name="worker.tasks.complete_session", bind=True, max_retries=MAX_RETRIES)

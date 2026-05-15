@@ -7,7 +7,7 @@ from packages.core.audit.constants import AuditResult
 from packages.core.audit.log_helper import celery_step, get_today_celery_log_filename
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
-from packages.db.models.recording import RecordSession, Signal
+from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
 from packages.db.crud.caredio import update_session
 
 SESSION_MARK_TIMEOUT_SEC = 60
@@ -61,10 +61,10 @@ def _record_timeout_audit(
                 "input": {
                     "session_id": session.id,
                     "patient_id": session.patient_id,
-                    "previous_status": "RECORDING",
+                    "previous_status": RecordSessionStatusEnum.RECORDING.value,
                 },
                 "output": {
-                    "session_status": "TIMEOUT",
+                    "session_status": RecordSessionStatusEnum.TIMEOUT.value,
                 },
                 "elapsed_sec": round(elapsed_sec, 3),
                 "threshold_sec": SESSION_MARK_TIMEOUT_SEC,
@@ -92,7 +92,7 @@ def mark_session_timeout(session_id: int):
     db = SessionLocal()
     try:
         session = db.query(RecordSession).filter(RecordSession.id == session_id).first()
-        if not session or session.status != "RECORDING":
+        if not session or session.status != RecordSessionStatusEnum.RECORDING.value:
             return
 
         last_signal = (
@@ -123,7 +123,7 @@ def mark_session_timeout(session_id: int):
             )
             return
 
-        update_session(db, session_id, status="TIMEOUT")
+        update_session(db, session_id, status=RecordSessionStatusEnum.TIMEOUT.value)
         last_seen_source = _last_seen_source(last_signal, session)
         celery_step(
             "session_marked_timeout",
@@ -147,7 +147,7 @@ def mark_session_timeout(session_id: int):
             event_type="SESSION_TIMEOUT",
             data={
                 "session_id": session_id,
-                "session_status": "TIMEOUT",
+                "session_status": RecordSessionStatusEnum.TIMEOUT.value,
             },
         )
         publish_active_session_changed(db, session.patient_id, reason="SESSION_TIMEOUT")

@@ -6,16 +6,17 @@ from worker.celery_app import celery_app
 from packages.core.config import settings
 from packages.core.audit.log_helper import celery_step
 from packages.db.crud.s3_migration import migrate_session_to_s3
-from packages.db.models.recording import RecordSession
+from packages.db.models.recording import RecordSession, RecordSessionStatusEnum
 from packages.db.session import SessionLocal
 
 TASK_NAME = "celery.retry_s3_migration"
 
 MIGRATION_RECOVERY_STATUSES = {
-    "COMPLETED",
-    "COMPLETED_WITH_GAP",
-    "COMPLETED_WITH_TIMEOUT",
-    "TERMINATED_BY_TIMEOUT",
+    RecordSessionStatusEnum.COMPLETED.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_GAP.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value,
+    RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
+    RecordSessionStatusEnum.COMPLETED_AS_SUPERSEDED.value,
 }
 
 
