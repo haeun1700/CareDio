@@ -146,12 +146,27 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     } catch (e) {
       print('업로드 중 에러 발생: $e');
       setState(() => isStarted = false);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().contains('timeout')
+                ? '업로드 중 오류가 발생했습니다.'
+                : '이전 세션 종료가 지연되고 있습니다.\n잠시 후 다시 시도해주세요.',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     } finally {
-      if (sessionId != null && lastSentSeq >= 0) {
+      if (sessionId != null) {
         try {
           await dio.post(
             '/api/v1/session/finish',
-            data: {'session_id': sessionId, 'final_seq_no': lastSentSeq},
+            data: {
+              'session_id': sessionId,
+              'final_seq_no': lastSentSeq < 0 ? 0 : lastSentSeq,
+            },
           );
           print("세션 종료 완료 (마지막 seq: $lastSentSeq)");
         } catch (e) {
@@ -168,62 +183,60 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   }
 
   Future<int> _createSessionWithRetry() async {
-    const int maxRetry = 10;
+    const maxRetry = 15;
 
-    for (int attempt = 0; attempt < maxRetry; attempt++) {
-      try {
-        final userId = AuthService.currentUser?.id;
+    for (int i = 0; i < maxRetry; i++) {
+      if (!mounted) {
+        throw Exception('위젯이 dispose 됨');
+      }
 
-        final response = await dio.post(
-          '/api/v1/session/start',
-          data: {'patient_id': userId, 'fs': 250},
-          options: Options(
-            validateStatus: (status) {
-              return status != null &&
-                  (status == 200 || status == 202 || status == 409);
-            },
-          ),
-        );
+      setState(() {
+        remainingTimeText = '세션 생성 중... (${i + 1}/$maxRetry)';
+      });
 
-        // 200 -> 정상 세션 생성 완료
-        if (response.statusCode == 200) {
-          final sessionId = response.data['session_id'];
+      final response = await dio.post(
+        '/api/v1/session/start',
+        data: {'patient_id': AuthService.currentUser?.id, 'fs': 250},
+        options: Options(
+          validateStatus: (s) => s == 200 || s == 202 || s == 409,
+        ),
+      );
 
-          setState(() {
-            remainingTimeText = "세션 생성 완료";
-          });
+      if (response.statusCode == 200) {
+        setState(() {
+          remainingTimeText = '세션 생성 완료';
+        });
 
-          return sessionId;
-        }
+        return response.data['session_id'];
+      }
 
-        // 202 -> 이전 세션 종료 중
-        if (response.statusCode == 202) {
-          final retryAfter = response.data['data']?['retry_after_sec'] ?? 2;
+      if (response.statusCode == 202) {
+        final retryAfter =
+            response.headers.value('retry-after') ??
+            response.data['data']?['retry_after_sec']?.toString() ??
+            '2';
 
-          setState(() {
-            remainingTimeText = "이전 세션 정리 중... ${retryAfter}초 후 재시도";
-          });
+        setState(() {
+          remainingTimeText =
+              '이전 세션 종료 중...\n${retryAfter}초 후 자동 재시도 (${i + 1}/$maxRetry)';
+        });
 
-          await Future.delayed(Duration(seconds: retryAfter));
-          continue;
-        }
+        await Future.delayed(Duration(seconds: int.parse(retryAfter)));
 
-        // 409 -> 이미 다른 start 처리 중
-        if (response.statusCode == 409) {
-          setState(() {
-            remainingTimeText = "세션 생성 요청 처리 중...";
-          });
+        continue;
+      }
 
-          await Future.delayed(const Duration(seconds: 1));
-          continue;
-        }
-      } catch (e) {
-        debugPrint('세션 생성 실패: $e');
-        rethrow;
+      if (response.statusCode == 409) {
+        setState(() {
+          remainingTimeText =
+              '다른 요청 처리 중...\n잠시 후 다시 시도합니다 (${i + 1}/$maxRetry)';
+        });
+
+        await Future.delayed(const Duration(seconds: 1));
       }
     }
 
-    throw Exception('세션 생성 재시도 초과');
+    throw Exception('이전 세션 종료가 지연되고 있습니다.\n잠시 후 다시 시도해주세요.');
   }
 
   @override
