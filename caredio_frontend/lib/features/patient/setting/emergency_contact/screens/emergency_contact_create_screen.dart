@@ -121,7 +121,7 @@ class _EmergencyContactCreateScreenState
                         return null;
                       }
 
-                      return AppColors.buttonBackgroundColor;
+                      return AppColors.pptMain;
                     }),
                   ),
                   onPressed: isFormValid
@@ -133,9 +133,7 @@ class _EmergencyContactCreateScreenState
                     '등록',
                     style: TextStyle(
                       fontSize: 16,
-                      color: isFormValid
-                          ? AppColors.primaryBackgroundColor
-                          : null,
+                      color: isFormValid ? AppColors.pptBackground : null,
                     ),
                   ),
                 ),
