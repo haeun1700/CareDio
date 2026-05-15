@@ -490,6 +490,11 @@ locust -f locustfile.py \
 
 ## TC-LOAD-014. 활성 세션 존재 도중 새로운 세션 시작 테스트
 
+| 항목 | 값 |
+|---|---|
+| Users | 1 |
+| 조건 | 세션 시작 후 fastapi docs를 이용해 session/start api 호출 |
+
 목적:
 
 - 비정상 종료로 finish api를 호출하지 않아 세션 상태가 RECORDING, TIMEOUT, TIMEOUT_PROCESSING 상태일 때,
