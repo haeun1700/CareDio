@@ -161,14 +161,14 @@ def migrate_file_to_s3(
         task_name="s3.migration",
         action="s3.hash_verify",
     )
-    celery_step("s3_hash_verify_perf", task_name=TASK_NAME, level="debug", target=target_id, local_path=local_path, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - hash_started) * 1000, 2))
+    celery_step("s3_hash_verify_perf", task_name=TASK_NAME, level="info", target=target_id, local_path=local_path, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - hash_started) * 1000, 2))
 
     celery_step("s3_upload_call_start", task_name=TASK_NAME, level="debug", target=target_id, local_path=local_path, s3_key=s3_key)
 
     upload_started = time.perf_counter()
     upload_to_s3(local_path=local_path, s3_key=s3_key)
 
-    celery_step("s3_upload_success", task_name=TASK_NAME, level="debug", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - upload_started) * 1000, 2))
+    celery_step("s3_upload_success", task_name=TASK_NAME, level="info", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - upload_started) * 1000, 2))
 
     celery_step("migration_complete", task_name=TASK_NAME, level="debug", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
 
@@ -224,7 +224,7 @@ def _create_merged_file(signals: list[Signal], session_id: int) -> tuple[str, st
 
     file_hash = compute_sha256_from_file(str(merged_path))
 
-    celery_step("merge_complete", task_name=TASK_NAME, level="debug", session_id=session_id, n_segments=len(local_signals), merged_path=str(merged_path), hash=file_hash[:12], file_size_bytes=Path(merged_path).stat().st_size, source_bytes=total_bytes, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
+    celery_step("merge_complete", task_name=TASK_NAME, level="info", session_id=session_id, n_segments=len(local_signals), merged_path=str(merged_path), hash=file_hash[:12], file_size_bytes=Path(merged_path).stat().st_size, source_bytes=total_bytes, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
 
     return str(merged_path), file_hash
 
@@ -304,7 +304,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             db.commit()
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             _delete_uploaded_local_file(merged_local_path, session_id=session_id, target_type="merged", target_id=session_id)
-            celery_step("merged_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
+            celery_step("merged_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
             success_count += 1
             merged_uploaded += 1
         except Exception as ex:
@@ -318,7 +318,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         migration_elapsed_ms = round((time.perf_counter() - migration_started) * 1000, 2)
         celery_step("migration_blocked_before_raw_upload", task_name=TASK_NAME, level="error", session_id=session_id, reason="MERGED_MIGRATION_FAILED", failed_items=failed_items)
         celery_step("session_dir_cleanup_skipped", task_name=TASK_NAME, level="warning", session_id=session_id, reason="MIGRATION_HAS_FAILURES", failed_count=failed_count)
-        celery_step("migration_result_summary", task_name=TASK_NAME, level="debug", session_id=session_id, success_count=success_count, failed_count=failed_count, failed_types=sorted({item["type"] for item in failed_items}), raw_uploaded=raw_uploaded, preprocessed_uploaded=preprocessed_uploaded, merged_uploaded=merged_uploaded, raw_failed=raw_failed, preprocessed_failed=preprocessed_failed, merged_failed=merged_failed, failed_items=failed_items, elapsed_ms=migration_elapsed_ms)
+        celery_step("migration_result_summary", task_name=TASK_NAME, level="info", session_id=session_id, success_count=success_count, failed_count=failed_count, failed_types=sorted({item["type"] for item in failed_items}), raw_uploaded=raw_uploaded, preprocessed_uploaded=preprocessed_uploaded, merged_uploaded=merged_uploaded, raw_failed=raw_failed, preprocessed_failed=preprocessed_failed, merged_failed=merged_failed, failed_items=failed_items, elapsed_ms=migration_elapsed_ms)
         return {"session_id": session_id, "success_count": success_count, "failed_count": failed_count, "failed_types": sorted({item["type"] for item in failed_items}), "raw_uploaded": raw_uploaded, "preprocessed_uploaded": preprocessed_uploaded, "merged_uploaded": merged_uploaded, "raw_failed": raw_failed, "preprocessed_failed": preprocessed_failed, "merged_failed": merged_failed, "failed_items": failed_items, "elapsed_ms": migration_elapsed_ms}
 
     # 3. raw 개별 파일 S3 이관
@@ -349,7 +349,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             _delete_uploaded_local_file(str(local_path), session_id=session_id, target_type="raw", target_id=signal.id)
 
-            celery_step("raw_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, signal_id=signal.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
+            celery_step("raw_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, signal_id=signal.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
 
             success_count += 1
             raw_uploaded += 1
@@ -427,7 +427,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             _delete_uploaded_local_file(selected_path, session_id=session_id, target_type="preprocessed", target_id=prep.id)
 
-            celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, preprocessing_id=prep.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
+            celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, preprocessing_id=prep.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
 
             success_count += 1
             preprocessed_uploaded += 1
@@ -447,7 +447,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
         celery_step("session_dir_cleanup_skipped", task_name=TASK_NAME, level="warning", session_id=session_id, reason="MIGRATION_HAS_FAILURES", failed_count=failed_count)
 
     migration_elapsed_ms = round((time.perf_counter() - migration_started) * 1000, 2)
-    celery_step("migration_result_summary", task_name=TASK_NAME, level="debug", session_id=session_id, success_count=success_count, failed_count=failed_count, failed_types=sorted({item["type"] for item in failed_items}), raw_uploaded=raw_uploaded, preprocessed_uploaded=preprocessed_uploaded, merged_uploaded=merged_uploaded, raw_failed=raw_failed, preprocessed_failed=preprocessed_failed, merged_failed=merged_failed, failed_items=failed_items, elapsed_ms=migration_elapsed_ms)
+    celery_step("migration_result_summary", task_name=TASK_NAME, level="info", session_id=session_id, success_count=success_count, failed_count=failed_count, failed_types=sorted({item["type"] for item in failed_items}), raw_uploaded=raw_uploaded, preprocessed_uploaded=preprocessed_uploaded, merged_uploaded=merged_uploaded, raw_failed=raw_failed, preprocessed_failed=preprocessed_failed, merged_failed=merged_failed, failed_items=failed_items, elapsed_ms=migration_elapsed_ms)
 
     return {
         "session_id": session_id,
