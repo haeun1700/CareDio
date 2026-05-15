@@ -57,15 +57,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
     const double spacing = 16;
     final maxWidth = (cardWidth * 4) + (spacing * 3);
 
-    final criticalPatients = List.generate(
-      4,
-      (i) => {'id': 'c$i', 'name': '중요환자${i + 1}'},
-    );
-
-    final filteredCritical = criticalPatients
-        .where((p) => (p['name'] as String).contains(query))
-        .toList();
-
     final filteredNormal = serverPatients
         .where((p) {
           final name = p['name']?.toString().toLowerCase() ?? '';
@@ -129,41 +120,7 @@ class _PatientListScreenState extends State<PatientListScreen> {
                                   ),
                                 ),
 
-                                const SizedBox(height: 40),
-
-                                if (filteredCritical.isNotEmpty) ...[
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.priority_high,
-                                        color: Colors.red,
-                                      ),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'Important Patients',
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.red,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-
-                                  const SizedBox(height: 12),
-                                  _PatientGrid(
-                                    patients: filteredCritical,
-                                    isCritical: true,
-                                  ),
-                                  const SizedBox(height: 32),
-                                ] else if (!isLoading) // 로딩 중이 아닌데 데이터가 없는 경우만 표시
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      vertical: 100,
-                                    ), // 적절한 여백
-                                    child: _EmptyView(),
-                                  ),
-                                const SizedBox(height: 20),
+                                if (!isLoading) const SizedBox(height: 20),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
@@ -184,27 +141,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
                                             ),
                                           ),
                                         ],
-                                      ),
-
-                                      SizedBox(
-                                        width: 250,
-                                        height: 40,
-                                        child: TextField(
-                                          decoration: InputDecoration(
-                                            hintText: 'Search patients...',
-                                            prefixIcon: const Icon(
-                                              Icons.search,
-                                            ),
-                                            contentPadding:
-                                                const EdgeInsets.symmetric(
-                                                  vertical: 0,
-                                                ),
-                                            border: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                            ),
-                                          ),
-                                        ),
                                       ),
                                     ],
                                   ),
