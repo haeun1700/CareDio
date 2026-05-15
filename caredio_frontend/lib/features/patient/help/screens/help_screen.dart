@@ -1,8 +1,10 @@
 import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:geolocator/geolocator.dart';
 
 class HelpScreen extends StatefulWidget {
   const HelpScreen({super.key});
@@ -12,23 +14,46 @@ class HelpScreen extends StatefulWidget {
 }
 
 class _HelpScreenState extends State<HelpScreen> {
-  static const int maxSeconds = 30;
-  int seconds = maxSeconds;
+  static const int maxSeconds = 5;
+
+  final AudioPlayer player = AudioPlayer();
+
   Timer? timer;
+
+  int seconds = maxSeconds;
 
   int emergencyContactCount = 0;
   bool isLoadingContacts = true;
 
-  // 소리 재생 함수
-  final AudioPlayer player = AudioPlayer();
+  String username = '사용자';
 
-  // 타이머 시작 함수
+  @override
+  void initState() {
+    super.initState();
+
+    fetchEmergencyContacts();
+    fetchUserInfo();
+
+    requestLocationPermission();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    player.dispose();
+
+    super.dispose();
+  }
+
+  // =========================
+  // Timer
+  // =========================
 
   void startTimer() {
     if (timer?.isActive ?? false) return;
 
     setState(() {
-      if (seconds > 0) seconds--;
+      seconds--;
     });
 
     timer = Timer.periodic(const Duration(seconds: 1), (t) async {
@@ -37,29 +62,34 @@ class _HelpScreenState extends State<HelpScreen> {
           seconds--;
         });
       } else {
-        // 0초 도달 시 타이머 먼저 멈춤
         stopTimer();
-        // 소리 재생 함수 호출
 
         await player.play(AssetSource('alarm.mp3'));
+
+        await emergencyContactMsgSend();
       }
     });
   }
 
-  // 타이머 멈춤 함수
   void stopTimer() {
     timer?.cancel();
+
     player.stop();
+
     setState(() {});
   }
 
-  // 타이머 초기화 함수
   void resetTimer() {
     stopTimer();
+
     setState(() {
       seconds = maxSeconds;
     });
   }
+
+  // =========================
+  // API
+  // =========================
 
   Future<void> fetchEmergencyContacts() async {
     try {
@@ -84,16 +114,94 @@ class _HelpScreenState extends State<HelpScreen> {
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    fetchEmergencyContacts();
+  Future<void> fetchUserInfo() async {
+    try {
+      final response = await dio.get('/api/v1/auth/me');
+
+      if (!mounted) return;
+
+      setState(() {
+        username = response.data['username'] ?? '사용자';
+      });
+    } catch (e) {
+      debugPrint('유저 정보 조회 실패: $e');
+    }
   }
 
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
+  Future<void> emergencyContactMsgSend() async {
+    try {
+      final position = await getCurrentLocation();
+
+      final body = {
+        "message": "$username님의 응급 상황이 감지되었습니다. 위치와 시간을 확인해주세요.",
+
+        "latitude": position.latitude,
+        "longitude": position.longitude,
+
+        "occurred_at": getCurrentIsoTime(),
+      };
+
+      await dio.post('/api/v1/emergency-contacts/notify', data: body);
+
+      debugPrint('응급 연락 메시지 전송 완료');
+    } catch (e) {
+      debugPrint('비상 연락처 메세지 전달 실패: $e');
+    }
+  }
+
+  // =========================
+  // Location
+  // =========================
+
+  Future<void> requestLocationPermission() async {
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+
+      if (!serviceEnabled) {
+        debugPrint('위치 서비스 비활성화');
+
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      debugPrint('위치 권한 상태: $permission');
+    } catch (e) {
+      debugPrint('위치 권한 요청 실패: $e');
+    }
+  }
+
+  Future<Position> getCurrentLocation() async {
+    LocationPermission permission = await Geolocator.checkPermission();
+
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      throw Exception('위치 권한 없음');
+    }
+
+    return Geolocator.getCurrentPosition();
+  }
+
+  // =========================
+  // Utils
+  // =========================
+
+  String getCurrentIsoTime() {
+    final now = DateTime.now().toLocal();
+
+    final offset = now.timeZoneOffset;
+
+    final sign = offset.isNegative ? '-' : '+';
+
+    final hours = offset.inHours.abs().toString().padLeft(2, '0');
+
+    final minutes = (offset.inMinutes.abs() % 60).toString().padLeft(2, '0');
+
+    return '${now.toIso8601String().split('.').first}$sign$hours:$minutes';
   }
 
   @override
