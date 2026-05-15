@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -14,6 +15,9 @@ class _HelpScreenState extends State<HelpScreen> {
   static const int maxSeconds = 30;
   int seconds = maxSeconds;
   Timer? timer;
+
+  int emergencyContactCount = 0;
+  bool isLoadingContacts = true;
 
   // 소리 재생 함수
   final AudioPlayer player = AudioPlayer();
@@ -55,6 +59,35 @@ class _HelpScreenState extends State<HelpScreen> {
     setState(() {
       seconds = maxSeconds;
     });
+  }
+
+  Future<void> fetchEmergencyContacts() async {
+    try {
+      final response = await dio.get('/api/v1/emergency-contacts');
+
+      final items = response.data['data']['items'] ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        emergencyContactCount = items.length;
+        isLoadingContacts = false;
+      });
+    } catch (e) {
+      debugPrint('비상 연락처 조회 실패: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        isLoadingContacts = false;
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    fetchEmergencyContacts();
   }
 
   @override
@@ -161,53 +194,60 @@ class _HelpScreenState extends State<HelpScreen> {
                 ),
               ),
             ],
-            const Spacer(flex: 1),
+            if (!isLoadingContacts && emergencyContactCount < 2)
+              const Spacer(flex: 1)
+            else
+              const Spacer(flex: 2),
             // 경고 문구 영역
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Container(
-                // 높이를 고정(height: 100 등)하지 마세요!
-                width: double.infinity,
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.shade200),
+            if (!isLoadingContacts && emergencyContactCount < 2)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min, // 내용물만큼만 늘어나게
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: Colors.amber.shade800,
-                        ),
-                        const SizedBox(width: 8),
-                        // 글자가 길어지면 다음 줄로 넘어가도록 Flexible/Expanded 사용
-                        const Expanded(
-                          child: Text(
-                            '설정에서 응급 연락처를 추가하십시오.',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                            softWrap: true, // 줄바꿈 허용
+                child: Container(
+                  // 높이를 고정(height: 100 등)하지 마세요!
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.amber.shade200),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min, // 내용물만큼만 늘어나게
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: Colors.amber.shade800,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      '안전을 위해 적어도 2개의 연락처를 추가해야 합니다.',
-                      style: TextStyle(fontSize: 13, color: Colors.black54),
-                      softWrap: true,
-                    ),
-                  ],
+                          const SizedBox(width: 8),
+                          // 글자가 길어지면 다음 줄로 넘어가도록 Flexible/Expanded 사용
+                          const Expanded(
+                            child: Text(
+                              '설정에서 응급 연락처를 추가하십시오.',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                              softWrap: true, // 줄바꿈 허용
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '안전을 위해 적어도 2개의 연락처를 추가해야 합니다.',
+                        style: TextStyle(fontSize: 13, color: Colors.black54),
+                        softWrap: true,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
