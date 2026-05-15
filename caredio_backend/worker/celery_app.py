@@ -5,6 +5,8 @@ from celery.signals import after_setup_logger, after_setup_task_logger, setup_lo
 from packages.core.config import settings
 from packages.core.audit.logging_config import configure_celery_logging, quiet_celery_lifecycle_loggers
 
+import packages.db.base
+
 configure_celery_logging()
 
 

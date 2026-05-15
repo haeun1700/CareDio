@@ -63,6 +63,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       uploadProgress = 0.0;
       myChartData.clear();
       startTime = DateTime.now();
+      remainingTimeText = "세션 생성 중..."; // 준비 상태 표시
     });
 
     int? sessionId;
@@ -70,17 +71,12 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     const chunkSize = 2500;
 
     try {
-      final userId = AuthService.currentUser?.id;
-      final sessionRes = await dio.post(
-        '/api/v1/session/start',
-        data: {'patient_id': userId, 'fs': 250},
-      );
+      // ✅ await 추가, 중복 dio.post 제거
+      sessionId = await _createSessionWithRetry();
 
-      sessionId = sessionRes.data['session_id'];
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
-      //  파싱을 for 루프 전에 한 번만
       final parsed = lines
           .asMap()
           .entries
@@ -116,7 +112,6 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         final endIdx = (startIdx + chunkSize).clamp(0, lines.length) as int;
         if (startIdx >= lines.length) break;
 
-        // 그래프 업데이트 - 최근 500개
         setState(() {
           final graphEnd =
               (startIdx + chunkSize).clamp(0, parsed.length) as int;
@@ -151,12 +146,27 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     } catch (e) {
       print('업로드 중 에러 발생: $e');
       setState(() => isStarted = false);
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().contains('timeout')
+                ? '업로드 중 오류가 발생했습니다.'
+                : '이전 세션 종료가 지연되고 있습니다.\n잠시 후 다시 시도해주세요.',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     } finally {
-      if (sessionId != null && lastSentSeq >= 0) {
+      if (sessionId != null) {
         try {
           await dio.post(
             '/api/v1/session/finish',
-            data: {'session_id': sessionId, 'final_seq_no': lastSentSeq},
+            data: {
+              'session_id': sessionId,
+              'final_seq_no': lastSentSeq < 0 ? 0 : lastSentSeq,
+            },
           );
           print("세션 종료 완료 (마지막 seq: $lastSentSeq)");
         } catch (e) {
@@ -170,6 +180,63 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         isStarted = false;
       });
     }
+  }
+
+  Future<int> _createSessionWithRetry() async {
+    const maxRetry = 15;
+
+    for (int i = 0; i < maxRetry; i++) {
+      if (!mounted) {
+        throw Exception('위젯이 dispose 됨');
+      }
+
+      setState(() {
+        remainingTimeText = '세션 생성 중... (${i + 1}/$maxRetry)';
+      });
+
+      final response = await dio.post(
+        '/api/v1/session/start',
+        data: {'patient_id': AuthService.currentUser?.id, 'fs': 250},
+        options: Options(
+          validateStatus: (s) => s == 200 || s == 202 || s == 409,
+        ),
+      );
+
+      if (response.statusCode == 200) {
+        setState(() {
+          remainingTimeText = '세션 생성 완료';
+        });
+
+        return response.data['session_id'];
+      }
+
+      if (response.statusCode == 202) {
+        final retryAfter =
+            response.headers.value('retry-after') ??
+            response.data['data']?['retry_after_sec']?.toString() ??
+            '2';
+
+        setState(() {
+          remainingTimeText =
+              '이전 세션 종료 중...\n${retryAfter}초 후 자동 재시도 (${i + 1}/$maxRetry)';
+        });
+
+        await Future.delayed(Duration(seconds: int.parse(retryAfter)));
+
+        continue;
+      }
+
+      if (response.statusCode == 409) {
+        setState(() {
+          remainingTimeText =
+              '다른 요청 처리 중...\n잠시 후 다시 시도합니다 (${i + 1}/$maxRetry)';
+        });
+
+        await Future.delayed(const Duration(seconds: 1));
+      }
+    }
+
+    throw Exception('이전 세션 종료가 지연되고 있습니다.\n잠시 후 다시 시도해주세요.');
   }
 
   @override

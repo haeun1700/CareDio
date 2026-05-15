@@ -1,4 +1,5 @@
 from urllib.parse import urlencode
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -40,7 +41,16 @@ router = APIRouter()
 
 def _build_alert_page_url(body: EmergencyContactNotifyRequest) -> tuple[str, str]:
     occurred_at = ensure_aware_utc(body.occurred_at, field_name="occurred_at")
-    base_url = settings.ALERT_PAGE_BASE_URL.rstrip("/")
+    base_url = settings.ALERT_PAGE_BASE_URL.strip().rstrip("/")
+    parsed = urlparse(base_url)
+    if not base_url or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "ALERT_PAGE_BASE_URL_NOT_CONFIGURED",
+                "message": "Alert page base URL is not configured.",
+            },
+        )
     query = urlencode(
         {
             "lat": f"{body.latitude:.6f}",
@@ -48,7 +58,7 @@ def _build_alert_page_url(body: EmergencyContactNotifyRequest) -> tuple[str, str
             "time": utc_isoformat(occurred_at),
         }
     )
-    separator = "&" if "?" in base_url else "?"
+    separator = "" if base_url.endswith(("?", "&")) else "&" if parsed.query else "?"
     return f"{base_url}{separator}{query}", utc_isoformat(occurred_at) or ""
 
 

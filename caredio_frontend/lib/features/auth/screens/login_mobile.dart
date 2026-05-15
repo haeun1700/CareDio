@@ -23,7 +23,7 @@ class _LoginMobileState extends State<LoginMobile> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.primaryBackgroundColor,
+      backgroundColor: Colors.white,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -33,19 +33,10 @@ class _LoginMobileState extends State<LoginMobile> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Image.asset('assets/images/MobileLogo.png', width: 100),
+              child: Image.asset('assets/images/logo.png', width: 200),
             ),
 
             const SizedBox(height: 16),
-
-            Text(
-              'caredio',
-              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                color: AppColors.buttonBackgroundColor,
-              ),
-            ),
-
-            const SizedBox(height: 32),
 
             // 로그인 버튼 세트
             SizedBox(

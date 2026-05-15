@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:caredio_frontend/shared/dio/interceptor.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:caredio_frontend/core/deeplink/deeplink_service.dart';
 import 'package:caredio_frontend/features/auth/auth_service.dart';
@@ -57,8 +58,32 @@ void main() async {
   runApp(const ProviderScope(child: MyApp()));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this); // ← 등록
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this); // ← 해제
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      dio.interceptors.whereType<CustomInterceptor>().first.refreshIfNeeded();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

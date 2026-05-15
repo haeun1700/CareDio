@@ -10,6 +10,7 @@ DROP TABLE IF EXISTS public.batch CASCADE;
 DROP TABLE IF EXISTS public.config CASCADE;
 DROP TABLE IF EXISTS public.model CASCADE;
 DROP TABLE IF EXISTS public.hrv_bookmark CASCADE;
+DROP TABLE IF EXISTS public.sms_message CASCADE;
 DROP TABLE IF EXISTS public.emergency_contact CASCADE;
 DROP TABLE IF EXISTS public.medication_diary CASCADE;
 DROP TABLE IF EXISTS public.seizure_diary CASCADE;
@@ -229,6 +230,7 @@ CREATE TABLE public.hrv_bookmark (
     start_at   timestamp with time zone NOT NULL,
     end_at     timestamp with time zone NOT NULL,
     note       varchar(1000),
+    hrv_metric varchar(50),
     created_at timestamp with time zone DEFAULT now() NOT NULL
 ) USING tde_heap;
 
@@ -240,10 +242,46 @@ CREATE TABLE public.emergency_contact (
     phone_number varchar(20),
     relationship varchar(50),
     contact_name varchar(100),
-    created_at   timestamp with time zone DEFAULT now() NOT NULL
+    created_at   timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at   timestamp with time zone,
+    deleted_at   timestamp with time zone
 ) USING tde_heap;
 
 ALTER TABLE public.emergency_contact OWNER TO postgres;
+
+CREATE INDEX ix_emergency_contact_patient_id
+    ON public.emergency_contact (patient_id);
+
+CREATE TABLE public.sms_message (
+    id                   serial PRIMARY KEY,
+    patient_id            integer NOT NULL REFERENCES public.patient(id),
+    emergency_contact_id  integer REFERENCES public.emergency_contact(id),
+    to_number             varchar(20) NOT NULL,
+    message               text NOT NULL,
+    alert_page_url        text NOT NULL,
+    latitude              double precision NOT NULL,
+    longitude             double precision NOT NULL,
+    occurred_at           timestamp with time zone NOT NULL,
+    status                varchar(50) DEFAULT 'QUEUED'::character varying NOT NULL,
+    provider              varchar(50) DEFAULT 'solapi'::character varying NOT NULL,
+    task_id               varchar(155),
+    provider_response     text,
+    error_message         text,
+    sent_at               timestamp with time zone,
+    created_at            timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at            timestamp with time zone
+) USING tde_heap;
+
+ALTER TABLE public.sms_message OWNER TO postgres;
+
+CREATE INDEX ix_sms_message_patient_id
+    ON public.sms_message (patient_id);
+
+CREATE INDEX ix_sms_message_emergency_contact_id
+    ON public.sms_message (emergency_contact_id);
+
+CREATE INDEX ix_sms_message_status
+    ON public.sms_message (status);
 
 CREATE TABLE public.enum_code_group (
     group_code varchar(50) PRIMARY KEY,
@@ -284,6 +322,7 @@ INSERT INTO enum_code_group (group_code, group_name, is_use) VALUES
 ('MEDICATION_UNIT', '투약 단위', TRUE),
 ('ALERT_LEVEL', '알림 레벨', TRUE),
 ('ALERT_STATUS', '알림 상태', TRUE),
+('SMS_STATUS', 'SMS status', TRUE),
 ('SEIZURE_CATEGORY', '발작 카테고리', TRUE),
 ('SEIZURE_INTENSITY', '발작 강도', TRUE);
 
@@ -303,6 +342,10 @@ INSERT INTO enum_code_detail (group_code, group_code_detail, code_name) VALUES
 ('ALERT_STATUS', 'CREATED', '생성됨'),
 ('ALERT_STATUS', 'READ', '읽음'),
 ('ALERT_STATUS', 'DELETED', '삭제됨'),
+
+('SMS_STATUS', 'QUEUED', 'Queued'),
+('SMS_STATUS', 'SENT', 'Sent'),
+('SMS_STATUS', 'FAILED', 'Failed'),
 
 ('SEIZURE_CATEGORY', 'CONVULSIVE', '경련성'),
 ('SEIZURE_CATEGORY', 'NON_CONVULSIVE', '비경련성'),

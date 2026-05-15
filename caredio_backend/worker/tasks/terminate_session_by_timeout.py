@@ -17,11 +17,15 @@ from worker.task_common import acquire_session_complete_lock, release_session_co
 from packages.core.audit.log_helper import celery_step
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
-from packages.db.models.recording import RecordSession, Signal
+from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
 from packages.db.crud.caredio import update_session
 
 
-LIVE_STATUSES       = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
+LIVE_STATUSES = {
+    RecordSessionStatusEnum.RECORDING.value,
+    RecordSessionStatusEnum.TIMEOUT.value,
+    RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+}
 SESSION_TIMEOUT_SEC = 3600
 
 
@@ -93,7 +97,7 @@ def terminate_session_by_timeout(session_id: int):
             update_session(
                 db,
                 session_id,
-                status="TERMINATED_BY_TIMEOUT",
+                status=RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
                 end_at=datetime.now(timezone.utc),
             )
             celery_step("session_terminated_by_timeout", task_name=task_name, level="warning", session_id=session_id, prev_status=session.status)
@@ -102,7 +106,7 @@ def terminate_session_by_timeout(session_id: int):
                 event_type="SESSION_TERMINATED_BY_TIMEOUT",
                 data={
                     "session_id": session_id,
-                    "session_status": "TERMINATED_BY_TIMEOUT",
+                    "session_status": RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
                 },
             )
             publish_active_session_changed(db, session.patient_id, reason="SESSION_TERMINATED_BY_TIMEOUT")

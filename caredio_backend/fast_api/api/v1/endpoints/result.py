@@ -11,18 +11,19 @@ from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import access_log, access_step
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import get_db
-from packages.db.models.recording import RecordSession, Signal, Batch, Preprocessing
+from packages.db.models.recording import Batch, Preprocessing, RecordSession, RecordSessionStatusEnum, Signal
 from packages.db.models.analysis import Feature, PredictResult
 from packages.db.models.user import Doctor, Patient
 
 router = APIRouter()
 
 FINAL_SESSION_STATUSES = {
-    "COMPLETED",
-    "COMPLETED_WITH_GAP",
-    "COMPLETED_WITH_TIMEOUT",
-    "TERMINATED_BY_TIMEOUT",
-    "FAILED",
+    RecordSessionStatusEnum.COMPLETED.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_GAP.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value,
+    RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
+    RecordSessionStatusEnum.COMPLETED_AS_SUPERSEDED.value,
+    RecordSessionStatusEnum.FAILED.value,
 }
 
 
@@ -232,10 +233,11 @@ def get_result_list(
     sessions = db.query(RecordSession).filter(
         RecordSession.patient_id == patient_id,
         RecordSession.status.in_([
-            "COMPLETED",
-            "COMPLETED_WITH_GAP",
-            "COMPLETED_WITH_TIMEOUT",
-            "TERMINATED_BY_TIMEOUT",
+            RecordSessionStatusEnum.COMPLETED.value,
+            RecordSessionStatusEnum.COMPLETED_WITH_GAP.value,
+            RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value,
+            RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
+            RecordSessionStatusEnum.COMPLETED_AS_SUPERSEDED.value,
         ])
     ).order_by(RecordSession.created_at.desc()).all()
 
@@ -380,7 +382,7 @@ def get_result_detail(
             detail="해당 Recording에 대한 접근 권한이 없습니다.",
         )
 
-    if session.status == "RECORDING":
+    if session.status == RecordSessionStatusEnum.RECORDING.value:
         access_step(
             "api_result_detail",
             step="validation_failed",

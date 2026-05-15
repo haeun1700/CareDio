@@ -230,6 +230,7 @@ CREATE TABLE public.hrv_bookmark (
     start_at   timestamp with time zone NOT NULL,
     end_at     timestamp with time zone NOT NULL,
     note       varchar(1000),
+    hrv_metric varchar(50),
     created_at timestamp with time zone DEFAULT now() NOT NULL
 ) USING tde_heap;
 

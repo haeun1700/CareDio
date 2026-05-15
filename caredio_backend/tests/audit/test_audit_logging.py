@@ -76,6 +76,7 @@ from fast_api.api.dependencies import get_current_user
 from fast_api.main import app
 from packages.core.auth_user import AuthUser
 from packages.core.audit.log_helper import get_today_log_filename
+from packages.db.models.recording import RecordSessionStatusEnum
 from packages.db.session import get_db
 
 # ── 상수 ──────────────────────────────────────────────────────────────
@@ -148,6 +149,9 @@ def _session_start_patches():
     mock_batch.id = 1
     return mock_session, mock_batch, [
         patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient),
+        patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"),
+        patch(f"{_SESSION_MOD}._release_session_start_lock"),
+        patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None),
         patch(f"{_SESSION_MOD}.create_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.update_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.create_batch", return_value=mock_batch),
@@ -202,7 +206,7 @@ class TestNormalRequestAudit:
         mock_session = MagicMock()
         mock_session.id = SESSION_ID
         mock_session.patient_id = PATIENT_ID
-        mock_session.status = "RECORDING"
+        mock_session.status = RecordSessionStatusEnum.RECORDING.value
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
 
@@ -236,6 +240,9 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             resp = client.post("/api/v1/session/start", json={"fs": 250})
@@ -254,6 +261,9 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             client.post("/api/v1/session/start", json={"fs": 250})
@@ -272,6 +282,9 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
+             patch(f"{_SESSION_MOD}.get_session_blocking_start_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
             client.post("/api/v1/session/start", json={"fs": 250})
@@ -500,7 +513,7 @@ class TestSeqNoDuplicateLog:
         mock_session_obj = MagicMock()
         mock_session_obj.id = SESSION_ID
         mock_session_obj.patient_id = PATIENT_ID
-        mock_session_obj.status = "RECORDING"
+        mock_session_obj.status = RecordSessionStatusEnum.RECORDING.value
         mock_session_obj.end_at = None
         mock_patient = MagicMock()
         mock_patient.id = PATIENT_ID
@@ -553,7 +566,7 @@ class TestSeqNoDuplicateLog:
         """중복 seq_no는 audit DB에는 저장되지 않음 (send_record에 @access_log 없음)."""
         mock_session_obj = MagicMock()
         mock_session_obj.id = SESSION_ID
-        mock_session_obj.status = "RECORDING"
+        mock_session_obj.status = RecordSessionStatusEnum.RECORDING.value
         mock_session_obj.end_at = None
 
         mock_existing_signal = MagicMock()
@@ -1113,7 +1126,7 @@ class TestSignalTraceability:
         s = MagicMock()
         s.id = SESSION_ID
         s.patient_id = PATIENT_ID
-        s.status = "RECORDING"
+        s.status = RecordSessionStatusEnum.RECORDING.value
         s.end_at = None
         return s
 
