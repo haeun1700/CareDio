@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:caredio_frontend/features/auth/auth_token.dart';
+import 'package:caredio_frontend/routes/app_router.dart';
 import 'package:dio/dio.dart';
 import 'package:jwt_decoder/jwt_decoder.dart';
 import 'dart:io';
@@ -69,7 +70,7 @@ class CustomInterceptor extends Interceptor {
       await _doRefresh();
     } catch (e) {
       _clearTokens();
-      rethrow;
+      appRouter.go('/');
     }
   }
 
@@ -104,7 +105,7 @@ class CustomInterceptor extends Interceptor {
       _refreshCompleter!.complete();
     } catch (e) {
       _refreshCompleter!.completeError(e);
-      rethrow;
+      appRouter.go('/');
     } finally {
       _refreshCompleter = null;
     }
