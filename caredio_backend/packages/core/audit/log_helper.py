@@ -259,17 +259,7 @@ def task_audit_log(
 def _mark_session_failed_on_task_error(session_id: Any, task_name: str) -> None:
     if session_id is None:
         return
-    try:
-        from packages.db.session import SessionLocal
-        from packages.db.crud.caredio import update_session
-        db = SessionLocal()
-        try:
-            update_session(db, int(session_id), status="FAILED")
-            celery_step("session_marked_failed", task_name=task_name, level="error", session_id=session_id, reason="task_exception")
-        finally:
-            db.close()
-    except Exception as update_ex:
-        celery_step("session_mark_failed_error", task_name=task_name, level="error", session_id=session_id, error_type=update_ex.__class__.__name__, error_message=str(update_ex))
+    celery_step("session_task_failed_without_status_update", task_name=task_name, level="error", session_id=session_id, reason="task_exception")
 
 
 def _get_context_value(key: str) -> Any:
@@ -564,20 +554,24 @@ def _insert_success_audit(
         elapsed_ms=elapsed_ms,
     )
 
-    insert_audit_log(
-        keycloak_id=keycloak_id,
-        task_id=task_id,
-        request_id=request_id,
-        session_id=session_id,
-        task_name=task_name,
-        result=AuditResult.SUCCESS,
-        content=content,
-        access_log_path=get_today_log_filename(),
-        created_at=created_at,
-        completed_at=completed_at,
-        service_name="fastapi-server",
-    )
-    structlog.contextvars.unbind_contextvars("audit_content_extra")
+    try:
+        insert_audit_log(
+            keycloak_id=keycloak_id,
+            task_id=task_id,
+            request_id=request_id,
+            session_id=session_id,
+            task_name=task_name,
+            result=AuditResult.SUCCESS,
+            content=content,
+            access_log_path=get_today_log_filename(),
+            created_at=created_at,
+            completed_at=completed_at,
+            service_name="fastapi-server",
+        )
+    except Exception as audit_ex:
+        log.warning("audit_db_insert_failed", step="audit_insert_failed", task_name=task_name, result=AuditResult.SUCCESS, error_type=audit_ex.__class__.__name__, error_message=str(audit_ex))
+    finally:
+        structlog.contextvars.unbind_contextvars("audit_content_extra")
 
 
 def _log_failure_and_insert_audit(
@@ -634,17 +628,21 @@ def _log_failure_and_insert_audit(
         elapsed_ms=elapsed_ms,
     )
 
-    insert_audit_log(
-        keycloak_id=keycloak_id,
-        task_id=task_id,
-        request_id=request_id,
-        session_id=session_id,
-        task_name=task_name,
-        result=AuditResult.FAILED,
-        content=content,
-        access_log_path=get_today_log_filename(),
-        created_at=created_at,
-        completed_at=completed_at,
-        service_name="fastapi-server",
-    )
-    structlog.contextvars.unbind_contextvars("audit_content_extra")
+    try:
+        insert_audit_log(
+            keycloak_id=keycloak_id,
+            task_id=task_id,
+            request_id=request_id,
+            session_id=session_id,
+            task_name=task_name,
+            result=AuditResult.FAILED,
+            content=content,
+            access_log_path=get_today_log_filename(),
+            created_at=created_at,
+            completed_at=completed_at,
+            service_name="fastapi-server",
+        )
+    except Exception as audit_ex:
+        log.warning("audit_db_insert_failed", step="audit_insert_failed", task_name=task_name, result=AuditResult.FAILED, error_type=audit_ex.__class__.__name__, error_message=str(audit_ex))
+    finally:
+        structlog.contextvars.unbind_contextvars("audit_content_extra")

@@ -31,12 +31,12 @@ def _build_session_result_data(
     session: RecordSession,
 ) -> dict:
     features = db.query(Feature, Preprocessing).join(
-        Preprocessing, Feature.id == Preprocessing.id
-    ).join(
-        Batch, Preprocessing.id == Batch.id
+        Batch, Feature.id == Batch.id
+    ).outerjoin(
+        Preprocessing, Preprocessing.id == Batch.id
     ).filter(
         Batch.session_id == session.id,
-    ).order_by(Preprocessing.measured_at).all()
+    ).order_by(Feature.id).all()
 
     return {
         "session_id": session.id,
@@ -46,8 +46,8 @@ def _build_session_result_data(
         "status": session.status,
         "features": [
             {
-                "measured_at": utc_isoformat(prep.measured_at),
-                **feat.features,
+                "measured_at": utc_isoformat(prep.measured_at) if prep else None,
+                **(feat.features or {}),
             }
             for feat, prep in features
         ],
