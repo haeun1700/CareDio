@@ -10,7 +10,8 @@ from packages.core.config import settings
 # "tasks" Celery 인스턴스의 이름
 celery_app = Celery(
     "tasks",
-    broker=settings.CELERY_BROKER_URL
+    broker=settings.CELERY_BROKER_URL,
+    backend=settings.CELERY_BACKEND_URL,
 )
 
 

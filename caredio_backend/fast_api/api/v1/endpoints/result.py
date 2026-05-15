@@ -22,6 +22,7 @@ FINAL_SESSION_STATUSES = {
     "COMPLETED_WITH_GAP",
     "COMPLETED_WITH_TIMEOUT",
     "TERMINATED_BY_TIMEOUT",
+    "COMPLETED_AS_SUPERSEDED",
     "FAILED",
 }
 
@@ -236,6 +237,7 @@ def get_result_list(
             "COMPLETED_WITH_GAP",
             "COMPLETED_WITH_TIMEOUT",
             "TERMINATED_BY_TIMEOUT",
+            "COMPLETED_AS_SUPERSEDED",
         ])
     ).order_by(RecordSession.created_at.desc()).all()
 

@@ -16,6 +16,8 @@ from ..session import Base
 #     COMPLETED_WITH_GAP = "COMPLETED_WITH_GAP"
 #     FAILED = "FAILED"
 #     TERMINATED_BY_TIMEOUT = "TERMINATED_BY_TIMEOUT"
+#     SUPERSEDING = "SUPERSEDING"
+#     COMPLETED_AS_SUPERSEDED = "COMPLETED_AS_SUPERSEDED"
 
 
 # class SignalStatusEnum(str, enum.Enum):

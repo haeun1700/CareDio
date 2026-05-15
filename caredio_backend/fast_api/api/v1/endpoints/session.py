@@ -10,6 +10,7 @@ from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 from starlette import status
@@ -45,6 +46,8 @@ router = APIRouter()
 MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
 SESSION_MARK_TIMEOUT_SEC = 60
 SIGNAL_UNRELIABLE_THRESHOLD_SEC = 5
+SESSION_REPLACEMENT_SUPERSEDING_STATUS = "SUPERSEDING"
+SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC = 120
 
 
 def _is_sha256_hex(value: str) -> bool:
@@ -63,6 +66,114 @@ def _schedule_session_mark_timeout(session_id: int) -> None:
         countdown=SESSION_MARK_TIMEOUT_SEC,
     )
     redis.set(key, result.id, ex=SESSION_MARK_TIMEOUT_SEC + 60)
+
+
+def _cancel_session_mark_timeout(session_id: int) -> None:
+    redis = get_redis_buffer()
+    key = f"{MARK_TIMEOUT_TASK_PREFIX}{session_id}"
+    old_task_id = redis.get(key)
+    if old_task_id:
+        celery_app.control.revoke(old_task_id.decode())
+        redis.delete(key)
+
+
+def _replacement_close_status(session_status: str) -> str:
+    return SESSION_REPLACEMENT_SUPERSEDING_STATUS
+
+
+def _close_existing_session_before_replacement(db: Session, patient_id: int) -> None:
+    existing_session = get_active_session_by_patient(db, patient_id)
+    if existing_session is None:
+        return
+
+    previous_status = existing_session.status
+    close_status = _replacement_close_status(previous_status)
+    _cancel_session_mark_timeout(existing_session.id)
+
+    last_signal = get_last_signal(db, existing_session.id)
+    final_seq_no = last_signal.seq_no if last_signal else None
+    update_session(
+        db,
+        existing_session.id,
+        status=close_status,
+        end_at=datetime.now(timezone.utc),
+        final_seq_no=final_seq_no,
+    )
+
+    access_step(
+        "api_session_start",
+        step="existing_session_close_started",
+        task_name="session.start",
+        level="warning",
+        patient_id=patient_id,
+        closing_session_id=existing_session.id,
+        prev_status=previous_status,
+        close_status=close_status,
+        final_seq_no=final_seq_no,
+    )
+
+    result = complete_session.apply_async(args=[existing_session.id])
+    try:
+        result.get(timeout=SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC)
+    except CeleryTimeoutError as ex:
+        access_step(
+            "api_session_start",
+            step="existing_session_close_timeout",
+            task_name="session.start",
+            level="error",
+            patient_id=patient_id,
+            closing_session_id=existing_session.id,
+            close_status=close_status,
+            timeout_sec=SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Previous session is still closing. Please retry shortly.",
+        ) from ex
+    except Exception as ex:
+        access_step(
+            "api_session_start",
+            step="existing_session_close_failed",
+            task_name="session.start",
+            level="exception",
+            patient_id=patient_id,
+            closing_session_id=existing_session.id,
+            close_status=close_status,
+            error_type=ex.__class__.__name__,
+            error_message=str(ex),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to close previous session.",
+        ) from ex
+
+    db.refresh(existing_session)
+    if existing_session.status == SESSION_REPLACEMENT_SUPERSEDING_STATUS:
+        access_step(
+            "api_session_start",
+            step="existing_session_close_incomplete",
+            task_name="session.start",
+            level="error",
+            patient_id=patient_id,
+            closing_session_id=existing_session.id,
+            close_status=close_status,
+            current_status=existing_session.status,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Previous session close has not completed. Please retry shortly.",
+        )
+
+    access_step(
+        "api_session_start",
+        step="existing_session_close_completed",
+        task_name="session.start",
+        patient_id=patient_id,
+        closed_session_id=existing_session.id,
+        close_status=close_status,
+        completed_status=existing_session.status,
+        final_seq_no=final_seq_no,
+    )
 
 
 def _get_signal_window_count(db: Session) -> int:
@@ -286,6 +397,7 @@ def start_record(
     try:
         patient = _get_current_patient(db, current_user)
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
+        _close_existing_session_before_replacement(db, patient.id)
 
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
         session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")

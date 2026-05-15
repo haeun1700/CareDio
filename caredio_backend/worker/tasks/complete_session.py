@@ -5,7 +5,7 @@ from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
-from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock, acquire_session_complete_lock, release_session_complete_lock
+from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
@@ -24,6 +24,9 @@ def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, 
     """Return the target status and whether it waits for S3 migration."""
     if session_status == "TERMINATED_BY_TIMEOUT":
         return "TERMINATED_BY_TIMEOUT", False
+
+    if session_status == "SUPERSEDING":
+        return "COMPLETED_AS_SUPERSEDED", False
 
     if session_status == "COMPLETING":
         return ("COMPLETED_WITH_GAP" if has_gap else "COMPLETED"), False
