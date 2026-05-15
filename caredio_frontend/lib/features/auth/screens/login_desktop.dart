@@ -149,13 +149,7 @@ class _LoginDesktopState extends State<LoginDesktop> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset('assets/images/logo.png'),
-              Text(
-                'Caredio',
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineLarge?.copyWith(color: Colors.black),
-              ),
+              Image.asset('assets/images/logo.png', width: 200),
               const SizedBox(height: 32),
 
               SizedBox(
