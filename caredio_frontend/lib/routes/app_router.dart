@@ -8,6 +8,7 @@ import 'package:caredio_frontend/features/patient/record/screens/medication_diar
 import 'package:caredio_frontend/features/patient/record/screens/log_complete_screen.dart';
 import 'package:caredio_frontend/features/patient/record/screens/seizure_diary_entry_detail_screen.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/routes/seizure_log_routes.dart';
+import 'package:caredio_frontend/features/patient/setting/emergency_contact/routes/emergency_contact_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -16,6 +17,7 @@ final GoRouter appRouter = GoRouter(
   routes: [
     GoRoute(path: '/', builder: (context, state) => const LoginScreen()),
     ...seizureLogRoutes,
+    ...emergencyContactRoutes,
     GoRoute(
       path: '/patients',
       builder: (context, state) => const PatientListScreen(),

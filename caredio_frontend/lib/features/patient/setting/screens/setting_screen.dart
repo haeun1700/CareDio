@@ -79,6 +79,21 @@ class _SettingScreenState extends State<SettingScreen> {
                       child: const Text('전송 이력 확인하기'),
                     ),
 
+                    SizedBox(height: 20),
+                    Row(
+                      children: [
+                        const Text('비상연락망', style: TextStyle(fontSize: 16)),
+                        Spacer(),
+                        GestureDetector(
+                          onTap: () {
+                            context.push('/emergency-contact/create');
+                          },
+                          child: Text('추가'),
+                        ),
+                      ],
+                    ),
+
+                    SizedBox(height: 20),
                     const SizedBox(height: 80),
                     SizedBox(
                       height: 52,
