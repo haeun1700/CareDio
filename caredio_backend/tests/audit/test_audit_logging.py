@@ -148,6 +148,8 @@ def _session_start_patches():
     mock_batch.id = 1
     return mock_session, mock_batch, [
         patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient),
+        patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"),
+        patch(f"{_SESSION_MOD}._release_session_start_lock"),
         patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None),
         patch(f"{_SESSION_MOD}.create_session", return_value=mock_session),
         patch(f"{_SESSION_MOD}.update_session", return_value=mock_session),
@@ -237,6 +239,8 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
              patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
@@ -256,6 +260,8 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
              patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 
@@ -275,6 +281,8 @@ class TestErrorAudit:
 
         with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit, \
              patch(f"{_SESSION_MOD}.get_patient_by_keycloak_id", return_value=mock_patient), \
+             patch(f"{_SESSION_MOD}._acquire_session_start_lock", return_value="test-lock"), \
+             patch(f"{_SESSION_MOD}._release_session_start_lock"), \
              patch(f"{_SESSION_MOD}.get_active_session_by_patient", return_value=None), \
              patch(f"{_SESSION_MOD}.create_session", side_effect=err):
 

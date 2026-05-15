@@ -54,7 +54,7 @@ def get_active_session_by_patient(db: Session, patient_id: int) -> Optional[Reco
     if latest_session is None:
         return None
 
-    if latest_session.status in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"):
+    if latest_session.status in ("RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING", "SUPERSEDING"):
         return latest_session
 
     return None

@@ -4,14 +4,15 @@ import structlog
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 from packages.core.audit.log_helper import access_log, access_step
 from packages.core.datetime_utils import ensure_aware_utc, utc_isoformat
 from packages.core.hash_util import compute_sha256_from_bytes
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 
 import numpy as np
-from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -44,10 +45,12 @@ from packages.schemas.session import (
 router = APIRouter()
 
 MARK_TIMEOUT_TASK_PREFIX = "mark_timeout_task:"
+SESSION_START_LOCK_PREFIX = "session_start_lock:"
+SESSION_START_LOCK_TTL_SEC = 30
+SESSION_START_RETRY_AFTER_SEC = 2
 SESSION_MARK_TIMEOUT_SEC = 60
 SIGNAL_UNRELIABLE_THRESHOLD_SEC = 5
 SESSION_REPLACEMENT_SUPERSEDING_STATUS = "SUPERSEDING"
-SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC = 120
 
 
 def _is_sha256_hex(value: str) -> bool:
@@ -77,17 +80,76 @@ def _cancel_session_mark_timeout(session_id: int) -> None:
         redis.delete(key)
 
 
-def _replacement_close_status(session_status: str) -> str:
-    return SESSION_REPLACEMENT_SUPERSEDING_STATUS
+def _session_start_lock_key(patient_id: int) -> str:
+    return f"{SESSION_START_LOCK_PREFIX}{patient_id}"
 
 
-def _close_existing_session_before_replacement(db: Session, patient_id: int) -> None:
+def _acquire_session_start_lock(patient_id: int) -> str | None:
+    holder = str(uuid4())
+    acquired = get_redis_buffer().set(
+        _session_start_lock_key(patient_id),
+        holder,
+        nx=True,
+        ex=SESSION_START_LOCK_TTL_SEC,
+    )
+    return holder if acquired else None
+
+
+def _release_session_start_lock(patient_id: int, holder: str | None) -> None:
+    if holder is None:
+        return
+    redis = get_redis_buffer()
+    key = _session_start_lock_key(patient_id)
+    current_holder = redis.get(key)
+    if isinstance(current_holder, bytes):
+        current_holder = current_holder.decode()
+    if current_holder == holder:
+        redis.delete(key)
+
+
+def _replacement_in_progress_response(session_id: int) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        headers={"Retry-After": str(SESSION_START_RETRY_AFTER_SEC)},
+        content={
+            "status": "pending",
+            "code": "PREVIOUS_SESSION_CLOSING",
+            "message": "Previous session is closing. Retry session start shortly.",
+            "data": {
+                "closing_session_id": session_id,
+                "session_status": SESSION_REPLACEMENT_SUPERSEDING_STATUS,
+                "retry_after_sec": SESSION_START_RETRY_AFTER_SEC,
+            },
+        },
+    )
+
+
+def _start_conflict(message: str, *, patient_id: int, reason: str) -> None:
+    access_step(
+        "api_session_start",
+        step="session_start_conflict",
+        task_name="session.start",
+        level="warning",
+        patient_id=patient_id,
+        reason=reason,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=message,
+    )
+
+
+def _close_existing_session_before_replacement(db: Session, patient_id: int) -> JSONResponse | None:
     existing_session = get_active_session_by_patient(db, patient_id)
     if existing_session is None:
         return
 
     previous_status = existing_session.status
-    close_status = _replacement_close_status(previous_status)
+    close_status = SESSION_REPLACEMENT_SUPERSEDING_STATUS
+
+    if previous_status == close_status:
+        return _replacement_in_progress_response(existing_session.id)
+
     _cancel_session_mark_timeout(existing_session.id)
 
     last_signal = get_last_signal(db, existing_session.id)
@@ -112,68 +174,18 @@ def _close_existing_session_before_replacement(db: Session, patient_id: int) -> 
         final_seq_no=final_seq_no,
     )
 
-    result = complete_session.apply_async(args=[existing_session.id])
-    try:
-        result.get(timeout=SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC)
-    except CeleryTimeoutError as ex:
-        access_step(
-            "api_session_start",
-            step="existing_session_close_timeout",
-            task_name="session.start",
-            level="error",
-            patient_id=patient_id,
-            closing_session_id=existing_session.id,
-            close_status=close_status,
-            timeout_sec=SESSION_REPLACEMENT_COMPLETE_TIMEOUT_SEC,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Previous session is still closing. Please retry shortly.",
-        ) from ex
-    except Exception as ex:
-        access_step(
-            "api_session_start",
-            step="existing_session_close_failed",
-            task_name="session.start",
-            level="exception",
-            patient_id=patient_id,
-            closing_session_id=existing_session.id,
-            close_status=close_status,
-            error_type=ex.__class__.__name__,
-            error_message=str(ex),
-        )
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to close previous session.",
-        ) from ex
-
-    db.refresh(existing_session)
-    if existing_session.status == SESSION_REPLACEMENT_SUPERSEDING_STATUS:
-        access_step(
-            "api_session_start",
-            step="existing_session_close_incomplete",
-            task_name="session.start",
-            level="error",
-            patient_id=patient_id,
-            closing_session_id=existing_session.id,
-            close_status=close_status,
-            current_status=existing_session.status,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Previous session close has not completed. Please retry shortly.",
-        )
-
+    complete_session.apply_async(args=[existing_session.id])
+    publish_active_session_changed(db, patient_id, reason="SESSION_SUPERSEDING")
     access_step(
         "api_session_start",
-        step="existing_session_close_completed",
+        step="existing_session_close_enqueued",
         task_name="session.start",
         patient_id=patient_id,
-        closed_session_id=existing_session.id,
+        closing_session_id=existing_session.id,
         close_status=close_status,
-        completed_status=existing_session.status,
         final_seq_no=final_seq_no,
     )
+    return _replacement_in_progress_response(existing_session.id)
 
 
 def _get_signal_window_count(db: Session) -> int:
@@ -394,10 +406,23 @@ def start_record(
     structlog.contextvars.bind_contextvars(keycloak_id=current_user.sub)
 
     session = None
+    patient_id = None
+    session_start_lock_holder = None
     try:
         patient = _get_current_patient(db, current_user)
+        patient_id = patient.id
         structlog.contextvars.bind_contextvars(patient_id=patient.id)
-        _close_existing_session_before_replacement(db, patient.id)
+        session_start_lock_holder = _acquire_session_start_lock(patient.id)
+        if session_start_lock_holder is None:
+            _start_conflict(
+                "Session start is already being processed. Please retry shortly.",
+                patient_id=patient.id,
+                reason="SESSION_START_LOCKED",
+            )
+
+        replacement_response = _close_existing_session_before_replacement(db, patient.id)
+        if replacement_response is not None:
+            return replacement_response
 
         # 1. 세션 생성 (upload_type / batch_duration은 현재 고정값)
         session = create_session(db, patient_id=patient.id, fs=body.fs, upload_type="STREAM")
@@ -436,6 +461,8 @@ def start_record(
         access_step("api_session_start", step="system_error", task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
+        if patient_id is not None:
+            _release_session_start_lock(patient_id, session_start_lock_holder)
         structlog.contextvars.clear_contextvars()
 
 
