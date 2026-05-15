@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +24,35 @@ class _EmergencyContactCreateScreenState
     return nameController.text.trim().isNotEmpty &&
         phoneController.text.trim().isNotEmpty &&
         selectedRelation.isNotEmpty;
+  }
+
+  Future<void> createEmergencyContact() async {
+    try {
+      await dio.post(
+        '/api/v1/emergency-contacts',
+        data: {
+          "contact_name": nameController.text.trim(),
+          "phone_number": phoneController.text.trim(),
+          "relationship": selectedRelation,
+        },
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('비상 연락처가 등록되었습니다.')));
+
+      Navigator.pop(context);
+    } catch (e) {
+      debugPrint('비상 연락처 등록 실패: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('비상 연락처 등록에 실패했습니다.')));
+    }
   }
 
   @override
@@ -96,7 +126,7 @@ class _EmergencyContactCreateScreenState
                   ),
                   onPressed: isFormValid
                       ? () {
-                          // TODO: 등록 API 연결
+                          createEmergencyContact();
                         }
                       : null,
                   child: Text(
