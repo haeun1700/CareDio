@@ -9,6 +9,10 @@ final List<RouteBase> emergencyContactRoutes = [
   ),
   GoRoute(
     path: '/emergency-contact/detail',
-    builder: (context, state) => const EmergencyContactDetailScreen(),
+    builder: (context, state) {
+      final contact = state.extra as Map<String, dynamic>;
+
+      return EmergencyContactDetailScreen(contact: contact);
+    },
   ),
 ];
