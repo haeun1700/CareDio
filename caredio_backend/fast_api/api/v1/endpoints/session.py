@@ -456,9 +456,6 @@ def start_record(
     except HTTPException:
         raise
     except Exception as ex:
-        # batch/preprocessing 생성 실패 시 orphan session 정리
-        if session:
-            update_session(db, session.id, status=RecordSessionStatusEnum.FAILED.value)
         access_step("api_session_start", step="system_error", task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:

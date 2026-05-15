@@ -32,6 +32,7 @@ os.environ.setdefault("KEYCLOAK_AUDIENCE", "oceansbio-backend")
 from fast_api.api.v1.endpoints.audit import get_audit_logs
 from fast_api.api.v1.endpoints.assignments.patient_assignment import assign_patient
 from packages.core.auth_user import AuthUser
+from packages.core.audit.log_helper import access_log
 from packages.schemas.assignments.patient_assignment import PatientAssignmentRequest
 
 
@@ -63,8 +64,19 @@ def test_audit_list_uses_common_access_log():
     request = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
 
     with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
-        response = get_audit_logs(request=request, keycloak_id=None, session_id=None, task_name=None, service_name=None, from_dt=None, to_dt=None, skip=0, limit=50, audit_db=audit_db)
+        response = get_audit_logs(request=request, keycloak_id=None, session_id=None, task_name=None, service_name=None, result=None, from_dt=None, to_dt=None, skip=0, limit=50, audit_db=audit_db)
 
     assert response["total"] == 0
     assert mock_audit.call_count == 1
     assert mock_audit.call_args.kwargs["task_name"] == "audit.list"
+
+
+def test_access_log_does_not_fail_request_when_audit_db_insert_fails():
+    @access_log(task_name="test.audit_down")
+    def endpoint():
+        return {"status": "success"}
+
+    with patch("packages.core.audit.audit_log.insert_audit_log", side_effect=RuntimeError("audit db down")):
+        response = endpoint()
+
+    assert response == {"status": "success"}
