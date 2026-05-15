@@ -18,12 +18,26 @@ from packages.core.audit.log_helper import celery_step
 from packages.core.config import settings
 from packages.core.datetime_utils import utc_isoformat
 from packages.db.session import SessionLocal
-from packages.db.models.recording import RecordSession, Signal, Batch
+from packages.db.models.recording import Batch, RecordSession, RecordSessionStatusEnum, Signal
 from packages.db.models.analysis import Feature
 
-ACTIVE_STATUSES     = {"RECORDING", "TIMEOUT", "TIMEOUT_PROCESSING"}
-COMPLETING_STATUSES = {"COMPLETING", "COMPLETING_WITH_TIMEOUT", "SUPERSEDING"}
-STUCK_STATUSES      = {"COMPLETED", "COMPLETED_WITH_GAP", "COMPLETED_WITH_TIMEOUT", "TERMINATED_BY_TIMEOUT", "COMPLETED_AS_SUPERSEDED"}
+ACTIVE_STATUSES = {
+    RecordSessionStatusEnum.RECORDING.value,
+    RecordSessionStatusEnum.TIMEOUT.value,
+    RecordSessionStatusEnum.TIMEOUT_PROCESSING.value,
+}
+COMPLETING_STATUSES = {
+    RecordSessionStatusEnum.COMPLETING.value,
+    RecordSessionStatusEnum.COMPLETING_WITH_TIMEOUT.value,
+    RecordSessionStatusEnum.SUPERSEDING.value,
+}
+STUCK_STATUSES = {
+    RecordSessionStatusEnum.COMPLETED.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_GAP.value,
+    RecordSessionStatusEnum.COMPLETED_WITH_TIMEOUT.value,
+    RecordSessionStatusEnum.TERMINATED_BY_TIMEOUT.value,
+    RecordSessionStatusEnum.COMPLETED_AS_SUPERSEDED.value,
+}
 RECOVERY_STATUSES   = ACTIVE_STATUSES | COMPLETING_STATUSES
 TASK_NAME = "celery.auto_recovery"
 
@@ -142,7 +156,7 @@ def _recover_session(db, session) -> None:
         celery_app.send_task("worker.tasks.complete_session", args=[session.id])
 
     # 신호 0개 RECORDING 세션: mark_session_timeout 재스케줄
-    if session.status == "RECORDING" and not non_lost_signals:
+    if session.status == RecordSessionStatusEnum.RECORDING.value and not non_lost_signals:
         celery_app.send_task("worker.tasks.mark_session_timeout", args=[session.id], countdown=60)
 
     # 활성 세션: terminate_session_by_timeout 재스케줄 (task 소멸 대비 안전망)

@@ -262,9 +262,10 @@ def _mark_session_failed_on_task_error(session_id: Any, task_name: str) -> None:
     try:
         from packages.db.session import SessionLocal
         from packages.db.crud.caredio import update_session
+        from packages.db.models.recording import RecordSessionStatusEnum
         db = SessionLocal()
         try:
-            update_session(db, int(session_id), status="FAILED")
+            update_session(db, int(session_id), status=RecordSessionStatusEnum.FAILED.value)
             celery_step("session_marked_failed", task_name=task_name, level="error", session_id=session_id, reason="task_exception")
         finally:
             db.close()
