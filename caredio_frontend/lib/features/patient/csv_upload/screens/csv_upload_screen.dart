@@ -63,6 +63,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
       uploadProgress = 0.0;
       myChartData.clear();
       startTime = DateTime.now();
+      remainingTimeText = "세션 생성 중..."; // 준비 상태 표시
     });
 
     int? sessionId;
@@ -70,17 +71,12 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
     const chunkSize = 2500;
 
     try {
-      final userId = AuthService.currentUser?.id;
-      final sessionRes = await dio.post(
-        '/api/v1/session/start',
-        data: {'patient_id': userId, 'fs': 250},
-      );
+      // ✅ await 추가, 중복 dio.post 제거
+      sessionId = await _createSessionWithRetry();
 
-      sessionId = sessionRes.data['session_id'];
       final file = File(_selectedFilePath!);
       final lines = await file.readAsLines();
 
-      //  파싱을 for 루프 전에 한 번만
       final parsed = lines
           .asMap()
           .entries
@@ -116,7 +112,6 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         final endIdx = (startIdx + chunkSize).clamp(0, lines.length) as int;
         if (startIdx >= lines.length) break;
 
-        // 그래프 업데이트 - 최근 500개
         setState(() {
           final graphEnd =
               (startIdx + chunkSize).clamp(0, parsed.length) as int;
@@ -170,6 +165,65 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
         isStarted = false;
       });
     }
+  }
+
+  Future<int> _createSessionWithRetry() async {
+    const int maxRetry = 10;
+
+    for (int attempt = 0; attempt < maxRetry; attempt++) {
+      try {
+        final userId = AuthService.currentUser?.id;
+
+        final response = await dio.post(
+          '/api/v1/session/start',
+          data: {'patient_id': userId, 'fs': 250},
+          options: Options(
+            validateStatus: (status) {
+              return status != null &&
+                  (status == 200 || status == 202 || status == 409);
+            },
+          ),
+        );
+
+        // 200 -> 정상 세션 생성 완료
+        if (response.statusCode == 200) {
+          final sessionId = response.data['session_id'];
+
+          setState(() {
+            remainingTimeText = "세션 생성 완료";
+          });
+
+          return sessionId;
+        }
+
+        // 202 -> 이전 세션 종료 중
+        if (response.statusCode == 202) {
+          final retryAfter = response.data['data']?['retry_after_sec'] ?? 2;
+
+          setState(() {
+            remainingTimeText = "이전 세션 정리 중... ${retryAfter}초 후 재시도";
+          });
+
+          await Future.delayed(Duration(seconds: retryAfter));
+          continue;
+        }
+
+        // 409 -> 이미 다른 start 처리 중
+        if (response.statusCode == 409) {
+          setState(() {
+            remainingTimeText = "세션 생성 요청 처리 중...";
+          });
+
+          await Future.delayed(const Duration(seconds: 1));
+          continue;
+        }
+      } catch (e) {
+        debugPrint('세션 생성 실패: $e');
+        rethrow;
+      }
+    }
+
+    throw Exception('세션 생성 재시도 초과');
   }
 
   @override
