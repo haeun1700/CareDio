@@ -101,8 +101,14 @@ class _SettingScreenState extends State<SettingScreen> {
                         const Text('비상연락망', style: TextStyle(fontSize: 16)),
                         Spacer(),
                         GestureDetector(
-                          onTap: () {
-                            context.push('/emergency-contact/create');
+                          onTap: () async {
+                            final result = await context.push(
+                              '/emergency-contact/create',
+                            );
+
+                            if (result == true) {
+                              _loadData();
+                            }
                           },
                           child: Text('추가'),
                         ),
@@ -118,11 +124,15 @@ class _SettingScreenState extends State<SettingScreen> {
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: GestureDetector(
-                              onTap: () {
-                                context.push(
+                              onTap: () async {
+                                final result = await context.push(
                                   '/emergency-contact/detail',
                                   extra: contact,
                                 );
+
+                                if (result == true) {
+                                  _loadData();
+                                }
                               },
                               child: Container(
                                 width: double.infinity,
