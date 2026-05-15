@@ -119,7 +119,7 @@ class _SettingScreenState extends State<SettingScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: GestureDetector(
                               onTap: () {
-                                // TODO: 상세 페이지 이동
+                                context.push('/emergency-contact/detail');
                               },
                               child: Container(
                                 width: double.infinity,
