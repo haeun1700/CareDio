@@ -89,8 +89,7 @@ class _RecordScreenState extends State<RecordScreen> {
           isrecord = diaryEntries.isNotEmpty;
         });
       }
-    } on DioError catch (e) {
-      // DioError는 최신버전에서 DioException으로 변경됨
+    } on DioException catch (e) {
       debugPrint('Dio Error: ${e.message}');
     } catch (e) {
       debugPrint('Unexpected Error: $e');
