@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:caredio_frontend/features/auth/auth_service.dart';
@@ -19,7 +20,7 @@ class DesktopLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: child,
+      body: Container(color: AppColors.pptBackground, child: child),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showSettingsDialog(context),
         backgroundColor: Colors.white,
