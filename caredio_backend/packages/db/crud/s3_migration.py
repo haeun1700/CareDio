@@ -333,27 +333,16 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
                 raise FileNotFoundError(f"Raw signal file not found: {signal.file_path}")
 
             s3_key = _build_s3_key("raw", session_id, local_path.name, session.start_at if session else None)
-
             celery_step("raw_upload_candidate", task_name=TASK_NAME, level="debug", session_id=session_id, signal_id=signal.id, seq_no=signal.seq_no, local_path=str(local_path), s3_key=s3_key)
-
-            migrate_file_to_s3(
-                local_path=str(local_path),
-                s3_key=s3_key,
-                expected_hash=signal.hash,
-                target_id=f"signal_id={signal.id}",
-            )
-
+            migrate_file_to_s3(local_path=str(local_path), s3_key=s3_key, expected_hash=signal.hash, target_id=f"signal_id={signal.id}")
             signal.file_path = s3_key
             commit_started = time.perf_counter()
             db.commit()
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             _delete_uploaded_local_file(str(local_path), session_id=session_id, target_type="raw", target_id=signal.id)
-
-            celery_step("raw_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, signal_id=signal.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
-
+            celery_step("raw_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, signal_id=signal.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
             success_count += 1
             raw_uploaded += 1
-
         except Exception as ex:
             db.rollback()
             failed_count += 1
@@ -361,34 +350,6 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             failed_items.append({"type": "raw", "id": signal.id, "error": str(ex)})
             celery_step("signal_migration_failed", task_name=TASK_NAME, level="error", signal_id=signal.id, error_type=ex.__class__.__name__, error_message=str(ex))
 
-<<<<<<< HEAD
-    raw_succeeded, raw_job_failed = _upload_jobs_concurrently(raw_jobs, session_id=session_id, target_type="raw")
-    if raw_job_failed:
-        failed_count += len(raw_job_failed)
-        raw_failed += len(raw_job_failed)
-        failed_items.extend(raw_job_failed)
-
-    if raw_succeeded:
-        try:
-            for job in raw_succeeded:
-                db.query(Signal).filter(Signal.id == job["id"]).update({"file_path": job["s3_key"]})
-            commit_started = time.perf_counter()
-            db.commit()
-            db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
-            for job in raw_succeeded:
-                _delete_uploaded_local_file(job["local_path"], session_id=session_id, target_type="raw", target_id=job["id"])
-                celery_step("raw_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, signal_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
-            success_count += len(raw_succeeded)
-            raw_uploaded += len(raw_succeeded)
-        except Exception as ex:
-            db.rollback()
-            failed_count += len(raw_succeeded)
-            raw_failed += len(raw_succeeded)
-            failed_items.extend({"type": "raw", "id": job["id"], "error": f"DB update failed after S3 upload: {ex}"} for job in raw_succeeded)
-            celery_step("raw_db_update_batch_failed", task_name=TASK_NAME, level="error", session_id=session_id, count=len(raw_succeeded), error_type=ex.__class__.__name__, error_message=str(ex))
-
-=======
->>>>>>> ed21653d7f1877537eff82191e1384528056c618
     # 4. preprocessed 파일 S3 이관
     # file_path NULL인 row도 placeholder 대상이므로 반드시 포함한다.
     preprocessings = (
@@ -440,23 +401,14 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             s3_key = _build_s3_key("preprocessed", session_id, Path(selected_path).name, session.start_at if session else None)
 
             celery_step("preprocessed_upload_candidate", task_name=TASK_NAME, level="debug", session_id=session_id, preprocessing_id=prep.id, local_path=selected_path, s3_key=s3_key)
-
-            migrate_file_to_s3(
-                local_path=selected_path,
-                s3_key=s3_key,
-                expected_hash=expected_hash,
-                target_id=f"preprocessing_id={prep.id}",
-            )
-
+            migrate_file_to_s3(local_path=selected_path, s3_key=s3_key, expected_hash=expected_hash, target_id=f"preprocessing_id={prep.id}")
             prep.file_path = s3_key
             prep.hash = expected_hash
             commit_started = time.perf_counter()
             db.commit()
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             _delete_uploaded_local_file(selected_path, session_id=session_id, target_type="preprocessed", target_id=prep.id)
-
-            celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, preprocessing_id=prep.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
-
+            celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, preprocessing_id=prep.id, s3_key=s3_key, db_commit_elapsed_ms=db_commit_elapsed_ms)
             success_count += 1
             preprocessed_uploaded += 1
 
@@ -468,36 +420,6 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
 
             celery_step("preprocessing_migration_failed", task_name=TASK_NAME, level="error", session_id=session_id, preprocessing_id=prep.id, error_type=ex.__class__.__name__, error_message=str(ex))
 
-<<<<<<< HEAD
-    # 5. preprocessed upload results
-    preprocessed_succeeded, preprocessed_job_failed = _upload_jobs_concurrently(preprocessed_jobs, session_id=session_id, target_type="preprocessed")
-    if preprocessed_job_failed:
-        failed_count += len(preprocessed_job_failed)
-        preprocessed_failed += len(preprocessed_job_failed)
-        failed_items.extend(preprocessed_job_failed)
-
-    if preprocessed_succeeded:
-        try:
-            for job in preprocessed_succeeded:
-                db.query(Preprocessing).filter(Preprocessing.id == job["id"]).update({"file_path": job["s3_key"], "hash": job["expected_hash"]})
-            commit_started = time.perf_counter()
-            db.commit()
-            db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
-            for job in preprocessed_succeeded:
-                _delete_uploaded_local_file(job["local_path"], session_id=session_id, target_type="preprocessed", target_id=job["id"])
-                celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, preprocessing_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
-            success_count += len(preprocessed_succeeded)
-            preprocessed_uploaded += len(preprocessed_succeeded)
-        except Exception as ex:
-            db.rollback()
-            failed_count += len(preprocessed_succeeded)
-            preprocessed_failed += len(preprocessed_succeeded)
-            failed_items.extend({"type": "preprocessed", "id": job["id"], "error": f"DB update failed after S3 upload: {ex}"} for job in preprocessed_succeeded)
-            celery_step("preprocessed_db_update_batch_failed", task_name=TASK_NAME, level="error", session_id=session_id, count=len(preprocessed_succeeded), error_type=ex.__class__.__name__, error_message=str(ex))
-
-=======
-    # 5. merged 파일 S3 이관
->>>>>>> ed21653d7f1877537eff82191e1384528056c618
     if failed_count == 0:
         _cleanup_session_dirs(session_id)
     else:
