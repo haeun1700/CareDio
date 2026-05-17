@@ -293,6 +293,7 @@ class _RecordScreenState extends State<RecordScreen> {
                     context: context,
                     builder: (context) {
                       return Dialog(
+                        backgroundColor: AppColors.pptBackground,
                         child: RecordDatePicker(
                           selectedDate: selectedDate,
                           onDateChanged: (date) {
