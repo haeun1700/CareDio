@@ -1,4 +1,5 @@
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 class BookmarkPanel extends StatefulWidget {
@@ -123,7 +124,7 @@ class BookmarkPanelState extends State<BookmarkPanel> {
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
             child: Row(
               children: [
-                const Icon(Icons.bookmark, size: 18, color: Color(0xFF005FAA)),
+                const Icon(Icons.bookmark, size: 18, color: AppColors.pptMain),
                 const SizedBox(width: 8),
                 const Text(
                   '북마크',
@@ -137,14 +138,14 @@ class BookmarkPanelState extends State<BookmarkPanel> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE8F0FE),
+                      color: AppColors.pptIceBlue,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       '${_bookmarks.length}',
                       style: const TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF005FAA),
+                        color: AppColors.pptMain,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

@@ -4,6 +4,7 @@ import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/bookmark_panel.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -195,80 +196,74 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   @override
   Widget build(BuildContext context) {
     return DesktopLayout(
-      child: Container(
-        color: const Color(0xFFF9F9F9),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(
-                      Icons.arrow_back,
-                      color: Color(0xFF005FAA),
-                    ),
-                    onPressed: () => context.pop(),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 40),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back, color: AppColors.pptMain),
+                  onPressed: () => context.pop(),
+                ),
+                const Text(
+                  'Back to patients',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.pptMain,
                   ),
-                  const Text(
-                    'Back to patients',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF005FAA),
-                    ),
+                ),
+                const SizedBox(width: 32),
+                Text(
+                  '환자 (${widget.patientId})',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
-                  const SizedBox(width: 32),
-                  Text(
-                    '환자 (${widget.patientId})',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
+                ),
+                const Spacer(),
+                Container(
+                  width: 200,
+                  height: 40,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8E8E8),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  const Spacer(),
-                  Container(
-                    width: 200,
-                    height: 40,
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8E8E8),
+                  child: TabBar(
+                    controller: _tabController,
+                    indicator: BoxDecoration(
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: TabBar(
-                      controller: _tabController,
-                      indicator: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      labelColor: const Color(0xFF005FAA),
-                      unselectedLabelColor: Colors.grey,
-                      indicatorSize: TabBarIndicatorSize.tab,
-                      dividerColor: Colors.transparent,
-                      tabs: const [
-                        Tab(text: 'Live'),
-                        Tab(text: 'Past'),
-                      ],
-                    ),
+                    labelColor: AppColors.pptMain,
+                    unselectedLabelColor: Colors.grey,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    dividerColor: Colors.transparent,
+                    tabs: const [
+                      Tab(text: 'Live'),
+                      Tab(text: 'Past'),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  _LiveView(
-                    stream: _liveController.stream,
-                    headers: _liveHeaders,
-                    sessionId: _currentSessionId,
-                  ),
-                  _HistoryView(patientId: widget.patientId),
-                ],
-              ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _LiveView(
+                  stream: _liveController.stream,
+                  headers: _liveHeaders,
+                  sessionId: _currentSessionId,
+                ),
+                _HistoryView(patientId: widget.patientId),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -459,7 +454,7 @@ class _HistoryViewState extends State<_HistoryView> {
                     horizontal: 4,
                   ),
                   decoration: const BoxDecoration(
-                    color: Color(0xFF005FAA),
+                    color: AppColors.pptMain,
                     borderRadius: BorderRadius.only(
                       topLeft: Radius.circular(8),
                       bottomLeft: Radius.circular(8),

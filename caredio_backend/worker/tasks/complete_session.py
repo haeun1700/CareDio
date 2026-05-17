@@ -1,12 +1,14 @@
 # worker/tasks/complete_session.py
 
 import pickle
+from datetime import datetime, timezone
 from worker.celery_app import celery_app
 from worker.pipeline.buffer import buffer_length
 from worker.pipeline.signal import window_length, get_window, clear_window
 from worker.pipeline.feature import get_features, clear_features
 from worker.task_common import redis_buffer, acquire_session_complete_lock, release_session_complete_lock
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
+from packages.core.audit.audit_log import update_audit_content_celery
 from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
@@ -18,6 +20,24 @@ from worker.tasks.retry_s3_migration import enqueue_s3_migration_retry_if_needed
 TASK_NAME = "celery.complete_session"
 RETRY_COUNTDOWN = 5   # 미처리 신호 남아있을 때 재시도 간격(초)
 MAX_RETRIES     = 60  # 최대 5분(5s × 60) 대기
+
+
+def _update_session_finish_audit(session_id: int, task_key: str, status: str, *, pipeline_status: str | None = None, pipeline_result: str | None = None, **fields) -> None:
+    content_updates = {}
+    if pipeline_status is not None:
+        content_updates["pipeline_status"] = pipeline_status
+    if pipeline_result is not None:
+        content_updates["pipeline_result"] = pipeline_result
+
+    updated = update_audit_content_celery(
+        task_key=task_key,
+        celery_content={"status": status, "updated_at": datetime.now(timezone.utc).isoformat(), **fields},
+        content_updates=content_updates or None,
+        session_id=session_id,
+        task_name="session.finish",
+    )
+    if not updated:
+        celery_step("session_finish_audit_update_skipped", task_name=TASK_NAME, level="warning", session_id=session_id, task_key=task_key, status=status)
 
 
 def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, bool]:
@@ -54,6 +74,7 @@ def _completion_status(session_status: str | None, has_gap: bool) -> tuple[str, 
 @task_audit_log(task_name=TASK_NAME)
 def complete_session(self, session_id: int):
     sid = str(session_id)
+    _update_session_finish_audit(session_id, "complete_session", "processing", pipeline_status="processing")
 
     # 1. 수신 buffer(redis_buffer)가 비워질 때까지 대기
     #    win_len(redis_signal sliding window)은 0이 아닌 게 정상 → 대기 조건 제외
@@ -151,12 +172,17 @@ def complete_session(self, session_id: int):
         celery_step("s3_migration_complete", task_name=TASK_NAME, session_id=session_id, success=result["success_count"], failed=result["failed_count"])
         if result["failed_count"] > 0:
             celery_step("s3_migration_partial_failure", task_name=TASK_NAME, level="error", session_id=session_id, failed_items=result["failed_items"])
-            enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
+            retry_scheduled = enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
+            _update_session_finish_audit(session_id, "s3_migration", "retry_scheduled" if retry_scheduled else "failed", pipeline_status="retry_scheduled" if retry_scheduled else "failed", pipeline_result=None if retry_scheduled else "failed", result=result, retry_scheduled=retry_scheduled)
         elif defer_status_update_until_s3:
             update_session(db, session_id, status=final_status)
             celery_step("session_completed", task_name=TASK_NAME, session_id=session_id, status=final_status, completed_after="s3_migration")
+            _update_session_finish_audit(session_id, "s3_migration", "success", pipeline_status="success", pipeline_result="success", result=result, final_status=final_status)
+        else:
+            _update_session_finish_audit(session_id, "s3_migration", "success", pipeline_status="success", pipeline_result="success", result=result, final_status=final_status)
     except Exception as ex:
         celery_step("s3_migration_failed", task_name=TASK_NAME, level="error", session_id=session_id, error_type=ex.__class__.__name__, error_message=str(ex))
-        enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
+        retry_scheduled = enqueue_s3_migration_retry_if_needed(session_id, countdown=300)
+        _update_session_finish_audit(session_id, "s3_migration", "retry_scheduled" if retry_scheduled else "failed", pipeline_status="retry_scheduled" if retry_scheduled else "failed", pipeline_result=None if retry_scheduled else "failed", retry_scheduled=retry_scheduled, exception={"type": ex.__class__.__name__, "message": str(ex)})
     finally:
         db.close()

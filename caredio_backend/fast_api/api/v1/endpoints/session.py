@@ -13,6 +13,7 @@ from packages.core.realtime_events import publish_active_session_changed, publis
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette import status
 
@@ -79,6 +80,17 @@ def _cancel_session_mark_timeout(session_id: int) -> None:
     if old_task_id:
         celery_app.control.revoke(old_task_id.decode())
         redis.delete(key)
+
+
+def _build_signal_audit_summary(db: Session, session_id: int) -> dict:
+    status_rows = db.query(Signal.status, func.count()).filter(Signal.session_id == session_id).group_by(Signal.status).all()
+    seq_min, seq_max, total = db.query(func.min(Signal.seq_no), func.max(Signal.seq_no), func.count(Signal.id)).filter(Signal.session_id == session_id).one()
+    return {
+        "signals_total": int(total or 0),
+        "first_seq_no": seq_min,
+        "last_seq_no": seq_max,
+        "statuses": {str(signal_status or "UNKNOWN"): int(count) for signal_status, count in status_rows},
+    }
 
 
 def _session_start_lock_key(patient_id: int) -> str:
@@ -456,9 +468,6 @@ def start_record(
     except HTTPException:
         raise
     except Exception as ex:
-        # batch/preprocessing 생성 실패 시 orphan session 정리
-        if session:
-            update_session(db, session.id, status=RecordSessionStatusEnum.FAILED.value)
         access_step("api_session_start", step="system_error", task_name="session.start", level="exception", session_id=session.id if session else None, error_type=ex.__class__.__name__, error_message=str(ex))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to start recording.")
     finally:
@@ -472,7 +481,7 @@ def start_record(
 # ──────────────────────────────────────────────────────────────
 
 @router.post("/send", response_model=SendRecordResponse)
-@access_log(task_name="session.send")
+@access_log(task_name="session.send", success_to_audit=False)
 async def send_record(
     request: Request,
     session_id: int = Form(...),
@@ -860,6 +869,11 @@ def finish_record(
         )
         publish_active_session_changed(db, patient.id, reason="SESSION_FINISHING")
 
+        structlog.contextvars.bind_contextvars(
+            audit_content_extra={
+                "signal_summary": _build_signal_audit_summary(db, body.session_id),
+            }
+        )
 
         return FinishRecordResponse(
             session_id=body.session_id,

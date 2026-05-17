@@ -202,6 +202,7 @@ CREATE TABLE public.hrv_bookmark (
     start_at   timestamp with time zone NOT NULL,
     end_at     timestamp with time zone NOT NULL,
     note       varchar(1000),
+    hrv_metric varchar(50),
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -271,6 +272,76 @@ CREATE TABLE public.config (
 );
 
 COMMIT;
+
+INSERT INTO enum_code_group (group_code, group_name, is_use) VALUES
+('FEATURE_STATUS', '피처 상태', TRUE),
+('PREPROCESSING_STATUS', '전처리 상태', TRUE),
+('SIGNAL_STATUS', '신호 상태', TRUE),
+('SESSION_STATUS', '세션 상태', TRUE),
+('RECORD_UPLOAD_TYPE', '업로드 타입', TRUE),
+('MEDICATION_UNIT', '투약 단위', TRUE),
+('ALERT_LEVEL', '알림 레벨', TRUE),
+('ALERT_STATUS', '알림 상태', TRUE),
+('SMS_STATUS', 'SMS status', TRUE),
+('SEIZURE_CATEGORY', '발작 카테고리', TRUE),
+('SEIZURE_INTENSITY', '발작 강도', TRUE);
+
+INSERT INTO enum_code_detail (group_code, group_code_detail, code_name) VALUES
+('FEATURE_STATUS', 'QUEUED', '처리 대기'),
+('FEATURE_STATUS', 'DONE', '처리 완료'),
+('FEATURE_STATUS', 'DROPPED', '처리 제외'),
+
+('PREPROCESSING_STATUS', 'WAITING', '전처리 대기'),
+('PREPROCESSING_STATUS', 'DONE', '전처리 완료'),
+('PREPROCESSING_STATUS', 'POOR', '전처리 품질 불량'),
+
+('ALERT_LEVEL', 'INFO', '정보'),
+('ALERT_LEVEL', 'WARNING', '경고'),
+('ALERT_LEVEL', 'CRITICAL', '위험'),
+
+('ALERT_STATUS', 'CREATED', '생성됨'),
+('ALERT_STATUS', 'READ', '읽음'),
+('ALERT_STATUS', 'DELETED', '삭제됨'),
+
+('SMS_STATUS', 'QUEUED', 'Queued'),
+('SMS_STATUS', 'SENT', 'Sent'),
+('SMS_STATUS', 'FAILED', 'Failed'),
+
+('SEIZURE_CATEGORY', 'CONVULSIVE', '경련성'),
+('SEIZURE_CATEGORY', 'NON_CONVULSIVE', '비경련성'),
+('SEIZURE_CATEGORY', 'UNKNOWN', '알 수 없음'),
+
+('SEIZURE_INTENSITY', 'MILD', '경미'),
+('SEIZURE_INTENSITY', 'MODERATE', '중등도'),
+('SEIZURE_INTENSITY', 'SEVERE', '심각'),
+('SEIZURE_INTENSITY', 'UNCERTAIN', '불확실'),
+
+('SIGNAL_STATUS', 'WAITING', '수신 대기'),
+('SIGNAL_STATUS', 'QUEUED', '처리 큐 등록'),
+('SIGNAL_STATUS', 'DONE', '처리 완료'),
+('SIGNAL_STATUS', 'DELAYED', '지연'),
+('SIGNAL_STATUS', 'UNRELIABLE', '신뢰 불가'),
+('SIGNAL_STATUS', 'LOST', '신호 유실'),
+('SIGNAL_STATUS', 'DROPPED', '신호 제외'),
+('SIGNAL_STATUS', 'BUFFERED', '버퍼 대기'),
+('SIGNAL_STATUS', 'POOR', '신호 품질 불량'),
+
+('MEDICATION_UNIT', 'mg', '밀리그램'),
+('MEDICATION_UNIT', 'ml', '밀리리터'),
+('MEDICATION_UNIT', 'g', '그램'),
+
+('SESSION_STATUS', 'RECORDING', '녹화 중'),
+('SESSION_STATUS', 'COMPLETING', '완료 처리 중'),
+('SESSION_STATUS', 'COMPLETED', '녹화 완료'),
+('SESSION_STATUS', 'COMPLETED_WITH_GAP', '갭 포함 완료'),
+('SESSION_STATUS', 'TIMEOUT', '녹화 실패'),
+('SESSION_STATUS', 'TERMINATED_BY_TIMEOUT', '타임아웃 종료'),
+('SESSION_STATUS', 'COMPLETED_WITH_TIMEOUT', '타임아웃 완료'),
+('SESSION_STATUS', 'TIMEOUT_PROCESSING', '타임아웃 처리 중'),
+('SESSION_STATUS', 'COMPLETING_WITH_TIMEOUT', '완료 처리 중 (타임아웃)'),
+
+('RECORD_UPLOAD_TYPE', 'STREAM', '스트리밍'),
+('RECORD_UPLOAD_TYPE', 'CHUNK', '청크');
 
 -- stored procedure
 CREATE OR REPLACE PROCEDURE create_window_result(

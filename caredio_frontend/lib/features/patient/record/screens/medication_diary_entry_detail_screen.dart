@@ -69,7 +69,7 @@ class _MedicationDiaryEntryDetailScreenState
       setState(() {
         isLoading = false;
       });
-    } on DioError catch (e) {
+    } on DioException catch (e) {
       debugPrint('Dio Error: ${e.message}');
     } catch (e) {
       debugPrint('Unexpected Error: $e');

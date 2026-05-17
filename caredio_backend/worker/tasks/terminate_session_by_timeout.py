@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from worker.celery_app import celery_app
 from worker.task_common import acquire_session_complete_lock, release_session_complete_lock
-from packages.core.audit.log_helper import celery_step
+from packages.core.audit.log_helper import celery_step, task_audit_log
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
@@ -44,6 +44,7 @@ def _signal_seen_at(signal: Signal | None):
 
 
 @celery_app.task(name="worker.tasks.terminate_session_by_timeout")
+@task_audit_log(task_name="celery.terminate_session_by_timeout")
 def terminate_session_by_timeout(session_id: int):
     task_name = "celery.terminate_session_by_timeout"
     db = SessionLocal()

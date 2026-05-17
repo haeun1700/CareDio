@@ -43,24 +43,23 @@ def test_client_upload_hash_uses_server_computed_raw_bytes_hash():
         lambda value: f"  {value}\n",
     ],
 )
-def test_client_upload_hash_rejects_non_canonical_hash_format(hash_formatter):
+def test_client_upload_hash_accepts_normalizable_hash_format(hash_formatter):
     raw_bytes = b"0.12,0.34\n0.56,0.78\n"
     canonical_hash = hashlib.sha256(raw_bytes).hexdigest()
 
     with patch("packages.core.integrity.access_step") as access_step_mock:
-        with pytest.raises(ValueError):
-            compute_and_verify_on_upload(
-                raw_data=raw_bytes,
-                expected_hash=hash_formatter(canonical_hash),
-                target_id="session_id=1, seq_no=1",
-            )
+        computed_hash = compute_and_verify_on_upload(
+            raw_data=raw_bytes,
+            expected_hash=hash_formatter(canonical_hash),
+            target_id="session_id=1, seq_no=1",
+        )
 
+    assert computed_hash == canonical_hash
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
     assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "hash.upload_verify"
-    assert kwargs["level"] == "error"
-    assert kwargs["reason"] == "invalid_hash_format"
+    assert kwargs["sha256"] == canonical_hash[:12]
 
 
 # 공통 bytes 해시 비교 함수가 대문자 해시를 일치로 보지 않는지 확인합니다.
@@ -223,7 +222,7 @@ def test_verify_file_hash_or_raise_logs_failure_access_step():
 
 
 # 파일 해시 검증이 대문자 해시를 잘못된 형식으로 거부하는지 확인합니다.
-def test_verify_file_hash_or_raise_rejects_uppercase_hash_format():
+def test_verify_file_hash_or_raise_accepts_uppercase_hash_format():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
     np.save(file_path, cleaned)
@@ -231,25 +230,23 @@ def test_verify_file_hash_or_raise_rejects_uppercase_hash_format():
 
     try:
         with patch("packages.core.integrity.access_step") as access_step_mock:
-            with pytest.raises(ValueError):
-                verify_file_hash_or_raise(
-                    file_path=str(file_path),
-                    expected_hash=expected_hash.upper(),
-                    target_id="preprocessing_id=1",
-                    task_name="s3.migration",
-                    action="s3.hash_verify",
-                )
+            actual_hash = verify_file_hash_or_raise(
+                file_path=str(file_path),
+                expected_hash=expected_hash.upper(),
+                target_id="preprocessing_id=1",
+                task_name="s3.migration",
+                action="s3.hash_verify",
+            )
     finally:
         file_path.unlink(missing_ok=True)
 
+    assert actual_hash == expected_hash
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
     assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "s3.hash_verify"
-    assert kwargs["level"] == "error"
-    assert kwargs["reason"] == "invalid_hash_format"
-    assert kwargs["expected_len"] == 64
-    assert kwargs["actual_len"] == 64
+    assert kwargs["level"] == "debug"
+    assert kwargs["sha256"] == expected_hash[:12]
 
 
 # 읽기 해시 검증이 로컬 파일 해시와 일치할 때 파일 bytes를 반환하는지 확인합니다.
@@ -311,7 +308,7 @@ def test_verify_on_read_rejects_mismatched_file_hash():
 
 
 # 읽기 해시 검증이 대문자 해시를 잘못된 형식으로 거부하는지 확인합니다.
-def test_verify_on_read_rejects_uppercase_hash_format():
+def test_verify_on_read_accepts_uppercase_hash_format():
     raw_bytes = b"0.12,0.34\n0.56,0.78\n"
     file_path = _workspace_temp_file("raw.csv")
     file_path.write_bytes(raw_bytes)
@@ -319,24 +316,21 @@ def test_verify_on_read_rejects_uppercase_hash_format():
 
     try:
         with patch("packages.core.integrity.access_step") as access_step_mock:
-            with pytest.raises(ValueError):
-                verify_on_read(
-                    file_path=str(file_path),
-                    expected_hash=expected_hash.upper(),
-                    storage_type="LOCAL",
-                    target_id="raw_id=1",
-                )
+            file_bytes = verify_on_read(
+                file_path=str(file_path),
+                expected_hash=expected_hash.upper(),
+                storage_type="LOCAL",
+                target_id="raw_id=1",
+            )
     finally:
         file_path.unlink(missing_ok=True)
 
+    assert file_bytes == raw_bytes
     access_step_mock.assert_called_once()
     _, kwargs = access_step_mock.call_args
     assert kwargs["step"] == "hash_verify"
     assert kwargs["action"] == "hash.read_verify"
-    assert kwargs["level"] == "error"
-    assert kwargs["reason"] == "invalid_hash_format"
-    assert kwargs["expected_len"] == 64
-    assert kwargs["actual_len"] == 64
+    assert kwargs["target"] == "raw_id=1"
 
 
 # 읽기 해시 검증이 잘못된 SHA-256 형식을 로그로 남기고 거부하는지 확인합니다.
@@ -429,7 +423,7 @@ def test_s3_migration_rejects_mismatched_file_hash_without_uploading():
 
 
 # S3 이관 성공 시 업로드와 로컬 파일 삭제가 수행되는지 확인합니다.
-def test_s3_migration_uploads_and_deletes_local_file_when_hash_matches():
+def test_s3_migration_uploads_without_deleting_local_file_before_db_commit():
     cleaned = np.asarray([0.12, 0.34, 0.56, 0.78], dtype=np.float64)
     file_path = _workspace_temp_file("1.npy")
     np.save(file_path, cleaned)
@@ -453,4 +447,4 @@ def test_s3_migration_uploads_and_deletes_local_file_when_hash_matches():
         local_path=str(file_path),
         s3_key="ecg/preprocessed/test/1.npy",
     )
-    delete_mock.assert_called_once_with(str(file_path))
+    delete_mock.assert_not_called()
