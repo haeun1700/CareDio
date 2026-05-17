@@ -34,7 +34,7 @@ class CustomInterceptor extends Interceptor {
   }
 
   @override
-  void onError(DioError err, ErrorInterceptorHandler handler) async {
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
     if (err.requestOptions.path.contains('/protocol/openid-connect/token')) {
       return handler.next(err);
     }
