@@ -162,14 +162,14 @@ def migrate_file_to_s3(
         task_name="s3.migration",
         action="s3.hash_verify",
     )
-    celery_step("s3_hash_verify_perf", task_name=TASK_NAME, level="info", target=target_id, local_path=local_path, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - hash_started) * 1000, 2))
+    celery_step("s3_hash_verify_perf", task_name=TASK_NAME, level="debug", target=target_id, local_path=local_path, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - hash_started) * 1000, 2))
 
     celery_step("s3_upload_call_start", task_name=TASK_NAME, level="debug", target=target_id, local_path=local_path, s3_key=s3_key)
 
     upload_started = time.perf_counter()
     upload_to_s3(local_path=local_path, s3_key=s3_key)
 
-    celery_step("s3_upload_success", task_name=TASK_NAME, level="info", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - upload_started) * 1000, 2))
+    celery_step("s3_upload_success", task_name=TASK_NAME, level="debug", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - upload_started) * 1000, 2))
 
     celery_step("migration_complete", task_name=TASK_NAME, level="debug", target=target_id, s3_key=s3_key, file_size_bytes=file_size_bytes, elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
 
@@ -402,7 +402,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             for job in raw_succeeded:
                 _delete_uploaded_local_file(job["local_path"], session_id=session_id, target_type="raw", target_id=job["id"])
-                celery_step("raw_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, signal_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
+                celery_step("raw_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, signal_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
             success_count += len(raw_succeeded)
             raw_uploaded += len(raw_succeeded)
         except Exception as ex:
@@ -490,7 +490,7 @@ def migrate_session_to_s3(db: Session, session_id: int) -> dict:
             db_commit_elapsed_ms = round((time.perf_counter() - commit_started) * 1000, 2)
             for job in preprocessed_succeeded:
                 _delete_uploaded_local_file(job["local_path"], session_id=session_id, target_type="preprocessed", target_id=job["id"])
-                celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="info", session_id=session_id, preprocessing_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
+                celery_step("preprocessed_db_update_complete", task_name=TASK_NAME, level="debug", session_id=session_id, preprocessing_id=job["id"], s3_key=job["s3_key"], db_commit_elapsed_ms=db_commit_elapsed_ms)
             success_count += len(preprocessed_succeeded)
             preprocessed_uploaded += len(preprocessed_succeeded)
         except Exception as ex:
