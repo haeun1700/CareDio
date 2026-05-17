@@ -72,7 +72,6 @@ class Settings(BaseSettings):
     S3_PREFIX_RAW: str = "ecg/raw"
     S3_PREFIX_PREPROCESSED: str = "ecg/preprocessed"
     S3_PREFIX_MERGED: str = "ecg/merged"
-    S3_MIGRATION_MAX_WORKERS: int = 2
 
     # DB_HOST와 DB_PORT를 조합하여 DATABASE_URL을 동적으로 생성
     # 개발/테스트 단계라면: sslmode=verify-ca 또는 sslmode=require를 먼저 시도 (정식 인증서 도입 전까지는요!)
