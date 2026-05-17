@@ -2,8 +2,6 @@ import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 class AppPageLayout extends StatelessWidget {
-  final String title;
-  final String? subtitle;
   final Widget child;
   final bool scrollable;
   final bool useSafeArea;
@@ -12,9 +10,9 @@ class AppPageLayout extends StatelessWidget {
 
   const AppPageLayout({
     super.key,
-    required this.title,
+
     required this.child,
-    this.subtitle,
+
     this.scrollable = true,
     this.useSafeArea = false,
     this.horizontalPadding = 20,
@@ -25,17 +23,7 @@ class AppPageLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 36),
-        Text(title, style: Theme.of(context).textTheme.headlineMedium),
-        if (subtitle != null) ...[
-          const SizedBox(height: 8),
-          Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium),
-        ],
-        const SizedBox(height: 20),
-        child,
-        const SizedBox(height: 40),
-      ],
+      children: [const SizedBox(height: 20), child, const SizedBox(height: 40)],
     );
 
     final body = Container(
