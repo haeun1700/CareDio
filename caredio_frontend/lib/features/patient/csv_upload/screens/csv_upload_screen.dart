@@ -243,8 +243,6 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
   @override
   Widget build(BuildContext context) {
     return AppPageLayout(
-      title: 'CSV 전송',
-      subtitle: 'ECG 데이터를 분석하기 위해 CSV 파일을 선택하여 업로드하세요.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

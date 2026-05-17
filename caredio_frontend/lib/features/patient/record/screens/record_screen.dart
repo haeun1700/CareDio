@@ -281,7 +281,6 @@ class _RecordScreenState extends State<RecordScreen> {
     });
 
     return AppPageLayout(
-      title: '일지',
       floatingActionButton: _buildFab(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

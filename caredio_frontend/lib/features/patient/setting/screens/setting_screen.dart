@@ -60,7 +60,6 @@ class _SettingScreenState extends State<SettingScreen> {
   @override
   Widget build(BuildContext context) {
     return AppPageLayout(
-      title: '설정',
       floatingActionButton: SafeArea(
         child: SizedBox(
           width: MediaQuery.of(context).size.width - 40,
@@ -113,74 +112,81 @@ class _SettingScreenState extends State<SettingScreen> {
           else
             Column(
               children: emergencyContacts.map<Widget>((contact) {
-                return SettingInfoBox(
-                  onTap: () async {
-                    final result = await context.push(
-                      '/emergency-contact/detail',
-                      extra: contact,
-                    );
+                return Column(
+                  children: [
+                    SettingInfoBox(
+                      onTap: () async {
+                        final result = await context.push(
+                          '/emergency-contact/detail',
+                          extra: contact,
+                        );
 
-                    if (result == true) {
-                      _loadData();
-                    }
-                  },
-                  child: Container(
-                    width: double.infinity,
+                        if (result == true) {
+                          _loadData();
+                        }
+                      },
+                      child: Container(
+                        width: double.infinity,
 
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    contact['contact_name'] ?? '',
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        contact['contact_name'] ?? '',
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+
+                                      const SizedBox(width: 8),
+
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF3F4F6),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          contact['relationship'] ?? '',
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                      ),
+                                    ],
                                   ),
 
-                                  const SizedBox(width: 8),
+                                  const SizedBox(height: 10),
 
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF3F4F6),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      contact['relationship'] ?? '',
-                                      style: const TextStyle(fontSize: 12),
+                                  Text(
+                                    contact['phone_number'] ?? '',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      color: Colors.grey,
                                     ),
                                   ),
                                 ],
                               ),
-
-                              const SizedBox(height: 10),
-
-                              Text(
-                                contact['phone_number'] ?? '',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    SizedBox(height: 12),
+                  ],
                 );
               }).toList(),
             ),
