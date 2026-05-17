@@ -1,5 +1,6 @@
 import ast
 from pathlib import Path
+from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -34,3 +35,22 @@ def test_celery_step_calls_are_one_line():
                 offenders.append(f"{path.relative_to(PROJECT_ROOT)}:{node.lineno}")
 
     assert offenders == []
+
+
+def test_task_audit_log_records_celery_failure_in_audit_db():
+    from packages.core.audit.log_helper import task_audit_log
+
+    @task_audit_log(task_name="celery.example")
+    def failing_task(session_id: int):
+        raise RuntimeError("boom")
+
+    with patch("packages.core.audit.audit_log.record_celery_task_failure") as mock_record:
+        try:
+            failing_task(session_id=123)
+        except RuntimeError:
+            pass
+
+    mock_record.assert_called_once()
+    assert mock_record.call_args.kwargs["session_id"] == 123
+    assert mock_record.call_args.kwargs["task_name"] == "celery.example"
+    assert mock_record.call_args.kwargs["exception"]["type"] == "RuntimeError"

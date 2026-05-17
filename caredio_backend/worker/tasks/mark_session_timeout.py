@@ -4,7 +4,7 @@ from uuid import uuid4
 from worker.celery_app import celery_app
 from packages.core.audit.audit_log import insert_audit_log
 from packages.core.audit.constants import AuditResult
-from packages.core.audit.log_helper import celery_step, get_today_celery_log_filename
+from packages.core.audit.log_helper import celery_step, get_today_celery_log_filename, task_audit_log
 from packages.core.realtime_events import publish_active_session_changed, publish_patient_event
 from packages.db.session import SessionLocal
 from packages.db.models.recording import RecordSession, RecordSessionStatusEnum, Signal
@@ -87,6 +87,7 @@ def _record_timeout_audit(
 
 
 @celery_app.task(name="worker.tasks.mark_session_timeout")
+@task_audit_log(task_name="celery.mark_session_timeout")
 def mark_session_timeout(session_id: int):
     task_name = "celery.mark_session_timeout"
     db = SessionLocal()
