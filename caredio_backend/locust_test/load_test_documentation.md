@@ -238,7 +238,7 @@ locust -f locustfile.py \
 | Users | 10 |
 | Spawn rate | 2 |
 | 전송 간격 | 500ms |
-| 지속 시간 | 3분 |
+| 지속 시간 | 10분 |
 
 목적:
 
@@ -472,7 +472,7 @@ locust -f locustfile.py \
 | 항목 | 값 |
 |---|---|
 | Users | 5 |
-| Run time | 15분 이상 |
+| Run time | 6분, 12분, 25분 |
 | 전송 간격 | 1000ms |
 | 이상 옵션 | 일부 소량 적용 가능 |
 
@@ -505,6 +505,20 @@ locust -f locustfile.py \
 
 - 기존 Session의 Status가 SUPERSEDING -> COMPLETED_AS_SUPERSEDED로 상태변경 되는지 확인
 - 새로운 Session이 정상적으로 시작되는지 확인
+
+
+## TC-LOAD-015. 정상 동작 가능 범위 탐색 테스트
+
+| 항목 | 값 |
+|---|---|
+| Users | 5, 10, 15, 20 |
+| Run time | 20분 |
+| 전송 간격 | 200ms, 500ms, 1000ms |
+
+목적:
+
+- 서버가 정상적으로 동작할 수 있는 유저 범위 테스트
+
 
 
 ---
@@ -843,3 +857,22 @@ ECG 데이터는 원본 CSV 전체를 전송하지 않고, sampling frequency와
 - [ ] Locust 결과 export
 - [ ] Grafana screenshot 저장
 - [ ] 실패 원인 정리
+
+---
+
+## 14. S3 migration 시간 분석
+
+12시간 Loki/Grafana 에러 로그 기준 S3 migration 시간 분석은 별도 문서에 정리한다.
+
+- 문서: `s3_migration_time_analysis_2026-05-17.md`
+- 전체 migration 완료 session: 148개
+- 전체 migration 평균: 313.34초 (5분 13초)
+- 전체 migration P95: 512.35초 (8분 32초)
+- 전체 migration 최대: 1061.20초 (17분 41초)
+- 장애 구간 outlier 제외 baseline 평균: 293.08초 (4분 53초)
+- 장애 구간 outlier 제외 baseline P95: 498.24초 (8분 18초)
+- 장애 구간 outlier 제외 baseline P99: 517.62초 (8분 38초)
+- raw upload 평균: 173.58초 (2분 54초)
+- raw upload 최대: 899.11초 (14분 59초)
+
+10분 이상 걸린 session 4개는 모두 raw upload 실패를 포함했고, migration 도중 서버 issue가 발생한 incident outlier로 분리한다. 해당 시점에는 S3 `EndpointConnectionError`, Redis lost, nginx upstream timeout이 함께 발생했으므로, 단순 S3 path 오류보다 Celery/S3 upload 동시성, 서버 outbound 네트워크, Redis broker 연결, host resource 포화 가능성을 우선 확인한다.
