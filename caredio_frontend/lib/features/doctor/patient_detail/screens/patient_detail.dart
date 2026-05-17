@@ -4,6 +4,7 @@ import 'package:caredio_frontend/features/doctor/model/patient_detail_model.dart
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/bookmark_panel.dart';
 import 'package:caredio_frontend/features/doctor/patient_detail/widgets/graph.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -202,7 +203,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
             child: Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.arrow_back, color: Color(0xFF005FAA)),
+                  icon: const Icon(Icons.arrow_back, color: AppColors.pptMain),
                   onPressed: () => context.pop(),
                 ),
                 const Text(
@@ -210,7 +211,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF005FAA),
+                    color: AppColors.pptMain,
                   ),
                 ),
                 const SizedBox(width: 32),
@@ -236,7 +237,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    labelColor: const Color(0xFF005FAA),
+                    labelColor: AppColors.pptMain,
                     unselectedLabelColor: Colors.grey,
                     indicatorSize: TabBarIndicatorSize.tab,
                     dividerColor: Colors.transparent,
@@ -453,7 +454,7 @@ class _HistoryViewState extends State<_HistoryView> {
                     horizontal: 4,
                   ),
                   decoration: const BoxDecoration(
-                    color: Color(0xFF005FAA),
+                    color: AppColors.pptMain,
                     borderRadius: BorderRadius.only(
                       topLeft: Radius.circular(8),
                       bottomLeft: Radius.circular(8),
