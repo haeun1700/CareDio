@@ -2,6 +2,7 @@ import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seiz
 import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -87,8 +88,16 @@ class _SeizureDescriptionScreenState
 
               alignLabelWithHint: true,
 
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
+              enabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Colors.black),
+              ),
+
+              focusedBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: AppColors.pptSoftBlue, width: 2),
+              ),
+
+              disabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Colors.grey),
               ),
 
               contentPadding: const EdgeInsets.all(20),

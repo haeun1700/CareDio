@@ -40,8 +40,8 @@ class _RecordScreenState extends State<RecordScreen> {
             heroTag: 'seizure',
             backgroundColor: AppColors.pptBackground,
             onPressed: () => context.push('/seizure-log/datetime'),
-            icon: const Icon(Icons.bolt),
-            label: const Text('발작'),
+            icon: const Icon(Icons.bolt, color: AppColors.pptMain),
+            label: const Text('발작', style: TextStyle(color: AppColors.pptMain)),
           ),
           const SizedBox(height: 12),
           FloatingActionButton.extended(

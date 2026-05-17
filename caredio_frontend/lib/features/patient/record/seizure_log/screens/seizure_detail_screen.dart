@@ -1,6 +1,7 @@
 import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -60,15 +61,13 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
                   ),
 
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : Colors.white,
+                    color: AppColors.pptBackground,
 
                     borderRadius: BorderRadius.circular(999),
 
                     border: Border.all(
                       color: isSelected
-                          ? Theme.of(context).colorScheme.primary
+                          ? AppColors.pptMain
                           : Colors.grey.shade300,
 
                       width: 2,
@@ -84,9 +83,7 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
 
-                          color: isSelected
-                              ? Theme.of(context).colorScheme.primary
-                              : Colors.black,
+                          color: isSelected ? AppColors.pptMain : Colors.black,
                         ),
                       ),
 
@@ -96,7 +93,7 @@ class _SeizureDetailScreenState extends ConsumerState<SeizureDetailScreen> {
                         Icon(
                           Icons.check_circle,
                           size: 18,
-                          color: Theme.of(context).colorScheme.primary,
+                          color: AppColors.pptMain,
                         ),
                       ],
                     ],

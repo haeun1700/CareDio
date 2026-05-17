@@ -1,4 +1,5 @@
 import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seizure_layout.dart';
@@ -72,15 +73,13 @@ class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
                   ),
 
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : Colors.white,
+                    color: AppColors.pptBackground,
 
                     borderRadius: BorderRadius.circular(999),
 
                     border: Border.all(
                       color: isSelected
-                          ? Theme.of(context).colorScheme.primary
+                          ? AppColors.pptMain
                           : Colors.grey.shade300,
 
                       width: 2,
@@ -96,9 +95,7 @@ class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
 
-                          color: isSelected
-                              ? Theme.of(context).colorScheme.primary
-                              : Colors.black,
+                          color: isSelected ? AppColors.pptMain : Colors.black,
                         ),
                       ),
 
@@ -108,7 +105,7 @@ class _SeizureTriggerScreenState extends ConsumerState<SeizureTriggerScreen> {
                         Icon(
                           Icons.check_circle,
                           size: 18,
-                          color: Theme.of(context).colorScheme.primary,
+                          color: AppColors.pptMain,
                         ),
                       ],
                     ],
