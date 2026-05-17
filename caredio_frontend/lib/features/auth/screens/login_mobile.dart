@@ -80,10 +80,11 @@ class _LoginMobileState extends State<LoginMobile> {
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.buttonBackgroundColor,
+                  backgroundColor: AppColors.pptMain,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: AppColors.buttonBackgroundColor
-                      .withOpacity(0.6), // 비활성화 색상
+                  disabledBackgroundColor: AppColors.pptMain.withOpacity(
+                    0.6,
+                  ), // 비활성화 색상
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),

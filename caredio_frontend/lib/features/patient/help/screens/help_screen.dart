@@ -207,7 +207,7 @@ class _HelpScreenState extends State<HelpScreen> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.primaryBackgroundColor,
+      color: AppColors.pptBackground,
       child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -226,7 +226,7 @@ class _HelpScreenState extends State<HelpScreen> {
                     strokeWidth: 8,
                     backgroundColor: Colors.grey[200],
                     valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.buttonBackgroundColor,
+                      AppColors.pptMain,
                     ),
                   ),
                 ),
@@ -237,7 +237,7 @@ class _HelpScreenState extends State<HelpScreen> {
                     width: 150,
                     height: 150,
                     decoration: const BoxDecoration(
-                      color: AppColors.buttonBackgroundColor,
+                      color: AppColors.pptMain,
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
@@ -281,7 +281,7 @@ class _HelpScreenState extends State<HelpScreen> {
                   child: ElevatedButton(
                     onPressed: stopTimer,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.buttonBackgroundColor,
+                      backgroundColor: AppColors.pptMain,
                       foregroundColor: Colors.white,
                     ),
                     child: const Text('멈춤'),
@@ -296,9 +296,9 @@ class _HelpScreenState extends State<HelpScreen> {
                 child: OutlinedButton(
                   onPressed: resetTimer,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.buttonBackgroundColor,
+                    foregroundColor: AppColors.pptMain,
                   ),
-                  child: const Text('Reset'),
+                  child: const Text('초기화'),
                 ),
               ),
             ],

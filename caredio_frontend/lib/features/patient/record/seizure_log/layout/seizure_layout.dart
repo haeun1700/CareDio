@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 class SeizureLayout extends StatelessWidget {
@@ -26,49 +27,66 @@ class SeizureLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppColors.pptBackground,
         title: Text(title),
         leading: onBack != null
             ? IconButton(onPressed: onBack, icon: const Icon(Icons.arrow_back))
             : null,
       ),
 
-      body: SafeArea(
-        child: Column(
-          children: [
-            // progress
-            LinearProgressIndicator(value: currentStep / totalSteps),
+      body: Container(
+        color: AppColors.pptBackground,
+        child: SafeArea(
+          child: Column(
+            children: [
+              // progress
+              LinearProgressIndicator(
+                value: currentStep / totalSteps,
+                color: AppColors.pptMain,
+                backgroundColor: AppColors.pptSubLightBlue,
+              ),
 
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    Center(
-                      child: Text(
-                        header,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
+              Container(
+                color: AppColors.pptBackground,
+                child: Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Center(
+                          child: Text(
+                            header,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
+                        child,
+                      ],
                     ),
-                    child,
-                  ],
+                  ),
                 ),
               ),
-            ),
 
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: canProceed ? onNext : null,
-                  child: Text(currentStep == 6 ? '추가' : '다음'),
+              Container(
+                color: AppColors.pptBackground,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.pptMain,
+                      ),
+                      onPressed: canProceed ? onNext : null,
+                      child: Text(currentStep == 6 ? '추가' : '다음'),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

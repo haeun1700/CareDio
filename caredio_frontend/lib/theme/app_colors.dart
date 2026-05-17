@@ -1,9 +1,6 @@
 import 'dart:ui';
 
 class AppColors {
-  static const Color primaryBackgroundColor = Color(0xFFF7F9FF);
-  static const Color buttonBackgroundColor = Color(0xFF632CE5);
-
   // === 로고 컬러 ===
   static const Color logoBlue = Color(0xFFB7DFEA);
   static const Color logoRed = Color(0xFFBC2B34);
