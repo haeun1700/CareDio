@@ -38,6 +38,7 @@ class DesktopLayout extends StatelessWidget {
         return BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: AlertDialog(
+            backgroundColor: AppColors.pptBackground,
             shape: const RoundedRectangleBorder(
               borderRadius: BorderRadius.zero,
             ),
@@ -45,7 +46,7 @@ class DesktopLayout extends StatelessWidget {
             title: const Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.logout, color: Colors.red),
+                Icon(Icons.logout, color: AppColors.logoRed),
                 SizedBox(height: 10),
                 Text('로그아웃 확인'),
               ],
@@ -69,7 +70,9 @@ class DesktopLayout extends StatelessWidget {
                         if (context.mounted) context.go('/');
                       },
                       style: ButtonStyle(
-                        backgroundColor: WidgetStateProperty.all(Colors.red),
+                        backgroundColor: WidgetStateProperty.all(
+                          AppColors.logoRed,
+                        ),
                         foregroundColor: WidgetStateProperty.all(Colors.white),
                         shape: WidgetStateProperty.all(
                           const RoundedRectangleBorder(
@@ -123,6 +126,7 @@ class DesktopLayout extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: AppColors.pptBackground,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
         title: const Text(
           '시스템 설정',
@@ -136,7 +140,7 @@ class DesktopLayout extends StatelessWidget {
             _sizeOption(context, '작은 화면 (1024 x 768)', const Size(1024, 768)),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.logout, color: Colors.redAccent),
+              leading: const Icon(Icons.logout, color: AppColors.logoRed),
               title: const Text('로그아웃'),
               onTap: () {
                 Navigator.pop(context);
