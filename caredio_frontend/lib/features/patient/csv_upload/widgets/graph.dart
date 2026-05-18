@@ -18,6 +18,10 @@ class EcgGraph extends StatelessWidget {
     final maxY = ys.reduce((a, b) => a > b ? a : b);
     final padding = (maxY - minY) == 0 ? 0.1 : (maxY - minY) * 0.1;
 
+    final double xInterval = (spots.length / 6).ceilToDouble();
+
+    final double yInterval = (maxY - minY) / 4;
+
     return SizedBox(
       height: 200,
       child: LineChart(
@@ -39,6 +43,8 @@ class EcgGraph extends StatelessWidget {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
+
+                interval: xInterval,
                 getTitlesWidget: (v, m) {
                   if (v == m.min || v == m.max) return const SizedBox.shrink();
                   return Text(
@@ -51,6 +57,7 @@ class EcgGraph extends StatelessWidget {
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
+                interval: yInterval,
                 reservedSize: 52,
                 getTitlesWidget: (v, _) => Text(
                   v.toStringAsFixed(2),

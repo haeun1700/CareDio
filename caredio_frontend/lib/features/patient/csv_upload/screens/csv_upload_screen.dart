@@ -349,6 +349,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                     context: context,
                     builder: (BuildContext context) {
                       return AlertDialog(
+                        backgroundColor: AppColors.pptBackground,
                         title: const Text("중단 확인"),
                         content: const Text(
                           "아직 전송 중인 데이터가 있습니다.\n전송되지 않은 일부 데이터 손실될 수 있습니다.\n지금 중단하시겠습니까?",
@@ -359,7 +360,7 @@ class _CsvUploadScreenState extends State<CsvUploadScreen> {
                                 Navigator.pop(context), // 취소: 알림창만 닫기
                             child: const Text(
                               "취소",
-                              style: TextStyle(color: Color(0xFF2563EB)),
+                              style: TextStyle(color: AppColors.pptMain),
                             ),
                           ),
                           TextButton(

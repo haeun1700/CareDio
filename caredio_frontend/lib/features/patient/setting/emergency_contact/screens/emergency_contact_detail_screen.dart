@@ -22,6 +22,8 @@ class _EmergencyContactDetailScreenState
 
   late String selectedRelation;
 
+  bool isEditing = false;
+
   bool get isFormValid {
     return nameController.text.trim().isNotEmpty &&
         phoneController.text.trim().isNotEmpty &&
@@ -102,6 +104,7 @@ class _EmergencyContactDetailScreenState
       context: context,
       builder: (context) {
         return AlertDialog(
+          backgroundColor: AppColors.pptBackground,
           title: const Text('비상 연락처 삭제'),
           content: const Text('정말 이 비상 연락처를 삭제하시겠습니까?'),
           actions: [
@@ -109,7 +112,10 @@ class _EmergencyContactDetailScreenState
               onPressed: () {
                 Navigator.pop(context);
               },
-              child: const Text('취소'),
+              child: const Text(
+                '취소',
+                style: TextStyle(color: AppColors.pptMain),
+              ),
             ),
 
             TextButton(
@@ -118,7 +124,10 @@ class _EmergencyContactDetailScreenState
 
                 await deleteEmergencyContact();
               },
-              child: const Text('삭제', style: TextStyle(color: Colors.red)),
+              child: const Text(
+                '삭제',
+                style: TextStyle(color: AppColors.logoRed),
+              ),
             ),
           ],
         );
@@ -129,94 +138,117 @@ class _EmergencyContactDetailScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('비상 연락처')),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      _buildTextField(
-                        label: '이름',
-                        controller: nameController,
-                        hintText: '이름을 입력하세요',
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      _buildRelationDropdown(),
-
-                      const SizedBox(height: 20),
-
-                      _buildTextField(
-                        label: '전화번호',
-                        controller: phoneController,
-                        hintText: '전화번호를 입력하세요',
-                        keyboardType: TextInputType.phone,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 52,
-                      child: OutlinedButton(
-                        onPressed: () {
-                          _showDeleteDialog();
-                        },
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Colors.red),
+      appBar: AppBar(
+        title: const Text('비상 연락처'),
+        backgroundColor: AppColors.pptBackground,
+      ),
+      body: Container(
+        color: AppColors.pptBackground,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        _buildTextField(
+                          label: '이름',
+                          controller: nameController,
+                          hintText: '이름을 입력하세요',
                         ),
-                        child: const Text(
-                          '삭제',
-                          style: TextStyle(color: Colors.red, fontSize: 16),
+
+                        const SizedBox(height: 20),
+
+                        _buildRelationDropdown(),
+
+                        const SizedBox(height: 20),
+
+                        _buildTextField(
+                          label: '전화번호',
+                          controller: phoneController,
+                          hintText: '전화번호를 입력하세요',
+                          keyboardType: TextInputType.phone,
                         ),
-                      ),
+                      ],
                     ),
                   ),
+                ),
 
-                  const SizedBox(width: 12),
-
-                  Expanded(
-                    child: SizedBox(
-                      height: 52,
-                      child: ElevatedButton(
-                        style: ButtonStyle(
-                          backgroundColor: WidgetStateProperty.resolveWith((
-                            states,
-                          ) {
-                            if (states.contains(WidgetState.disabled)) {
-                              return null;
-                            }
-
-                            return AppColors.pptMain;
-                          }),
-                        ),
-                        onPressed: isFormValid
-                            ? () {
-                                updateEmergencyContact();
-                              }
-                            : null,
-                        child: Text(
-                          '수정',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: isFormValid ? AppColors.pptBackground : null,
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 52,
+                        child: OutlinedButton(
+                          onPressed: isEditing ? null : _showDeleteDialog,
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: isEditing
+                                  ? Colors.grey
+                                  : AppColors.logoRed,
+                            ),
+                          ),
+                          child: Text(
+                            '삭제',
+                            style: TextStyle(
+                              color: isEditing
+                                  ? Colors.grey
+                                  : AppColors.logoRed,
+                              fontSize: 16,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+
+                    const SizedBox(width: 12),
+
+                    Expanded(
+                      child: SizedBox(
+                        height: 52,
+                        child: ElevatedButton(
+                          style: ButtonStyle(
+                            backgroundColor: WidgetStateProperty.resolveWith((
+                              states,
+                            ) {
+                              if (states.contains(WidgetState.disabled)) {
+                                return null;
+                              }
+
+                              return AppColors.pptMain;
+                            }),
+                          ),
+                          onPressed: () async {
+                            if (isEditing) {
+                              await updateEmergencyContact();
+
+                              setState(() {
+                                isEditing = false;
+                              });
+                            } else {
+                              setState(() {
+                                isEditing = true;
+                              });
+                            }
+                          },
+                          child: Text(
+                            isEditing ? '완료' : '수정',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: isFormValid
+                                  ? AppColors.pptBackground
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -243,13 +275,14 @@ class _EmergencyContactDetailScreenState
               child: Text(relation),
             );
           }).toList(),
-          onChanged: (value) {
-            if (value == null) return;
-
-            setState(() {
-              selectedRelation = value;
-            });
-          },
+          onChanged: isEditing
+              ? (value) {
+                  if (value == null) return;
+                  setState(() {
+                    selectedRelation = value;
+                  });
+                }
+              : null,
           decoration: InputDecoration(
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -282,6 +315,7 @@ class _EmergencyContactDetailScreenState
 
         TextField(
           controller: controller,
+          enabled: isEditing,
           keyboardType: keyboardType,
           decoration: InputDecoration(
             hintText: hintText,
