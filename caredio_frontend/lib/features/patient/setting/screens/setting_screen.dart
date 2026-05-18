@@ -203,6 +203,7 @@ class _SettingScreenState extends State<SettingScreen> {
         return BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: AlertDialog(
+            backgroundColor: AppColors.pptBackground,
             contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             title: Text(
               '로그아웃  확인',
@@ -214,7 +215,7 @@ class _SettingScreenState extends State<SettingScreen> {
                 onPressed: () => Navigator.of(context).pop(), // 창 닫기
                 child: const Text(
                   '취소',
-                  style: TextStyle(color: Color(0xFF2563EB)),
+                  style: TextStyle(color: AppColors.pptMain),
                 ),
               ),
               TextButton(
@@ -225,7 +226,7 @@ class _SettingScreenState extends State<SettingScreen> {
                 },
                 child: const Text(
                   '확인',
-                  style: TextStyle(color: Color(0xFFEF4444)),
+                  style: TextStyle(color: AppColors.logoRed),
                 ),
               ),
             ],
