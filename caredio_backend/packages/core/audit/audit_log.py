@@ -77,7 +77,6 @@ def update_audit_content_celery(
     session_id: int | None = None,
     task_name: str = "session.finish",
     result: str | None = None,
-    content_updates: dict[str, Any] | None = None,
 ) -> bool:
     """Append a Celery audit event without mutating existing audit rows."""
     if result is not None and result not in {AuditResult.SUCCESS, AuditResult.FAILED}:
