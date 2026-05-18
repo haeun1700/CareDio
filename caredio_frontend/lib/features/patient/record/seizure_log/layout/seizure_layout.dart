@@ -26,6 +26,8 @@ class SeizureLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.pptBackground,
+
       appBar: AppBar(
         backgroundColor: AppColors.pptBackground,
         title: Text(title),
@@ -34,59 +36,56 @@ class SeizureLayout extends StatelessWidget {
             : null,
       ),
 
-      body: Container(
-        color: AppColors.pptBackground,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // progress
-              LinearProgressIndicator(
-                value: currentStep / totalSteps,
-                color: AppColors.pptMain,
-                backgroundColor: AppColors.pptSubLightBlue,
-              ),
-
-              Container(
-                color: AppColors.pptBackground,
-                child: Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Center(
-                          child: Text(
-                            header,
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        child,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              Container(
-                color: AppColors.pptBackground,
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.pptMain,
-                      ),
-                      onPressed: canProceed ? onNext : null,
-                      child: Text(currentStep == 6 ? '추가' : '다음'),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+      // 하단 버튼 고정
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.pptMain),
+              onPressed: canProceed ? onNext : null,
+              child: Text(currentStep == 6 ? '추가' : '다음'),
+            ),
           ),
+        ),
+      ),
+
+      body: SafeArea(
+        child: Column(
+          children: [
+            // progress
+            LinearProgressIndicator(
+              value: currentStep / totalSteps,
+              color: AppColors.pptMain,
+              backgroundColor: AppColors.pptSubLightBlue,
+            ),
+
+            // 스크롤 영역만 확장
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      header,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    child,
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
