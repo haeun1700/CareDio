@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:caredio_frontend/shared/dio/interceptor.dart';
+import 'package:local_notifier/local_notifier.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:caredio_frontend/core/deeplink/deeplink_service.dart';
 import 'package:caredio_frontend/features/auth/auth_service.dart';
@@ -16,6 +17,11 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   if (Platform.isWindows) {
+    await localNotifier.setup(
+      appName: 'Caredio',
+      shortcutPolicy: ShortcutPolicy.requireCreate,
+    );
+
     await windowManager.ensureInitialized();
     // 1. 바인딩 초기화 필수
     WidgetsFlutterBinding.ensureInitialized();
