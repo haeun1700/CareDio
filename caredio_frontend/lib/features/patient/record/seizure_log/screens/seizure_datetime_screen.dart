@@ -2,6 +2,7 @@ import 'package:caredio_frontend/features/patient/record/seizure_log/layout/seiz
 import 'package:caredio_frontend/features/patient/record/seizure_log/providers/seizure_log_provider.dart';
 import 'package:caredio_frontend/features/patient/record/widgets/record_date_picker.dart';
 import 'package:caredio_frontend/features/patient/record/widgets/record_time_picker.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -46,6 +47,45 @@ class _SeizureDatetimeScreenState extends ConsumerState<SeizureDatetimeScreen> {
     final picked = await showTimePicker(
       context: context,
       initialTime: selectedTime,
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.dark(
+              primary: AppColors.pptMain, // 헤더/선택 색상
+              onPrimary: AppColors.pptBackground, // 헤더 텍스트
+              surface: AppColors.pptMain, // 배경
+              onSurface: AppColors.pptBackground, // 일반 텍스트
+            ),
+            timePickerTheme: TimePickerThemeData(
+              backgroundColor: AppColors.pptBackground,
+              hourMinuteTextColor: AppColors.pptBackground,
+              dialHandColor: AppColors.pptSkyBlue,
+              dialBackgroundColor: AppColors.pptMain,
+              hourMinuteColor: AppColors.pptMain,
+              entryModeIconColor: AppColors.pptBackground,
+
+              dayPeriodColor: WidgetStateColor.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return AppColors.pptMain; // 선택됨
+                }
+                return Colors.grey.shade200; // 선택 안됨
+              }),
+
+              dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return Colors.white; // 선택 텍스트
+                }
+                return Colors.black; // 미선택 텍스트
+              }),
+
+              dayPeriodShape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          child: child!,
+        );
+      },
     );
 
     if (picked != null) {
