@@ -30,6 +30,8 @@ class _RecordScreenState extends State<RecordScreen> {
 
   DateTime selectedDate = DateTime.now();
 
+  bool isGeneratingPdf = false;
+
   Widget _buildFab() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -145,6 +147,12 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 
   Future<void> _generateAndPrintPdf() async {
+    if (isGeneratingPdf) return;
+
+    setState(() {
+      isGeneratingPdf = true;
+    });
+
     try {
       final int year = selectedDate.year;
       final int month = selectedDate.month;
@@ -262,6 +270,12 @@ class _RecordScreenState extends State<RecordScreen> {
       await Printing.layoutPdf(onLayout: (format) async => pdf.save());
     } catch (e) {
       debugPrint('PDF 생성 중 오류 발생: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isGeneratingPdf = false;
+        });
+      }
     }
   }
 
@@ -320,11 +334,26 @@ class _RecordScreenState extends State<RecordScreen> {
               Spacer(),
 
               GestureDetector(
-                onTap: () {
-                  _generateAndPrintPdf();
-                },
+                onTap: isGeneratingPdf
+                    ? null
+                    : () {
+                        _generateAndPrintPdf();
+                      },
                 child: Row(
-                  children: [Icon(Icons.assessment, size: 28), Text('보고서')],
+                  children: [
+                    if (isGeneratingPdf)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      const Icon(Icons.assessment, size: 28),
+
+                    const SizedBox(width: 6),
+
+                    Text(isGeneratingPdf ? '생성 중...' : '보고서'),
+                  ],
                 ),
               ),
             ],
