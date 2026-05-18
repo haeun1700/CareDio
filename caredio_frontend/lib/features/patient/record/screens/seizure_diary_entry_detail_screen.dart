@@ -197,7 +197,15 @@ class _SeizureDiaryEntryDetailScreenState
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        backgroundColor: AppColors.pptBackground,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: AppColors.pptMain,
+            strokeWidth: 3,
+          ),
+        ),
+      );
     }
 
     final startAt = DateTime.parse(seizureDiary!['start_at']);
