@@ -1,5 +1,6 @@
 import 'package:caredio_frontend/core/contants/seizure_constants.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:caredio_frontend/core/mappers/seizure_mapper.dart';
@@ -62,7 +63,7 @@ class _SeizureDiaryEntryDetailScreenState
       setState(() {
         isLoading = false;
       });
-    } on DioError catch (e) {
+    } on DioException catch (e) {
       debugPrint('Dio Error: ${e.message}');
     } catch (e) {
       debugPrint('Unexpected Error: $e');
@@ -159,16 +160,12 @@ class _SeizureDiaryEntryDetailScreenState
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
 
         decoration: BoxDecoration(
-          color: selected
-              ? Theme.of(context).colorScheme.primaryContainer
-              : Colors.white,
+          color: selected ? AppColors.pptBackground : Colors.white,
 
           borderRadius: BorderRadius.circular(999),
 
           border: Border.all(
-            color: selected
-                ? Theme.of(context).colorScheme.primary
-                : Colors.grey.shade300,
+            color: selected ? AppColors.pptSoftBlue : Colors.grey.shade300,
 
             width: 2,
           ),
@@ -182,20 +179,14 @@ class _SeizureDiaryEntryDetailScreenState
               style: TextStyle(
                 fontWeight: FontWeight.w600,
 
-                color: selected
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.black,
+                color: selected ? AppColors.pptMain : Colors.black,
               ),
             ),
 
             if (selected) ...[
               const SizedBox(width: 8),
 
-              Icon(
-                Icons.check_circle,
-                size: 18,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+              Icon(Icons.check_circle, size: 18, color: AppColors.pptMain),
             ],
           ],
         ),
@@ -206,7 +197,15 @@ class _SeizureDiaryEntryDetailScreenState
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        backgroundColor: AppColors.pptBackground,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: AppColors.pptMain,
+            strokeWidth: 3,
+          ),
+        ),
+      );
     }
 
     final startAt = DateTime.parse(seizureDiary!['start_at']);
@@ -214,7 +213,7 @@ class _SeizureDiaryEntryDetailScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text('발작 일지 상세'),
-
+        backgroundColor: AppColors.pptBackground,
         actions: [
           TextButton(
             onPressed: () {
@@ -227,240 +226,248 @@ class _SeizureDiaryEntryDetailScreenState
               }
             },
 
-            child: Text(isEditing ? '저장' : '수정'),
+            child: Text(
+              isEditing ? '저장' : '수정',
+              style: TextStyle(color: AppColors.pptMain),
+            ),
           ),
         ],
       ),
 
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+      body: Container(
+        color: AppColors.pptBackground,
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
 
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
 
-            children: [
-              buildSectionTitle('발생 시간'),
+              children: [
+                buildSectionTitle('발생 시간'),
 
-              Text(
-                _formatDateTime(startAt),
-                style: const TextStyle(fontSize: 16),
-              ),
+                Text(
+                  _formatDateTime(startAt),
+                  style: const TextStyle(fontSize: 16),
+                ),
 
-              const SizedBox(height: 32),
+                const SizedBox(height: 32),
 
-              buildSectionTitle('지속 시간'),
+                buildSectionTitle('지속 시간'),
 
-              SizedBox(
-                width: 140,
+                SizedBox(
+                  width: 140,
 
-                child: TextField(
+                  child: TextField(
+                    enabled: isEditing,
+
+                    controller: durationController,
+
+                    keyboardType: TextInputType.number,
+
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: '초',
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+
+                buildSectionTitle('발작 분류'),
+
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children:
+                      (isEditing
+                              ? SeizureConstants.categories
+                              : [selectedCategory])
+                          .map((category) {
+                            return buildChip(
+                              label: category,
+
+                              selected: selectedCategory == category,
+
+                              onTap: isEditing
+                                  ? () {
+                                      setState(() {
+                                        selectedCategory = category;
+                                      });
+                                    }
+                                  : null,
+                            );
+                          })
+                          .toList(),
+                ),
+
+                const SizedBox(height: 32),
+
+                buildSectionTitle('발작 유형'),
+
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children:
+                      (isEditing
+                              ? SeizureConstants.details
+                              : [selectedSeizureType])
+                          .map((type) {
+                            return buildChip(
+                              label: type,
+
+                              selected: selectedSeizureType == type,
+
+                              onTap: isEditing
+                                  ? () {
+                                      setState(() {
+                                        selectedSeizureType = type;
+                                      });
+                                    }
+                                  : null,
+                            );
+                          })
+                          .toList(),
+                ),
+
+                const SizedBox(height: 32),
+
+                buildSectionTitle('강도'),
+
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children:
+                      (isEditing
+                              ? SeizureConstants.intensities
+                              : [selectedIntensity])
+                          .map((intensity) {
+                            return buildChip(
+                              label: intensity,
+
+                              selected: selectedIntensity == intensity,
+
+                              onTap: isEditing
+                                  ? () {
+                                      setState(() {
+                                        selectedIntensity = intensity;
+                                      });
+                                    }
+                                  : null,
+                            );
+                          })
+                          .toList(),
+                ),
+
+                const SizedBox(height: 32),
+
+                buildSectionTitle('트리거'),
+
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+
+                  children:
+                      (isEditing
+                              ? SeizureConstants.triggers
+                              : selectedTriggers.toList())
+                          .map((trigger) {
+                            final selected = selectedTriggers.contains(trigger);
+
+                            return buildChip(
+                              label: trigger,
+
+                              selected: selected,
+
+                              onTap: isEditing
+                                  ? () {
+                                      setState(() {
+                                        if (selected) {
+                                          selectedTriggers.remove(trigger);
+                                        } else {
+                                          selectedTriggers.add(trigger);
+                                        }
+                                      });
+                                    }
+                                  : null,
+                            );
+                          })
+                          .toList(),
+                ),
+
+                const SizedBox(height: 32),
+
+                buildSectionTitle('설명'),
+
+                TextField(
                   enabled: isEditing,
 
-                  controller: durationController,
+                  controller: contentController,
 
-                  keyboardType: TextInputType.number,
+                  minLines: 6,
+                  maxLines: 10,
 
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    hintText: '초',
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
                   ),
                 ),
-              ),
 
-              const SizedBox(height: 32),
+                const SizedBox(height: 40),
 
-              buildSectionTitle('발작 분류'),
+                SizedBox(
+                  width: double.infinity,
 
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.logoRed,
+                    ),
 
-                children:
-                    (isEditing
-                            ? SeizureConstants.categories
-                            : [selectedCategory])
-                        .map((category) {
-                          return buildChip(
-                            label: category,
+                    onPressed: () async {
+                      final result = await showDialog<bool>(
+                        context: context,
 
-                            selected: selectedCategory == category,
+                        builder: (context) {
+                          return AlertDialog(
+                            title: const Text('삭제하시겠습니까?'),
 
-                            onTap: isEditing
-                                ? () {
-                                    setState(() {
-                                      selectedCategory = category;
-                                    });
-                                  }
-                                : null,
+                            content: const Text('삭제 후 복구할 수 없습니다.'),
+
+                            actions: [
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(context, false);
+                                },
+
+                                child: const Text('취소'),
+                              ),
+
+                              FilledButton(
+                                onPressed: () {
+                                  Navigator.pop(context, true);
+                                },
+
+                                child: const Text('삭제'),
+                              ),
+                            ],
                           );
-                        })
-                        .toList(),
-              ),
+                        },
+                      );
 
-              const SizedBox(height: 32),
+                      if (result == true) {
+                        deleteSeizureDiary();
+                      }
+                    },
 
-              buildSectionTitle('발작 유형'),
-
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-
-                children:
-                    (isEditing
-                            ? SeizureConstants.details
-                            : [selectedSeizureType])
-                        .map((type) {
-                          return buildChip(
-                            label: type,
-
-                            selected: selectedSeizureType == type,
-
-                            onTap: isEditing
-                                ? () {
-                                    setState(() {
-                                      selectedSeizureType = type;
-                                    });
-                                  }
-                                : null,
-                          );
-                        })
-                        .toList(),
-              ),
-
-              const SizedBox(height: 32),
-
-              buildSectionTitle('강도'),
-
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-
-                children:
-                    (isEditing
-                            ? SeizureConstants.intensities
-                            : [selectedIntensity])
-                        .map((intensity) {
-                          return buildChip(
-                            label: intensity,
-
-                            selected: selectedIntensity == intensity,
-
-                            onTap: isEditing
-                                ? () {
-                                    setState(() {
-                                      selectedIntensity = intensity;
-                                    });
-                                  }
-                                : null,
-                          );
-                        })
-                        .toList(),
-              ),
-
-              const SizedBox(height: 32),
-
-              buildSectionTitle('트리거'),
-
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-
-                children:
-                    (isEditing
-                            ? SeizureConstants.triggers
-                            : selectedTriggers.toList())
-                        .map((trigger) {
-                          final selected = selectedTriggers.contains(trigger);
-
-                          return buildChip(
-                            label: trigger,
-
-                            selected: selected,
-
-                            onTap: isEditing
-                                ? () {
-                                    setState(() {
-                                      if (selected) {
-                                        selectedTriggers.remove(trigger);
-                                      } else {
-                                        selectedTriggers.add(trigger);
-                                      }
-                                    });
-                                  }
-                                : null,
-                          );
-                        })
-                        .toList(),
-              ),
-
-              const SizedBox(height: 32),
-
-              buildSectionTitle('설명'),
-
-              TextField(
-                enabled: isEditing,
-
-                controller: contentController,
-
-                minLines: 6,
-                maxLines: 10,
-
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
+                    child: const Text('삭제'),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 40),
-
-              SizedBox(
-                width: double.infinity,
-
-                child: FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: Colors.red),
-
-                  onPressed: () async {
-                    final result = await showDialog<bool>(
-                      context: context,
-
-                      builder: (context) {
-                        return AlertDialog(
-                          title: const Text('삭제하시겠습니까?'),
-
-                          content: const Text('삭제 후 복구할 수 없습니다.'),
-
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context, false);
-                              },
-
-                              child: const Text('취소'),
-                            ),
-
-                            FilledButton(
-                              onPressed: () {
-                                Navigator.pop(context, true);
-                              },
-
-                              child: const Text('삭제'),
-                            ),
-                          ],
-                        );
-                      },
-                    );
-
-                    if (result == true) {
-                      deleteSeizureDiary();
-                    }
-                  },
-
-                  child: const Text('삭제'),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

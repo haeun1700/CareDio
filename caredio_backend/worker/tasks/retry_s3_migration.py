@@ -23,6 +23,24 @@ MIGRATION_RECOVERY_STATUSES = {
 }
 
 
+def _update_session_finish_audit(session_id: int, task_key: str, status: str, *, pipeline_status: str | None = None, pipeline_result: str | None = None, **fields) -> None:
+    content_updates = {}
+    if pipeline_status is not None:
+        content_updates["pipeline_status"] = pipeline_status
+    if pipeline_result is not None:
+        content_updates["pipeline_result"] = pipeline_result
+
+    updated = update_audit_content_celery(
+        task_key=task_key,
+        celery_content={"status": status, "updated_at": datetime.now(timezone.utc).isoformat(), **fields},
+        content_updates=content_updates or None,
+        session_id=session_id,
+        task_name="session.finish",
+    )
+    if not updated:
+        celery_step("session_finish_audit_update_skipped", task_name=TASK_NAME, level="warning", session_id=session_id, task_key=task_key, status=status)
+
+
 def _session_dir_exists(session_id: int) -> bool:
     for root_dir in (
         settings.ECG_SEGMENT_DIR,

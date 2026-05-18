@@ -72,6 +72,7 @@ def update_audit_content_celery(
     *,
     task_key: str,
     celery_content: dict[str, Any],
+    content_updates: dict[str, Any] | None = None,
     request_id: str | None = None,
     session_id: int | None = None,
     task_name: str = "session.finish",

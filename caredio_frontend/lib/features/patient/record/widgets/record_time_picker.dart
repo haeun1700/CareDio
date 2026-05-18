@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 class RecordTimePicker extends StatelessWidget {
@@ -18,7 +19,7 @@ class RecordTimePicker extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
 
         const Spacer(),
@@ -28,6 +29,7 @@ class RecordTimePicker extends StatelessWidget {
           child: Text(
             '${selectedTime.hour.toString().padLeft(2, '0')}:'
             '${selectedTime.minute.toString().padLeft(2, '0')}',
+            style: TextStyle(color: AppColors.pptMain),
           ),
         ),
       ],

@@ -80,3 +80,42 @@ def test_access_log_does_not_fail_request_when_audit_db_insert_fails():
         response = endpoint()
 
     assert response == {"status": "success"}
+
+
+def test_access_log_excludes_request_object_from_input():
+    class User:
+        sub = "user-1"
+
+    @access_log(task_name="test.request")
+    def endpoint(request, session_id: int, db=None, current_user=None):
+        return {"ok": True}
+
+    with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+        endpoint(request=object(), session_id=123, db=object(), current_user=User())
+
+    content = mock_audit.call_args.kwargs["content"]
+    assert "request" not in content["input"]
+    assert content["input"]["session_id"] == 123
+    assert mock_audit.call_args.kwargs["session_id"] == 123
+
+
+def test_access_log_can_skip_success_audit_but_keep_failure_audit():
+    @access_log(task_name="test.skip_success", success_to_audit=False)
+    def success_endpoint():
+        return {"ok": True}
+
+    @access_log(task_name="test.skip_success", success_to_audit=False)
+    def failure_endpoint():
+        raise RuntimeError("boom")
+
+    with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+        assert success_endpoint() == {"ok": True}
+    mock_audit.assert_not_called()
+
+    with patch("packages.core.audit.audit_log.insert_audit_log") as mock_audit:
+        try:
+            failure_endpoint()
+        except RuntimeError:
+            pass
+    mock_audit.assert_called_once()
+    assert mock_audit.call_args.kwargs["result"] == "failed"

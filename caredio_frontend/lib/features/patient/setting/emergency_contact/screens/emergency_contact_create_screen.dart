@@ -78,69 +78,75 @@ class _EmergencyContactCreateScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('연락처 추가')),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      _buildTextField(
-                        label: '이름',
-                        controller: nameController,
-                        hintText: '이름을 입력하세요',
-                      ),
+      appBar: AppBar(
+        title: const Text('연락처 추가'),
+        backgroundColor: AppColors.pptBackground,
+      ),
+      body: Container(
+        color: AppColors.pptBackground,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        _buildTextField(
+                          label: '이름',
+                          controller: nameController,
+                          hintText: '이름을 입력하세요',
+                        ),
 
-                      const SizedBox(height: 20),
+                        const SizedBox(height: 20),
 
-                      _buildRelationDropdown(),
+                        _buildRelationDropdown(),
 
-                      const SizedBox(height: 20),
+                        const SizedBox(height: 20),
 
-                      _buildTextField(
-                        label: '전화번호',
-                        controller: phoneController,
-                        hintText: '전화번호를 입력하세요',
-                        keyboardType: TextInputType.phone,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  style: ButtonStyle(
-                    backgroundColor: WidgetStateProperty.resolveWith((states) {
-                      if (states.contains(WidgetState.disabled)) {
-                        return null;
-                      }
-
-                      return AppColors.buttonBackgroundColor;
-                    }),
-                  ),
-                  onPressed: isFormValid
-                      ? () {
-                          createEmergencyContact();
-                        }
-                      : null,
-                  child: Text(
-                    '등록',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: isFormValid
-                          ? AppColors.primaryBackgroundColor
-                          : null,
+                        _buildTextField(
+                          label: '전화번호',
+                          controller: phoneController,
+                          hintText: '전화번호를 입력하세요',
+                          keyboardType: TextInputType.phone,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-            ],
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ButtonStyle(
+                      backgroundColor: WidgetStateProperty.resolveWith((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.disabled)) {
+                          return null;
+                        }
+
+                        return AppColors.pptMain;
+                      }),
+                    ),
+                    onPressed: isFormValid
+                        ? () {
+                            createEmergencyContact();
+                          }
+                        : null,
+                    child: Text(
+                      '등록',
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: isFormValid ? AppColors.pptBackground : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -178,14 +184,27 @@ class _EmergencyContactCreateScreenState
           },
 
           decoration: InputDecoration(
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.black),
+            ),
+
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: AppColors.pptSoftBlue, width: 2),
+            ),
+
+            disabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.grey),
+            ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           ),
 
           buttonStyleData: const ButtonStyleData(height: 56),
 
           dropdownStyleData: DropdownStyleData(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.pptBackground,
+            ),
           ),
 
           menuItemStyleData: const MenuItemStyleData(height: 48),
@@ -215,7 +234,17 @@ class _EmergencyContactCreateScreenState
           keyboardType: keyboardType,
           decoration: InputDecoration(
             hintText: hintText,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.black),
+            ),
+
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: AppColors.pptSoftBlue, width: 2),
+            ),
+
+            disabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.grey),
+            ),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
               vertical: 14,

@@ -16,6 +16,7 @@ from worker.task_common import get_config, redis_buffer, redis_signal, SEGMENT_S
 from worker.pipeline.buffer import get_active_sessions, pop_segment, push_segment_front
 from worker.pipeline.signal import push_to_window, pop_from_window, get_window, clear_window
 from worker.pipeline.feature import clear_features
+from packages.core.audit.audit_log import record_celery_task_failure
 from packages.core.audit.log_helper import celery_step
 from packages.db.session import SessionLocal
 from packages.db.models.recording import Batch, BatchSignal, Signal
@@ -308,6 +309,7 @@ def check_new_signals(self):
     if not acquired:
         return
 
+    current_session_id = None
     try:
         sessions = get_active_sessions()
         if not sessions:
@@ -315,10 +317,12 @@ def check_new_signals(self):
 
         config = get_config()
         for session_id in sessions:
+            current_session_id = session_id
             _process_session(session_id, config)
 
     except Exception as ex:
         celery_step("check_new_signals_error", task_name=TASK_NAME, level="exception", error_type=ex.__class__.__name__, error_message=str(ex))
+        record_celery_task_failure(session_id=current_session_id, task_name=TASK_NAME, exception={"type": ex.__class__.__name__, "reason": None, "message": str(ex)}, task_input={"session_id": current_session_id}, celery_task_id=getattr(self.request, "id", None))
 
     finally:
         redis_buffer.delete(LOCK_KEY)

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 import structlog
-from fastapi import HTTPException
+from fastapi import HTTPException, Request as StarletteRequest, UploadFile
 
 from packages.core.audit.constants import AuditResult
 
@@ -75,6 +75,7 @@ def access_log(
     task_name: str,
     action_success: str | None = None,
     action_failure: str | None = None,
+    success_to_audit: bool = True,
 ):
     """
     FastAPI endpoint 감사 로그 데코레이터.
@@ -109,20 +110,23 @@ def access_log(
 
                 try:
                     result = await func(*args, **kwargs)
-                    _insert_success_audit(
-                        task_name=task_name,
-                        result=result,
-                        input_data=input_data,
-                        keycloak_id=keycloak_id,
-                        session_id=session_id,
-                        task_id=task_id,
-                        request_id=request_id,
-                        method=method,
-                        path=path,
-                        start_time=start_time,
-                        created_at=created_at,
-                        insert_audit_log=insert_audit_log,
-                    )
+                    if success_to_audit:
+                        _insert_success_audit(
+                            task_name=task_name,
+                            result=result,
+                            input_data=input_data,
+                            keycloak_id=keycloak_id,
+                            session_id=session_id,
+                            task_id=task_id,
+                            request_id=request_id,
+                            method=method,
+                            path=path,
+                            start_time=start_time,
+                            created_at=created_at,
+                            insert_audit_log=insert_audit_log,
+                        )
+                    else:
+                        structlog.contextvars.unbind_contextvars("audit_content_extra")
                     return result
 
                 except Exception as ex:
@@ -163,20 +167,23 @@ def access_log(
 
             try:
                 result = func(*args, **kwargs)
-                _insert_success_audit(
-                    task_name=task_name,
-                    result=result,
-                    input_data=input_data,
-                    keycloak_id=keycloak_id,
-                    session_id=session_id,
-                    task_id=task_id,
-                    request_id=request_id,
-                    method=method,
-                    path=path,
-                    start_time=start_time,
-                    created_at=created_at,
-                    insert_audit_log=insert_audit_log,
-                )
+                if success_to_audit:
+                    _insert_success_audit(
+                        task_name=task_name,
+                        result=result,
+                        input_data=input_data,
+                        keycloak_id=keycloak_id,
+                        session_id=session_id,
+                        task_id=task_id,
+                        request_id=request_id,
+                        method=method,
+                        path=path,
+                        start_time=start_time,
+                        created_at=created_at,
+                        insert_audit_log=insert_audit_log,
+                    )
+                else:
+                    structlog.contextvars.unbind_contextvars("audit_content_extra")
                 return result
 
             except Exception as ex:
@@ -288,10 +295,14 @@ def _extract_input(kwargs: dict) -> dict:
     raw: dict[str, Any] = {}
 
     for key, value in kwargs.items():
-        if key in ("db", "current_user"):
+        if key in ("db", "current_user", "request"):
+            continue
+        if isinstance(value, StarletteRequest):
             continue
 
-        if hasattr(value, "model_dump"):
+        if str(key).lower() in LARGE_KEYS:
+            raw[key] = value
+        elif hasattr(value, "model_dump"):
             raw[key] = value.model_dump()
         elif _is_json_scalar(value) or isinstance(value, (dict, list, tuple)):
             raw[key] = value
@@ -438,6 +449,13 @@ def _large_value_summary(key: Any, value: Any) -> dict[str, Any]:
         "reason": "large_field",
         "value_type": value.__class__.__name__ if value is not None else None,
     }
+
+    if isinstance(value, UploadFile):
+        summary["filename"] = value.filename
+        summary["content_type"] = value.content_type
+        if value.size is not None:
+            summary["size"] = value.size
+        return summary
 
     filename = getattr(value, "filename", None)
     content_type = getattr(value, "content_type", None)

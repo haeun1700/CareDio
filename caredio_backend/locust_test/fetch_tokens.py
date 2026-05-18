@@ -6,6 +6,7 @@ patient_tokens.txt 에 저장합니다.
 사용법:
     python fetch_tokens.py
     python fetch_tokens.py --count 5          # test1~test5만
+    python fetch_tokens.py --start-index 6 --count 5  # test6~test10
     python fetch_tokens.py --out my_tokens.txt
 """
 
@@ -55,7 +56,13 @@ def main():
         "--count",
         type=int,
         default=9,
-        help="Number of test accounts to fetch (test1 ~ testN, default: 9)",
+        help="Number of test accounts to fetch (default: 9)",
+    )
+    parser.add_argument(
+        "--start-index",
+        type=int,
+        default=1,
+        help="First test account index to fetch (default: 1)",
     )
     parser.add_argument(
         "--out",
@@ -68,11 +75,19 @@ def main():
     tokens = []
     failed = []
 
-    for i in range(1, args.count + 1):
+    if args.start_index < 1:
+        print("--start-index must be >= 1", file=sys.stderr)
+        sys.exit(2)
+    if args.count < 1:
+        print("--count must be >= 1", file=sys.stderr)
+        sys.exit(2)
+
+    end_index = args.start_index + args.count - 1
+    for progress, i in enumerate(range(args.start_index, end_index + 1), start=1):
         username = f"test{i}"
         # 비밀번호 규칙: rkskekfk + 숫자 (test1→rkskekfk1, test9→rkskekfk9)
         password = f"rkskekfk{i}"
-        print(f"[{i}/{args.count}] Fetching token for {username} ...", end=" ", flush=True)
+        print(f"[{progress}/{args.count}] Fetching token for {username} ...", end=" ", flush=True)
         try:
             token = fetch_token(username, password)
             tokens.append(token)

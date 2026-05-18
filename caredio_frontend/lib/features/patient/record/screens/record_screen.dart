@@ -1,3 +1,4 @@
+import 'package:caredio_frontend/features/patient/layout/AppPageLayout.dart';
 import 'package:caredio_frontend/features/patient/record/models/diary_model.dart';
 import 'package:caredio_frontend/features/patient/record/widgets/record_date_picker.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
@@ -28,6 +29,48 @@ class _RecordScreenState extends State<RecordScreen> {
   final DateTime today = DateTime.now();
 
   DateTime selectedDate = DateTime.now();
+
+  Widget _buildFab() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (isOpen) ...[
+          FloatingActionButton.extended(
+            heroTag: 'seizure',
+            backgroundColor: AppColors.pptBackground,
+            onPressed: () => context.push('/seizure-log/datetime'),
+            icon: const Icon(Icons.bolt, color: AppColors.pptMain),
+            label: const Text('발작', style: TextStyle(color: AppColors.pptMain)),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: 'medicine',
+            backgroundColor: AppColors.pptBackground,
+            onPressed: () => context.push('/medication-log'),
+            icon: const Icon(Icons.medication, color: AppColors.pptMain),
+            label: const Text('약물', style: TextStyle(color: AppColors.pptMain)),
+          ),
+          const SizedBox(height: 16),
+        ],
+        SizedBox(
+          width: 80,
+          height: 80,
+          child: FloatingActionButton(
+            backgroundColor: AppColors.pptMain,
+            elevation: 2,
+            shape: const CircleBorder(),
+            onPressed: () => setState(() => isOpen = !isOpen),
+            child: Icon(
+              isOpen ? Icons.close : Icons.add,
+              size: 40,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   Future<void> fetchDiaryEntries() async {
     final String year = selectedDate.year.toString();
@@ -89,8 +132,7 @@ class _RecordScreenState extends State<RecordScreen> {
           isrecord = diaryEntries.isNotEmpty;
         });
       }
-    } on DioError catch (e) {
-      // DioError는 최신버전에서 DioException으로 변경됨
+    } on DioException catch (e) {
       debugPrint('Dio Error: ${e.message}');
     } catch (e) {
       debugPrint('Unexpected Error: $e');
@@ -238,253 +280,183 @@ class _RecordScreenState extends State<RecordScreen> {
       return base.add(Duration(days: index));
     });
 
-    return Scaffold(
-      backgroundColor: AppColors.primaryBackgroundColor,
-
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return AppPageLayout(
+      floatingActionButton: _buildFab(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Text('일지', style: Theme.of(context).textTheme.headlineMedium),
-
-              const SizedBox(height: 28),
-
-              Row(
-                children: [
-                  GestureDetector(
-                    onTap: () async {
-                      final picked = await showDialog<DateTime>(
-                        context: context,
-                        builder: (context) {
-                          return Dialog(
-                            child: RecordDatePicker(
-                              selectedDate: selectedDate,
-                              onDateChanged: (date) {
-                                Navigator.pop(context, date);
-                              },
-                            ),
-                          );
-                        },
+              GestureDetector(
+                onTap: () async {
+                  final picked = await showDialog<DateTime>(
+                    context: context,
+                    builder: (context) {
+                      return Dialog(
+                        backgroundColor: AppColors.pptBackground,
+                        child: RecordDatePicker(
+                          selectedDate: selectedDate,
+                          onDateChanged: (date) {
+                            Navigator.pop(context, date);
+                          },
+                        ),
                       );
+                    },
+                  );
 
-                      if (picked != null) {
+                  if (picked != null) {
+                    setState(() {
+                      selectedDate = picked;
+                    });
+                    fetchDiaryEntries();
+                  }
+                },
+                child: Text(
+                  '< ${selectedDate.year}년 ${selectedDate.month}월',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                ),
+              ),
+
+              Spacer(),
+
+              GestureDetector(
+                onTap: () {
+                  _generateAndPrintPdf();
+                },
+                child: Row(
+                  children: [Icon(Icons.assessment, size: 28), Text('보고서')],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: days.map((date) {
+              final dayName = DateFormat.E('ko_KR').format(date);
+
+              final isFuture = date.isAfter(DateTime.now());
+              final isSelected =
+                  date.year == selectedDate.year &&
+                  date.month == selectedDate.month &&
+                  date.day == selectedDate.day;
+
+              return GestureDetector(
+                onTap: isFuture
+                    ? null
+                    : () {
                         setState(() {
-                          selectedDate = picked;
+                          selectedDate = date;
                         });
                         fetchDiaryEntries();
-                      }
-                    },
-                    child: Text(
-                      '< ${selectedDate.year}년 ${selectedDate.month}월',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-
-                  Spacer(),
-
-                  GestureDetector(
-                    onTap: () {
-                      _generateAndPrintPdf();
-                    },
-                    child: Row(
-                      children: [Icon(Icons.assessment, size: 28), Text('보고서')],
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 24),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: days.map((date) {
-                  final dayName = DateFormat.E('ko_KR').format(date);
-
-                  final isFuture = date.isAfter(DateTime.now());
-                  final isSelected =
-                      date.year == selectedDate.year &&
-                      date.month == selectedDate.month &&
-                      date.day == selectedDate.day;
-
-                  return GestureDetector(
-                    onTap: isFuture
-                        ? null
-                        : () {
-                            setState(() {
-                              selectedDate = date;
-                            });
-                            fetchDiaryEntries();
-                          },
-                    child: Container(
-                      width: 42,
-                      height: 60,
-
-                      alignment: Alignment.center,
-                      child: Column(
-                        children: [
-                          Text('$dayName', style: TextStyle(fontSize: 12)),
-                          SizedBox(height: 10),
-                          Container(
-                            width: 30,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isSelected
-                                  ? AppColors.buttonBackgroundColor
-                                  : Colors.transparent,
-                            ),
-                            child: Text(
-                              '${date.day}',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isFuture
-                                    ? Colors.grey.shade400
-                                    : isSelected
-                                    ? Colors.white
-                                    : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-
-              const SizedBox(height: 24),
-
-              if (isrecord) ...[
-                Column(
-                  children: diaryEntries.map((entry) {
-                    return GestureDetector(
-                      onTap: () async {
-                        if (entry.diaryType == 'seizure') {
-                          final deletedSeizure = await context.push(
-                            '/diary/seizure/${entry.id}',
-                          );
-
-                          if (deletedSeizure == true) {
-                            fetchDiaryEntries();
-                          }
-                        }
-
-                        if (entry.diaryType == 'medicine') {
-                          final deletedMedicine = await context.push(
-                            '/diary/medicine/${entry.id}',
-                          );
-                          if (deletedMedicine == true) {
-                            fetchDiaryEntries();
-                          }
-                        }
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 12.0),
-                        child: Container(
-                          padding: const EdgeInsets.all(20.0),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12.0),
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                entry.time,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                entry.type,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const Spacer(),
-                              Icon(
-                                entry.icon,
-                                color: AppColors.buttonBackgroundColor,
-                              ),
-                            ],
+                child: Container(
+                  width: 42,
+                  height: 60,
+
+                  alignment: Alignment.center,
+                  child: Column(
+                    children: [
+                      Text('$dayName', style: TextStyle(fontSize: 12)),
+                      SizedBox(height: 10),
+                      Container(
+                        width: 30,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isSelected
+                              ? AppColors.pptMain
+                              : Colors.transparent,
+                        ),
+                        child: Text(
+                          '${date.day}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: isFuture
+                                ? Colors.grey.shade400
+                                : isSelected
+                                ? Colors.white
+                                : Colors.black,
                           ),
                         ),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ] else ...[
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.only(top: 40),
-                    child: Text(
-                      '기록된 데이터가 없습니다.',
-                      style: TextStyle(color: Colors.grey),
-                    ),
+                    ],
                   ),
                 ),
-              ],
-            ],
+              );
+            }).toList(),
           ),
-        ),
-      ),
 
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (isOpen) ...[
-            FloatingActionButton.extended(
-              heroTag: 'seizure',
-              backgroundColor: AppColors.primaryBackgroundColor,
-              onPressed: () {
-                context.push('/seizure-log/datetime');
-              },
-              icon: const Icon(Icons.bolt),
-              label: const Text('발작'),
+          const SizedBox(height: 24),
+
+          if (isrecord) ...[
+            Column(
+              children: diaryEntries.map((entry) {
+                return GestureDetector(
+                  onTap: () async {
+                    if (entry.diaryType == 'seizure') {
+                      final deletedSeizure = await context.push(
+                        '/diary/seizure/${entry.id}',
+                      );
+
+                      if (deletedSeizure == true) {
+                        fetchDiaryEntries();
+                      }
+                    }
+
+                    if (entry.diaryType == 'medicine') {
+                      final deletedMedicine = await context.push(
+                        '/diary/medicine/${entry.id}',
+                      );
+                      if (deletedMedicine == true) {
+                        fetchDiaryEntries();
+                      }
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12.0),
+                    child: Container(
+                      padding: const EdgeInsets.all(20.0),
+                      decoration: BoxDecoration(
+                        color: AppColors.pptBackground,
+                        borderRadius: BorderRadius.circular(12.0),
+                        border: Border.all(color: AppColors.pptSoftBlue),
+                      ),
+                      child: Row(
+                        children: [
+                          Text(
+                            entry.time,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            entry.type,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const Spacer(),
+                          Icon(entry.icon, color: AppColors.pptMain),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
-
-            const SizedBox(height: 12),
-
-            FloatingActionButton.extended(
-              heroTag: 'medicine',
-              backgroundColor: AppColors.primaryBackgroundColor,
-              onPressed: () {
-                context.push('/medication-log');
-              },
-              icon: const Icon(Icons.medication),
-              label: const Text('약물'),
-            ),
-
-            const SizedBox(height: 16),
-          ],
-
-          SizedBox(
-            width: 80,
-            height: 80,
-            child: FloatingActionButton(
-              backgroundColor: AppColors.buttonBackgroundColor,
-              elevation: 2,
-              shape: const CircleBorder(),
-              onPressed: () {
-                setState(() {
-                  isOpen = !isOpen;
-                });
-              },
-              child: Icon(
-                isOpen ? Icons.close : Icons.add,
-                size: 40,
-                color: Colors.white,
+          ] else ...[
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.only(top: 40),
+                child: Text(
+                  '기록된 데이터가 없습니다.',
+                  style: TextStyle(color: Colors.grey),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
