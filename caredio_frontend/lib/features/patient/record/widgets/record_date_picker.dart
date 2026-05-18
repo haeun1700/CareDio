@@ -53,7 +53,7 @@ class _RecordDatePickerState extends State<RecordDatePicker> {
       child: CalendarDatePicker(
         initialDate: _selectedDate,
         firstDate: DateTime(2020),
-        lastDate: DateTime(2030),
+        lastDate: DateTime.now(),
         onDateChanged: (date) {
           setState(() {
             _selectedDate = date;
