@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import structlog
 import numpy as np
 
 from packages.core.config import settings
@@ -82,22 +83,25 @@ def _handle_soft_limit(session_id: str, task_name: str) -> None:
 
 @celery_app.task(name="worker.tasks.analyze_segment")
 @task_audit_log(task_name=TASK_NAME)
-def analyze_segment(session_id: str, batch_id: int):
+def analyze_segment(session_id: str, batch_id: int, request_id: str | None = None, trigger_seq_no: int | None = None, window_start_seq_no: int | None = None, window_end_seq_no: int | None = None):
+    structlog.contextvars.bind_contextvars(request_id=request_id, session_id=session_id, batch_id=batch_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no)
     config = get_config()
     max_count = config.redis_signals_max_count
-    celery_step("analyze_segment_start", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, window_max=max_count, preprocess_dir=settings.ECG_PREPROCESS_DIR)
+    celery_step("analyze_segment_start", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no, window_max=max_count, preprocess_dir=settings.ECG_PREPROCESS_DIR)
 
     # 1. check_new_signals이 저장한 window 스냅샷 로드 (prefork 환경에서 window가 밀려도 안전)
     snapshot_key = f"{BATCH_WINDOW_KEY_PREFIX}{batch_id}"
     snapshot_bytes = redis_signal.get(snapshot_key)
     if not snapshot_bytes:
         celery_step("batch_window_missing", task_name=TASK_NAME, level="warning", session_id=session_id, batch_id=batch_id)
+        structlog.contextvars.unbind_contextvars("request_id", "session_id", "batch_id", "trigger_seq_no", "window_start_seq_no", "window_end_seq_no")
         return
     window_raw = pickle.loads(snapshot_bytes)
     redis_signal.delete(snapshot_key)
 
     if len(window_raw) < max_count:
         celery_step("window_not_full", task_name=TASK_NAME, level="warning", session_id=session_id, batch_id=batch_id, window_len=len(window_raw))
+        structlog.contextvars.unbind_contextvars("request_id", "session_id", "batch_id", "trigger_seq_no", "window_start_seq_no", "window_end_seq_no")
         return
 
     segments = [pickle.loads(raw) for raw in window_raw]
@@ -107,7 +111,7 @@ def analyze_segment(session_id: str, batch_id: int):
     arrays = [np.frombuffer(s["data"], dtype=np.float64) for s in segments]
     merged = np.concatenate(arrays)
 
-    celery_step("analyze_window_loaded", task_name=TASK_NAME, session_id=session_id, n_segments=len(segments), merged_samples=int(merged.size))
+    celery_step("analyze_window_loaded", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no, n_segments=len(segments), merged_samples=int(merged.size))
 
     db = SessionLocal()
     try:
@@ -120,6 +124,7 @@ def analyze_segment(session_id: str, batch_id: int):
         record_session = db.query(RecordSession).filter(RecordSession.id == int(session_id)).first()
         if not record_session:
             celery_step("analyze_session_missing", task_name=TASK_NAME, level="error", session_id=session_id, signal_id=signal_ids[0], batch_id=batch_id)
+            structlog.contextvars.unbind_contextvars("request_id", "session_id", "batch_id", "trigger_seq_no", "window_start_seq_no", "window_end_seq_no")
             return
 
         source_fs = record_session.fs
@@ -189,9 +194,13 @@ def analyze_segment(session_id: str, batch_id: int):
             "batch_id": batch_id,
             "features": result.hrv,
             "n_peaks": result.n_cleaned,
+            "request_id": request_id,
+            "trigger_seq_no": trigger_seq_no,
+            "window_start_seq_no": window_start_seq_no,
+            "window_end_seq_no": window_end_seq_no,
         }))
 
-        celery_step("analyze_complete", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, n_signals=len(signal_ids), n_peaks=result.n_cleaned, hrv_keys=list(result.hrv.keys()))
+        celery_step("analyze_complete", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no, n_signals=len(signal_ids), n_peaks=result.n_cleaned, hrv_keys=list(result.hrv.keys()))
     except SoftTimeLimitExceeded:
         _handle_soft_limit(session_id, "analyze_segment")
         raise
@@ -205,6 +214,7 @@ def analyze_segment(session_id: str, batch_id: int):
 
     # finalize_analysis 트리거 (redis_features가 max_count 이상일 때만)
     if feature_len >= config.redis_features_max_count:
-        celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id],
+        celery_app.send_task("worker.tasks.finalize_analysis", args=[session_id], kwargs={"request_id": request_id, "trigger_seq_no": trigger_seq_no, "window_start_seq_no": window_start_seq_no, "window_end_seq_no": window_end_seq_no},
                              soft_time_limit=config.soft_time_limit_sec)
-        celery_step("finalize_triggered", task_name=TASK_NAME, session_id=session_id)
+        celery_step("finalize_triggered", task_name=TASK_NAME, session_id=session_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no)
+    structlog.contextvars.unbind_contextvars("request_id", "session_id", "batch_id", "trigger_seq_no", "window_start_seq_no", "window_end_seq_no")

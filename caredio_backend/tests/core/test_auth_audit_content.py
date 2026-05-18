@@ -42,6 +42,6 @@ def test_auth_audit_content_uses_common_fastapi_shape():
     assert content["path"] == "/api/v1/auth/me"
     assert content["output"] is None
     assert content["http_status"] == 401
-    assert content["exception"] == {"type": "HTTPException", "reason": "TOKEN_EXPIRED", "message": "Token has expired"}
-    assert content["input"]["code"] == "TOKEN_EXPIRED"
+    assert content["exception"] == {"type": "HTTPException", "reason": "token_expired", "message": "Token has expired"}
+    assert content["input"]["code"] == "token_expired"
     assert content["input"]["token_exp"] == 123

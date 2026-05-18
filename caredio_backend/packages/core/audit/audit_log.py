@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 import structlog
-from sqlalchemy import desc
-from sqlalchemy.orm.attributes import flag_modified
 
 from packages.db.session import AuditSessionLocal
 from packages.db.models.system import Audit
@@ -74,64 +73,56 @@ def update_audit_content_celery(
     task_key: str,
     celery_content: dict[str, Any],
     request_id: str | None = None,
-    parent_task_id: str | None = None,
     session_id: int | None = None,
     task_name: str = "session.finish",
     result: str | None = None,
+    content_updates: dict[str, Any] | None = None,
 ) -> bool:
-    """Merge Celery status into an existing FastAPI-owned audit row.
-
-    This helper intentionally does not create a fallback audit row. The audit
-    schema records one row per HTTP request, and Celery workers only enrich that
-    parent row when request correlation is available.
-    """
+    """Append a Celery audit event without mutating existing audit rows."""
     if result is not None and result not in {AuditResult.SUCCESS, AuditResult.FAILED}:
         raise ValueError("audit result must be 'success' or 'failed'")
 
+    now = datetime.now(timezone.utc)
+    status = celery_content.get("status")
+    event_result = result or (AuditResult.FAILED if status == "failed" else AuditResult.SUCCESS)
+    content = {
+        "event_type": "celery_audit_event",
+        "parent_task_name": task_name,
+        "celery_task_key": task_key,
+        "celery": {
+            task_key: celery_content,
+        },
+    }
+    if content_updates:
+        content.update(content_updates)
+
     audit_db = AuditSessionLocal()
     try:
-        audit = _find_parent_audit(
-            audit_db,
-            request_id=request_id,
-            parent_task_id=parent_task_id,
-            session_id=session_id,
-            task_name=task_name,
-        )
-        if audit is None:
-            log.warning(
-                "audit_celery_update_skipped",
-                reason="parent_audit_not_found",
+        audit_db.add(
+            Audit(
+                keycloak_id=None,
+                task_id=str(uuid4()),
                 request_id=request_id,
-                parent_task_id=parent_task_id,
                 session_id=session_id,
-                task_name=task_name,
-                celery_task_key=task_key,
+                task_name=f"{task_name}.{task_key}",
+                service_name="celery-worker",
+                result=event_result,
+                content=content,
+                access_log_path=None,
+                created_at=now,
+                completed_at=now,
             )
-            return False
-
-        content = dict(audit.content or {})
-        celery = dict(content.get("celery") or {})
-        task_content = dict(celery.get(task_key) or {})
-        task_content.update(celery_content)
-        celery[task_key] = task_content
-        content["celery"] = celery
-
-        audit.content = content
-        flag_modified(audit, "content")
-        if result is not None:
-            audit.result = result
-
+        )
         audit_db.commit()
         return True
 
     except Exception as ex:
         audit_db.rollback()
         log.exception(
-            "audit_celery_update_failed",
+            "audit_celery_event_insert_failed",
             error_type=ex.__class__.__name__,
             error_message=str(ex),
             request_id=request_id,
-            parent_task_id=parent_task_id,
             session_id=session_id,
             task_name=task_name,
             celery_task_key=task_key,
@@ -147,16 +138,15 @@ def update_audit_celery_status(
     status: str,
     celery_task_id: str | None,
     request_id: str | None = None,
-    parent_task_id: str | None = None,
     session_id: int | None = None,
     task_name: str = "session.finish",
     result: str | None = None,
+    content_updates: dict[str, Any] | None = None,
     **fields: Any,
 ) -> bool:
     celery_content = {
         "status": status,
         "task_id": celery_task_id,
-        "parent_task_id": parent_task_id,
         "request_id": request_id,
         **fields,
     }
@@ -164,50 +154,74 @@ def update_audit_celery_status(
         task_key=task_key,
         celery_content=celery_content,
         request_id=request_id,
-        parent_task_id=parent_task_id,
         session_id=session_id,
         task_name=task_name,
         result=result,
+        content_updates=content_updates,
     )
 
 
-def _find_parent_audit(
-    audit_db,
+def record_celery_task_failure(
     *,
-    request_id: str | None,
-    parent_task_id: str | None,
-    session_id: int | None,
+    session_id: int | str | None,
     task_name: str,
-) -> Audit | None:
-    if request_id:
-        audit = (
-            audit_db.query(Audit)
-            .filter(Audit.request_id == request_id)
-            .order_by(desc(Audit.created_at))
-            .first()
+    exception: dict[str, Any],
+    task_input: dict[str, Any] | None = None,
+    celery_task_id: str | None = None,
+    request_id: str | None = None,
+) -> bool:
+    if session_id is None:
+        return False
+
+    try:
+        parsed_session_id = int(session_id)
+    except (TypeError, ValueError):
+        return False
+
+    now = datetime.now(timezone.utc)
+    audit_db = AuditSessionLocal()
+    try:
+        failure = {
+            "task_name": task_name,
+            "task_id": celery_task_id,
+            "request_id": request_id,
+            "input": task_input or {},
+            "exception": exception,
+            "failed_at": now.isoformat(),
+        }
+        audit_db.add(
+            Audit(
+                keycloak_id=None,
+                task_id=str(uuid4()),
+                request_id=request_id,
+                session_id=parsed_session_id,
+                task_name="session.pipeline.failed",
+                service_name="celery-worker",
+                result=AuditResult.FAILED,
+                content={
+                    "event_type": "celery_task_failure",
+                    "pipeline_status": "failed",
+                    "pipeline_result": "failed",
+                    "exception": exception,
+                    "failed_task": task_name,
+                    "celery_failures": [failure],
+                },
+                access_log_path=None,
+                created_at=now,
+                completed_at=now,
+            )
         )
-        if audit is not None:
-            return audit
-
-    if parent_task_id:
-        audit = (
-            audit_db.query(Audit)
-            .filter(Audit.task_id == parent_task_id)
-            .order_by(desc(Audit.created_at))
-            .first()
+        audit_db.commit()
+        return True
+    except Exception as ex:
+        audit_db.rollback()
+        log.exception(
+            "audit_celery_failure_record_failed",
+            error_type=ex.__class__.__name__,
+            error_message=str(ex),
+            session_id=parsed_session_id,
+            task_name=task_name,
         )
-        if audit is not None:
-            return audit
-
-    if request_id or parent_task_id:
-        return None
-
-    if session_id is not None:
-        return (
-            audit_db.query(Audit)
-            .filter(Audit.session_id == session_id, Audit.task_name == task_name)
-            .order_by(desc(Audit.created_at))
-            .first()
-        )
-
-    return None
+        return False
+    finally:
+        audit_db.close()
