@@ -181,7 +181,12 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             window_raw = get_window(session_id)
             segments = [pickle.loads(raw) for raw in window_raw]
             window_signal_ids = [segment["signal_id"] for segment in segments]
+            window_seq_nos = [segment["seq_no"] for segment in segments]
             window_snapshot = window_raw
+            request_id = segments[-1].get("request_id")
+            trigger_seq_no = window_seq_nos[-1] if window_seq_nos else None
+            window_start_seq_no = window_seq_nos[0] if window_seq_nos else None
+            window_end_seq_no = window_seq_nos[-1] if window_seq_nos else None
 
             # SP: BatchSignal + Preprocessing 원자적 생성
             newest_batch_id = segments[-1]["batch_id"]
@@ -209,9 +214,9 @@ def _push_to_signals(session_id: str, signal_id: int, seq_no: int, segment_raw: 
             pickle.dumps(window_snapshot),
             ex=3600,
         )
-        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id],
+        celery_app.send_task("worker.tasks.analyze_segment", args=[session_id, batch_id], kwargs={"request_id": request_id, "trigger_seq_no": trigger_seq_no, "window_start_seq_no": window_start_seq_no, "window_end_seq_no": window_end_seq_no},
                              soft_time_limit=config.soft_time_limit_sec)
-        celery_step("analyze_triggered", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, window_len=len(window_snapshot) if window_snapshot else None, signal_ids=window_signal_ids)
+        celery_step("analyze_triggered", task_name=TASK_NAME, session_id=session_id, batch_id=batch_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no, window_len=len(window_snapshot) if window_snapshot else None, signal_ids=window_signal_ids)
 
 
 # ── 세션별 처리 ───────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import json
 import pickle
 from datetime import datetime, timezone
 
+import structlog
 from celery.exceptions import SoftTimeLimitExceeded
 
 from worker.celery_app import celery_app
@@ -49,18 +50,21 @@ def _handle_soft_limit(session_id: str) -> None:
 
 @celery_app.task(name="worker.tasks.finalize_analysis")
 @task_audit_log(task_name="celery.finalize_analysis")
-def finalize_analysis(session_id: str):
+def finalize_analysis(session_id: str, request_id: str | None = None, trigger_seq_no: int | None = None, window_start_seq_no: int | None = None, window_end_seq_no: int | None = None):
+    structlog.contextvars.bind_contextvars(request_id=request_id, session_id=session_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no)
     try:
-        _finalize_analysis_inner(session_id)
+        _finalize_analysis_inner(session_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no)
     except SoftTimeLimitExceeded:
         _handle_soft_limit(session_id)
         raise
+    finally:
+        structlog.contextvars.unbind_contextvars("request_id", "session_id", "trigger_seq_no", "window_start_seq_no", "window_end_seq_no")
 
 
-def _finalize_analysis_inner(session_id: str):
+def _finalize_analysis_inner(session_id: str, request_id: str | None = None, trigger_seq_no: int | None = None, window_start_seq_no: int | None = None, window_end_seq_no: int | None = None):
     task_name = "celery.finalize_analysis"
     config = get_config()
-    celery_step("finalize_analysis_start", task_name=task_name, session_id=session_id)
+    celery_step("finalize_analysis_start", task_name=task_name, session_id=session_id, request_id=request_id, trigger_seq_no=trigger_seq_no, window_start_seq_no=window_start_seq_no, window_end_seq_no=window_end_seq_no)
 
     # 1. redis_features에서 max_count개 읽기
     features_raw = get_features(session_id)

@@ -30,7 +30,7 @@ log = structlog.get_logger("app")
 # 시작 로그
 log.info(
     "fast-api_start",
-    service="fastapi-server",
+    service_name="fastapi-server",
     version=getattr(settings, "PROJECT_VERSION", "unknown"),
     env=settings.APP_ENV
 )
@@ -68,7 +68,7 @@ async def access_logger(request: Request, call_next):
         task_id=task_id,
         method=request.method,
         path=request.url.path,
-        service="fastapi-server",
+        service_name="fastapi-server",
         env=settings.APP_ENV,
         version=getattr(settings, "PROJECT_VERSION", "1.1.0"),
     )

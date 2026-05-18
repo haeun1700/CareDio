@@ -71,7 +71,7 @@ def record_auth_audit_event(
             completed_at=created_at,
         )
     except Exception as exc:
-        log.warning("auth_audit_record_failed", error=str(exc), task_name=TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN, code=code)
+        log.warning("auth_audit_record_failed", error=str(exc), task_name=TASK_REQUIRE_ROLE if action == AUTH_FORBIDDEN else TASK_VERIFY_TOKEN, code=_normalize_reason_code(code))
 
 
 def _request_id(request: Request | None) -> str:
@@ -115,7 +115,7 @@ def _content(
     method = request.method if request else None
     path = request.url.path if request else None
     auth_input = {
-        "code": code,
+        "code": _normalize_reason_code(code),
         "message": message,
         "request_id": request_id,
         "client_id": client_id,
@@ -134,7 +134,7 @@ def _content(
         "path": path,
         "input": auth_input,
         "output": None,
-        "exception": {"type": "HTTPException", "reason": code, "message": message},
+        "exception": {"type": "HTTPException", "reason": _normalize_reason_code(code), "message": message},
         "http_status": 403 if required_role else 401,
         "elapsed_ms": 0,
     }
@@ -144,3 +144,7 @@ def _roles_from_claims(claims: dict[str, Any]) -> list[str]:
     realm_access = claims.get("realm_access") or {}
     roles = realm_access.get("roles") or []
     return roles if isinstance(roles, list) else []
+
+
+def _normalize_reason_code(value: str) -> str:
+    return value.strip().replace("-", "_").replace(" ", "_").lower()

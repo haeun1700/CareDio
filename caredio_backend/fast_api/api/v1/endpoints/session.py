@@ -568,8 +568,8 @@ async def send_record(
             structlog.contextvars.bind_contextvars(
                 audit_content_extra={
                     "session_timeout": {
-                        "event": "SESSION_TIMEOUT",
-                        "reason": "NO_SIGNAL_FOR_60_SEC",
+                        "event_type": "session_timeout",
+                        "reason": "no_signal_for_60_sec",
                         "session_id": session_id,
                         "previous_status": entry_status,
                         "session_status": RecordSessionStatusEnum.TIMEOUT.value,
@@ -766,6 +766,7 @@ async def send_record(
             "status": signal.status,
             "receive_delay_sec": receive_delay_sec,
             "unreliable_reasons": unreliable_reasons,
+            "request_id": getattr(request.state, "request_id", None),
         })
         get_redis_buffer().rpush(f"buffers:{session_id}", entry)
         _schedule_session_mark_timeout(session_id)
@@ -799,6 +800,7 @@ async def send_record(
 @access_log(task_name="session.finish")
 def finish_record(
     body: FinishRecordRequest,
+    request: Request,
     current_user: AuthUser = Depends(require_patient),
     db: Session = Depends(get_db),
 ):
@@ -854,7 +856,12 @@ def finish_record(
             final_seq_no=body.final_seq_no,
         )
 
-        complete_session.delay(body.session_id)
+        complete_session.apply_async(
+            args=[body.session_id],
+            kwargs={
+                "request_id": getattr(request.state, "request_id", None),
+            },
+        )
 
         access_step("api_session_finish", step="session_finishing", task_name="session.finish", session_id=body.session_id, patient_id=patient.id, final_seq_no=body.final_seq_no, session_status=new_status)
 

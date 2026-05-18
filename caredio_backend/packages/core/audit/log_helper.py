@@ -39,6 +39,7 @@ def access_step(
         "task_name": task_name,
         **fields,
     }
+    payload = _normalize_reason_code_fields(payload)
 
     if level == "warning":
         log.warning(message, **payload)
@@ -226,7 +227,8 @@ def task_audit_log(
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> Any:
-            task_id = str(uuid.uuid4())
+            celery_self = args[0] if args else None
+            task_id = getattr(getattr(celery_self, "request", None), "id", None) or str(uuid.uuid4())
             start_time = time.perf_counter()
 
             named = _extract_task_input(func, args, kwargs)
@@ -256,9 +258,9 @@ def task_audit_log(
                 celery_step("task_failed", task_name=task_name, level="exception", message=failure_message, task_id=task_id, service_name="celery-worker", reason=exception_data["reason"], error_type=exception_data["type"], error_message=exception_data["message"], elapsed_ms=elapsed_ms, **named)
                 try:
                     from packages.core.audit.audit_log import record_celery_task_failure
-                    record_celery_task_failure(session_id=named.get("session_id"), task_name=task_name, exception=exception_data, task_input=named, celery_task_id=task_id)
+                    record_celery_task_failure(session_id=named.get("session_id"), task_name=task_name, exception=exception_data, task_input=named, celery_task_id=task_id, request_id=named.get("request_id"))
                 except Exception as audit_ex:
-                    celery_step("celery_failure_audit_record_failed", task_name=task_name, level="warning", session_id=named.get("session_id"), error_type=audit_ex.__class__.__name__, error_message=str(audit_ex))
+                    celery_step("celery_failure_audit_record_failed", task_name=task_name, level="warning", session_id=named.get("session_id"), request_id=named.get("request_id"), error_type=audit_ex.__class__.__name__, error_message=str(audit_ex))
                 _mark_session_failed_on_task_error(named.get("session_id"), task_name)
                 raise
 
@@ -417,6 +419,8 @@ def _sanitize(value: Any) -> Any:
                 result[key] = _large_value_summary(key, val)
             elif key_lower == "hash" and isinstance(val, str):
                 result[key] = val[:12]
+            elif key_lower in {"reason", "code"}:
+                result[key] = _normalize_reason_code_value(val)
             else:
                 result[key] = _sanitize(val)
 
@@ -508,12 +512,26 @@ def _http_status_from_exception(ex: Exception) -> int:
 
 
 def _exception_reason(ex: Exception) -> str | None:
-    return getattr(ex, "reason", None)
+    return _normalize_reason_code_value(getattr(ex, "reason", None))
+
+
+def _normalize_reason_code_value(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    return value.strip().replace("-", "_").replace(" ", "_").lower()
+
+
+def _normalize_reason_code_fields(value: dict[str, Any]) -> dict[str, Any]:
+    result = dict(value)
+    for key in ("reason", "code"):
+        if key in result:
+            result[key] = _normalize_reason_code_value(result[key])
+    return result
 
 
 def _exception_message(ex: Exception) -> str:
     if isinstance(ex, HTTPException):
-        return str(ex.detail)
+        return str(_sanitize(ex.detail))
     return str(ex)
 
 

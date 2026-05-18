@@ -74,10 +74,10 @@ def update_audit_content_celery(
     celery_content: dict[str, Any],
     content_updates: dict[str, Any] | None = None,
     request_id: str | None = None,
-    parent_task_id: str | None = None,
     session_id: int | None = None,
     task_name: str = "session.finish",
     result: str | None = None,
+    content_updates: dict[str, Any] | None = None,
 ) -> bool:
     """Append a Celery audit event without mutating existing audit rows."""
     if result is not None and result not in {AuditResult.SUCCESS, AuditResult.FAILED}:
@@ -124,7 +124,6 @@ def update_audit_content_celery(
             error_type=ex.__class__.__name__,
             error_message=str(ex),
             request_id=request_id,
-            parent_task_id=parent_task_id,
             session_id=session_id,
             task_name=task_name,
             celery_task_key=task_key,
@@ -140,7 +139,6 @@ def update_audit_celery_status(
     status: str,
     celery_task_id: str | None,
     request_id: str | None = None,
-    parent_task_id: str | None = None,
     session_id: int | None = None,
     task_name: str = "session.finish",
     result: str | None = None,
@@ -150,7 +148,6 @@ def update_audit_celery_status(
     celery_content = {
         "status": status,
         "task_id": celery_task_id,
-        "parent_task_id": parent_task_id,
         "request_id": request_id,
         **fields,
     }
@@ -158,7 +155,6 @@ def update_audit_celery_status(
         task_key=task_key,
         celery_content=celery_content,
         request_id=request_id,
-        parent_task_id=parent_task_id,
         session_id=session_id,
         task_name=task_name,
         result=result,
@@ -173,6 +169,7 @@ def record_celery_task_failure(
     exception: dict[str, Any],
     task_input: dict[str, Any] | None = None,
     celery_task_id: str | None = None,
+    request_id: str | None = None,
 ) -> bool:
     if session_id is None:
         return False
@@ -188,6 +185,7 @@ def record_celery_task_failure(
         failure = {
             "task_name": task_name,
             "task_id": celery_task_id,
+            "request_id": request_id,
             "input": task_input or {},
             "exception": exception,
             "failed_at": now.isoformat(),
@@ -196,7 +194,7 @@ def record_celery_task_failure(
             Audit(
                 keycloak_id=None,
                 task_id=str(uuid4()),
-                request_id=None,
+                request_id=request_id,
                 session_id=parsed_session_id,
                 task_name="session.pipeline.failed",
                 service_name="celery-worker",

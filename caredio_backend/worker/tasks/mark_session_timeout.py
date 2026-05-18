@@ -56,8 +56,8 @@ def _record_timeout_audit(
             service_name="celery-worker",
             result=AuditResult.SUCCESS,
             content={
-                "event": "SESSION_TIMEOUT",
-                "reason": "NO_SIGNAL_FOR_60_SEC",
+                "event_type": "session_timeout",
+                "reason": "no_signal_for_60_sec",
                 "input": {
                     "session_id": session.id,
                     "patient_id": session.patient_id,
