@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     # 2. DB 설정 (.env 필수)
     DB_HOST: str
     DB_PORT: int
-    DB_USER: str
-    DB_PASSWORD: str
+    DB_USER: str | None = None
+    DB_PASSWORD: str | None = None
     APP_DB_NAME: str
     AUDIT_DB_NAME: str
     APP_DB_USER: str | None = None
