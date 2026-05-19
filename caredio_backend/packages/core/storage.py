@@ -9,7 +9,14 @@ import structlog
 
 from packages.core.s3_client import get_s3_client
 from packages.core.config import settings
-from packages.core.exceptions import StorageTypeError, FileNotFoundIntegrityError
+class IntegrityError(Exception):
+    pass
+
+class FileNotFoundIntegrityError(IntegrityError):
+    pass
+
+class StorageTypeError(IntegrityError):
+    pass
 
 
 log = structlog.get_logger("storage")
