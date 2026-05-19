@@ -132,35 +132,6 @@ def update_audit_content_celery(
         audit_db.close()
 
 
-def update_audit_celery_status(
-    *,
-    task_key: str,
-    status: str,
-    celery_task_id: str | None,
-    request_id: str | None = None,
-    session_id: int | None = None,
-    task_name: str = "session.finish",
-    result: str | None = None,
-    content_updates: dict[str, Any] | None = None,
-    **fields: Any,
-) -> bool:
-    celery_content = {
-        "status": status,
-        "task_id": celery_task_id,
-        "request_id": request_id,
-        **fields,
-    }
-    return update_audit_content_celery(
-        task_key=task_key,
-        celery_content=celery_content,
-        request_id=request_id,
-        session_id=session_id,
-        task_name=task_name,
-        result=result,
-        content_updates=content_updates,
-    )
-
-
 def record_celery_task_failure(
     *,
     session_id: int | str | None,
