@@ -76,6 +76,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   int? _currentSessionId;
   int? _afterFeatureId;
 
+  String? patientName;
+
   final List<String> _liveHeaders = [
     'MeanNN',
     'SDNN',
@@ -96,6 +98,31 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     'MSE',
   ];
 
+  Future<String?> fetchPatientName(String patientId) async {
+    print('patientId = ${widget.patientId}');
+    try {
+      final res = await dio.get('/api/v1/assignments/$patientId');
+
+      if (res.data['status'] == 'success') {
+        return res.data['data']['name'];
+      }
+      return null;
+    } catch (e) {
+      print('Error fetching patient name: $e');
+      return null;
+    }
+  }
+
+  Future<void> loadPatientInfo() async {
+    final name = await fetchPatientName(widget.patientId);
+
+    if (!mounted) return;
+
+    setState(() {
+      patientName = name;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -109,7 +136,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         _stopPolling(); // Past 탭 진입 시 폴링 중단
       }
     });
-
+    loadPatientInfo();
     loadSessionData();
     _startPolling();
   }
@@ -216,7 +243,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                 ),
                 const SizedBox(width: 32),
                 Text(
-                  '환자 (${widget.patientId})',
+                  '${patientName ?? ''} 환자',
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
