@@ -646,11 +646,6 @@ async def send_record(
         signal_file.write_bytes(raw_bytes)
 
         # 4. 해시 계산 (클라이언트가 안 보내면 서버에서 생성)
-        # computed_hash = hashlib.sha256(raw_bytes).hexdigest()
-        # if hash and hash != computed_hash:
-        #     signal_file.unlink(missing_ok=True)
-        #     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Hash mismatch.")
-        # 4. ★ 해시 검증 (새 hash_util 사용) ★
         computed_hash, hash_unreliable_reason = _compute_hash_status(
             raw_bytes,
             hash,
