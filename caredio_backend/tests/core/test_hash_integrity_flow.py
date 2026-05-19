@@ -9,7 +9,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-from packages.core.exceptions import FileNotFoundIntegrityError
+from packages.core.storage import FileNotFoundIntegrityError
 from packages.core.hash_util import compute_sha256_from_file, verify_hash_bytes, verify_hash_file
 from packages.core.integrity import compute_and_verify_on_upload, verify_file_hash_or_raise, verify_on_read
 from packages.db.crud.s3_migration import migrate_file_to_s3
