@@ -92,7 +92,9 @@ class _RecordScreenState extends State<RecordScreen> {
 
         // 1. 발작(seizureDiaries) 데이터 파싱
         for (var item in data['seizureDiaries']) {
-          DateTime startAt = DateTime.parse(item['start_at']);
+          DateTime startAt = DateTime.parse(
+            item['start_at'],
+          ).add(const Duration(hours: 9));
 
           fetchedList.add(
             DiaryEntry(
@@ -111,7 +113,9 @@ class _RecordScreenState extends State<RecordScreen> {
         }
 
         for (var item in data['medicines']) {
-          DateTime takenAt = DateTime.parse(item['taken_at']);
+          DateTime takenAt = DateTime.parse(
+            item['taken_at'],
+          ).add(const Duration(hours: 9));
 
           fetchedList.add(
             DiaryEntry(
@@ -229,7 +233,8 @@ class _RecordScreenState extends State<RecordScreen> {
                 data: items.map((item) {
                   final dateTime = DateTime.parse(
                     item['occurred_at'],
-                  ).toLocal();
+                  ).add(const Duration(hours: 9));
+
                   final dateStr = "${dateTime.month}/${dateTime.day}";
                   final timeStr =
                       "${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}";
