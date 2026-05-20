@@ -87,29 +87,26 @@
   <tr>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - 전반적인 인프라 환경 구축  <br>
+        - 서버 모니터링 환경 구성 <br>
+        - CI/CD 파이프라인 <br>
+        - n8n 자동화 <br>
       </sub>
     </td>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - NeuroKit 기반 전처리 및 최적화 <br>
+        - Feature 추출 <br>
+        - ECG 수신 기능 개발 <br>
+        - 문자 발송 기능 개발 <br>
       </sub>
     </td>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - 10초 단위 ECG 데이터 전송 개발 <br>
+        - 의료진용 결과 대시보드 개발 <br>
+        - Websocket 기반의 알림 구현 <br>
+        - 각종 사용자 맞춤 기능 개발(발작 일지, 복약 일지 등) <br>
       </sub>
     </td>
   </tr>
@@ -151,29 +148,27 @@
   <tr>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - Keycloak OIDC 로그인 <br>
+        - JWT 검증 <br>
+        - 사용자 인증/권한 체크 <br>
+        - 발작 일지 기능 개발 <br>
       </sub>
     </td>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - ECG 분석 비동기 파이프라인 개발 <br>
+        - Auto-Recovery(복구 로직) 개발 <br>
+        - HRV 북마크 기능 개발 <br>
+        - 알림 기능 개발
       </sub>
     </td>
     <td width="33%" valign="top">
       <sub>
-        -  <br>
-        -  <br>
-        -  <br>
-        -  <br>
-        - 
+        - 로그 통합 관리(access log, audit log) <br>
+        - NFS 및 S3 연결 <br>
+        - Hash check 모듈화 <br>
+        - 결과 조회 개발 <br>
+        - 복약 일지 기능 개발
       </sub>
     </td>
   </tr>
@@ -730,7 +725,7 @@ S14P31S304/
 
 <div align="center">
 
-<img src="./readme-assets/ERD.png"/>
+<img src="./readme-assets/caredio_erd.png"/>
 
 </div>
 
@@ -740,7 +735,7 @@ S14P31S304/
 
 <div align="center">
 
-<img src="./readme-assets/swagger.png"/>
+<img src="./readme-assets/caredio_api.png"/>
 
 </div>
 
