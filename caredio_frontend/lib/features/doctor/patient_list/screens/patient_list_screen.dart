@@ -218,7 +218,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
 
     final filteredPatients = serverPatients.where((p) {
       final name = p['name']?.toString().toLowerCase() ?? '';
-
       return name.contains(query.toLowerCase());
     }).toList();
 
@@ -226,6 +225,66 @@ class _PatientListScreenState extends State<PatientListScreen> {
         .expand((e) => e)
         .where((a) => a['read_at'] == null)
         .length;
+
+    final uniquePatients = {
+      for (var p in filteredPatients) p['patient_id'].toString(): p,
+    }.values.toList();
+
+    // 여기서 한 번만 sort
+    uniquePatients.sort((a, b) {
+      final aId = a['patient_id'].toString();
+      final bId = b['patient_id'].toString();
+
+      final aAlerts = groupedAlerts[aId] ?? [];
+      final bAlerts = groupedAlerts[bId] ?? [];
+
+      final aCritical = aAlerts.any((e) => e['alert_level'] == 'CRITICAL');
+
+      final bCritical = bAlerts.any((e) => e['alert_level'] == 'CRITICAL');
+
+      if (aCritical != bCritical) {
+        return aCritical ? -1 : 1;
+      }
+
+      DateTime aLatest = DateTime(2000);
+      DateTime bLatest = DateTime(2000);
+
+      if (aAlerts.isNotEmpty) {
+        aLatest = aAlerts
+            .map(
+              (e) =>
+                  DateTime.tryParse(e['triggered_at'] ?? '') ?? DateTime(2000),
+            )
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+      }
+
+      if (bAlerts.isNotEmpty) {
+        bLatest = bAlerts
+            .map(
+              (e) =>
+                  DateTime.tryParse(e['triggered_at'] ?? '') ?? DateTime(2000),
+            )
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+      }
+
+      final latestCompare = bLatest.compareTo(aLatest);
+
+      if (latestCompare != 0) {
+        return latestCompare;
+      }
+
+      final aUnread = aAlerts.any((e) => e['read_at'] == null);
+
+      final bUnread = bAlerts.any((e) => e['read_at'] == null);
+
+      if (aUnread != bUnread) {
+        return aUnread ? -1 : 1;
+      }
+
+      return (a['name'] ?? '').toString().compareTo(
+        (b['name'] ?? '').toString(),
+      );
+    });
 
     return DesktopLayout(
       child: isLoading
@@ -306,7 +365,7 @@ class _PatientListScreenState extends State<PatientListScreen> {
                               const SizedBox(height: 24),
 
                               if (filteredPatients.isNotEmpty)
-                                ...filteredPatients.map((patient) {
+                                ...uniquePatients.map((patient) {
                                   final patientId = patient['patient_id']
                                       .toString();
 
