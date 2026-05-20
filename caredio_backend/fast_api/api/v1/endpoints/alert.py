@@ -72,6 +72,7 @@ class _TestAlertBody(BaseModel):
 
 
 @router.post("/test")
+@access_log(task_name="alert.test")
 def test_alert(
     body: _TestAlertBody,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -82,6 +83,7 @@ def test_alert(
 
     patient = db.query(Patient).filter(Patient.id == body.patient_id, Patient.doctor_id == doctor.id).first()
     if not patient:
+        access_step("patient not found", step="validation_failed", task_name="alert.test", level="warning", reason="patient_not_found", patient_id=body.patient_id, doctor_id=doctor.id)
         raise HTTPException(status_code=404, detail="Patient not found")
 
     level = "CRITICAL" if body.score >= 0.8 else "WARNING"
@@ -99,6 +101,7 @@ def test_alert(
             "score": body.score,
         },
     )
+    access_step("test alert created", step="alert_created", task_name="alert.test", doctor_id=doctor.id, patient_id=patient.id, alert_id=alert.id, alert_level=level, score=body.score)
     return {"status": "success", "message": "테스트 알림 발송 완료", "data": _alert_dict(alert)}
 
 
