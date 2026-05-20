@@ -608,14 +608,14 @@ Doctor / Patient Client
 <table>
   <tr>
     <td align="center" width="33%"><b>로그인</b></td>
-    <td align="center" width="33%"><b>ECG 전송</b></td>
-    <td align="center" width="33%"><b>실시간 ECG 파형</b></td>
+    <td align="center" width="33%"><b>ECG 전송 및 실시간 ECG 파형</b></td>
+    <td align="center" width="33%"><b>긴급 구조 요청</b></td>
   </tr>
 
   <tr>
-    <td align="center"><img src="./readme-assets/patient/login.png"/></td>
-    <td align="center"><img src="./readme-assets/patient/upload.png"/></td>
-    <td align="center"><img src="./readme-assets/patient/ecg_wave.png"/></td>
+    <td align="center"><img src="./readme-assets/keycloak.gif"/></td>
+    <td align="center"><img src="./readme-assets/ecg_send.gif"/></td>
+    <td align="center"><img src="./readme-assets/message_send.gif"/></td>
   </tr>
 </table>
 
@@ -629,15 +629,21 @@ Doctor / Patient Client
 
 <table>
   <tr>
-    <td align="center" width="33%"><b>환자 목록</b></td>
-    <td align="center" width="33%"><b>Session 조회</b></td>
-    <td align="center" width="33%"><b>HRV 결과</b></td>
+    <td align="center" width="33%"><b>실시간 분석 시각화</b></td>
+    <td align="center" width="33%"><b>과거 분석 결과 조회</b></td>
   </tr>
 
   <tr>
-    <td align="center"><img src="./readme-assets/doctor/patient_list.png"/></td>
-    <td align="center"><img src="./readme-assets/doctor/session.png"/></td>
-    <td align="center"><img src="./readme-assets/doctor/result.png"/></td>
+    <td align="center"><img src="./readme-assets/result.gif"/></td>
+    <td align="center"><img src="./readme-assets/past.gif"/></td>
+  </tr>
+
+  <tr>
+    <td align="center" width="33%"><b>알림</b></td>
+  </tr>
+
+  <tr>
+    <td align="center"><img src="./readme-assets/alarm.gif"/></td>
   </tr>
 </table>
 
