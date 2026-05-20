@@ -58,27 +58,32 @@ pipeline {
 
   environment {
       GIT_REPO = 'https://lab.ssafy.com/s14-final/S14P31S304.git'
-
+    
       // Jenkins workspace 기준 소스 경로
       APP_CONTEXT = 'caredio_backend'
-
+    
       // 운영 배포 파일 위치
       DEPLOY_DIR = '/home/ubuntu/oceansbio/infra'
       DOCKERFILE_PATH = '/home/ubuntu/oceansbio/apps/Dockerfile'
       COMPOSE_FILE = 'docker-compose.yml'
       COMPOSE_PROJECT_NAME = 'oceansbio-infra'
-
+    
       API_IMAGE_NAME = 'oceansbio-caredio-api'
       WORKER_IMAGE_NAME = 'oceansbio-caredio-worker'
-
+    
       HEALTH_URL = 'https://api.ssafywte.site/'
+      
+      //   FE SBOM 생성
+      FE_CONTEXT = 'caredio_frontend'
+      SBOM_DIR = 'docs/sbom/ci'
+      SYFT_IMAGE = 'anchore/syft:v1.44.0'
     }
 
   stages {
     stage('Checkout') {
       steps {
         deleteDir()
-
+    
         checkout([
           $class: 'GitSCM',
           branches: [[name: '*/develop']],
@@ -90,16 +95,16 @@ pipeline {
             [$class: 'CloneOption', shallow: true, depth: 1, noTags: true, timeout: 10]
           ]
         ])
-
+    
         script {
           env.GIT_COMMIT_SHORT = sh(
             script: 'git rev-parse --short HEAD',
             returnStdout: true
           ).trim()
-
+    
           env.API_IMAGE = "${env.API_IMAGE_NAME}:${env.GIT_COMMIT_SHORT}"
           env.CELERY_WORKER_IMAGE = "${env.WORKER_IMAGE_NAME}:${env.GIT_COMMIT_SHORT}"
-
+    
           notifyMattermost('STARTED')
         }
       }
@@ -129,20 +134,20 @@ pipeline {
       steps {
         sh '''
           set -eu
-
+    
           echo "[Build] Validate app context from Jenkins workspace"
           test -d "${APP_CONTEXT}"
-
+    
           echo "[Build] Validate deploy Dockerfile"
           test -f "${DOCKERFILE_PATH}"
-
+    
           echo "[Build] Search backend files"
           find "${APP_CONTEXT}" -maxdepth 3 -type f | sort | head -n 100
-
+    
           echo "[1/2] Build API image: ${API_IMAGE}"
           docker build -f "${DOCKERFILE_PATH}" -t "${API_IMAGE}" "${APP_CONTEXT}"
           docker tag "${API_IMAGE}" "${API_IMAGE_NAME}:latest"
-
+    
           echo "[2/2] Build Worker image: ${CELERY_WORKER_IMAGE}"
           docker build -f "${DOCKERFILE_PATH}" -t "${CELERY_WORKER_IMAGE}" "${APP_CONTEXT}"
           docker tag "${CELERY_WORKER_IMAGE}" "${WORKER_IMAGE_NAME}:latest"
@@ -156,44 +161,44 @@ pipeline {
           set -eu
           cd "$DEPLOY_DIR"
           COMPOSE_ENV_FILE="$DEPLOY_DIR/env/compose.env"
-
+    
           echo "[1/3] Validate compose config"
           test -f "$COMPOSE_FILE"
           test -f "$COMPOSE_ENV_FILE"
-
+    
           API_IMAGE="$API_IMAGE" CELERY_WORKER_IMAGE="$CELERY_WORKER_IMAGE" \
             docker compose --env-file "$COMPOSE_ENV_FILE" -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" config >/dev/null
-
+    
           echo "[2/3] Recreate backend containers"
           API_IMAGE="$API_IMAGE" CELERY_WORKER_IMAGE="$CELERY_WORKER_IMAGE" \
             docker compose --env-file "$COMPOSE_ENV_FILE" -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api celery-worker celery-beat
-
+    
           echo "[3/3] Status"
           docker compose --env-file "$COMPOSE_ENV_FILE" -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" ps api celery-worker celery-beat
         '''
       }
     }
-
+    
     stage('Reload Nginx') {
       steps {
         sh '''
           set -eu
-
+    
           echo "[Nginx] Validate nginx config"
           docker exec nginx nginx -t
-
+    
           echo "[Nginx] Reload nginx to refresh upstream DNS"
           docker exec nginx nginx -s reload
-
+          
           echo "[Nginx] Wait after reload"
           sleep 3
-
+    
           echo "[Nginx] Check nginx can resolve api container"
           docker exec nginx sh -c "getent hosts api || true"
         '''
       }
     }
-
+    
     stage('Health Check') {
       steps {
         sh '''

@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:edde1d66538d88256c2df5fdcb13acad",
+  "serialNumber": "urn:uuid:fd05ce3ff3b112e4d3e858d0305d9679",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-05-17T09:18:02+00:00",
+    "timestamp": "2026-05-20T03:27:22+00:00",
     "component": {
       "type": "application",
       "name": "oceansbio-infra",
@@ -1131,15 +1131,15 @@
       "properties": [
         {
           "name": "docker:image:id",
-          "value": "sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "value": "sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         },
         {
           "name": "docker:image:size_bytes",
-          "value": "333991236"
+          "value": "333988637"
         },
         {
           "name": "docker:image:created",
-          "value": "2026-05-17T06:10:28.495916393Z"
+          "value": "2026-05-20T03:22:14.258533828Z"
         },
         {
           "name": "docker:image:os",
@@ -1157,11 +1157,11 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "oceansbio-caredio-api@sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "url": "oceansbio-caredio-api@sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         },
         {
           "type": "distribution",
-          "url": "oceansbio-caredio-worker@sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "url": "oceansbio-caredio-worker@sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         }
       ]
     },
@@ -1174,15 +1174,15 @@
       "properties": [
         {
           "name": "docker:image:id",
-          "value": "sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "value": "sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         },
         {
           "name": "docker:image:size_bytes",
-          "value": "333991236"
+          "value": "333988637"
         },
         {
           "name": "docker:image:created",
-          "value": "2026-05-17T06:10:28.495916393Z"
+          "value": "2026-05-20T03:22:14.258533828Z"
         },
         {
           "name": "docker:image:os",
@@ -1200,11 +1200,11 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "oceansbio-caredio-api@sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "url": "oceansbio-caredio-api@sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         },
         {
           "type": "distribution",
-          "url": "oceansbio-caredio-worker@sha256:c8680d61791f0b91d4c7992941305a99cad98bb393963dacec8ff8ab6a18cf12"
+          "url": "oceansbio-caredio-worker@sha256:9265e5a22ba684e5a8f9ce5b95967679398781d74a60237dfe8f60dcd5d3fff3"
         }
       ]
     },
