@@ -9,6 +9,11 @@ from packages.db.models.system import Audit
 from packages.core.audit.constants import AuditResult
 from packages.core.datetime_utils import ensure_aware_utc
 
+
+def _today_celery_log_filename() -> str:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return f"celery-{today}.log"
+
 log = structlog.get_logger()
 
 
@@ -108,7 +113,7 @@ def update_audit_content_celery(
                 service_name="celery-worker",
                 result=event_result,
                 content=content,
-                access_log_path=None,
+                access_log_path=_today_celery_log_filename(),
                 created_at=now,
                 completed_at=now,
             )
@@ -177,7 +182,7 @@ def record_celery_task_failure(
                     "failed_task": task_name,
                     "celery_failures": [failure],
                 },
-                access_log_path=None,
+                access_log_path=_today_celery_log_filename(),
                 created_at=now,
                 completed_at=now,
             )
