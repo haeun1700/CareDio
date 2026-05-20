@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
@@ -123,12 +124,27 @@ class _PatientListScreenState extends State<PatientListScreen> {
     setState(() => isLoading = false);
   }
 
-  void _connectAlertSocket() {
-    const doctorId = 1;
+  Future<void> _connectAlertSocket() async {
+    try {
+      final profile = await dio.get('/api/v1/auth/me');
+      final doctorId = profile.data['doctor_id'];
+      final token = AuthToken.instance.accessToken;
 
-    _channel = WebSocketChannel.connect(
-      Uri.parse('ws://api.ssafywte.site/api/v1/alerts/ws/doctors/$doctorId'),
-    );
+      if (doctorId == null || token == null) {
+        print('WebSocket 연결 실패: doctor_id 또는 token 없음');
+        return;
+      }
+
+      _channel = WebSocketChannel.connect(
+        Uri.parse(
+          'wss://api.ssafywte.site/api/v1/alerts/ws/doctors/$doctorId'
+          '?token=${Uri.encodeQueryComponent(token)}',
+        ),
+      );
+    } catch (e) {
+      print('WebSocket 연결 준비 실패: $e');
+      return;
+    }
 
     _channel!.stream.listen(
       (event) {

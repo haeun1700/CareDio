@@ -15,6 +15,7 @@ from packages.core.auth_user import AuthUser
 from packages.core.datetime_utils import utc_isoformat
 from packages.core.realtime_events import publish_doctor_event, get_doctor_channel
 from packages.core.redis_client import get_redis
+from packages.core.security import claims_to_auth_user, verify_token
 from packages.db.session import get_db
 from packages.db.models.user import Doctor, Patient
 from packages.db.crud.caredio import get_alerts_by_doctor, mark_alert_read, create_alert, get_active_sessions_by_doctor
@@ -44,6 +45,70 @@ def _alert_dict(alert) -> dict:
         "triggered_at": utc_isoformat(alert.triggered_at),
         "read_at": utc_isoformat(alert.read_at),
     }
+
+
+async def _get_ws_doctor(websocket: WebSocket, doctor_id: int, db: Session) -> Doctor | None:
+    client_ip = websocket.client.host if websocket.client else None
+    token = websocket.query_params.get("token")
+    authorization = websocket.headers.get("authorization")
+
+    if not token and authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1]
+
+    if not token:
+        access_step("ws token missing", step="ws_auth_failed", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip, reason="token_missing")
+        await websocket.send_text(json.dumps({
+            "status": "error",
+            "event_type": "UNAUTHORIZED",
+            "data": {"reason": "token_missing"},
+        }))
+        await websocket.close(code=1008)
+        return None
+
+    try:
+        current_user = claims_to_auth_user(await verify_token(token))
+    except HTTPException as exc:
+        access_step("ws token invalid", step="ws_auth_failed", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip, reason="token_invalid")
+        await websocket.send_text(json.dumps({
+            "status": "error",
+            "event_type": "UNAUTHORIZED",
+            "data": {"detail": exc.detail},
+        }))
+        await websocket.close(code=1008)
+        return None
+
+    if "doctor" not in current_user.roles:
+        access_step("ws role forbidden", step="ws_auth_failed", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip, keycloak_id=current_user.sub, reason="doctor_role_required")
+        await websocket.send_text(json.dumps({
+            "status": "error",
+            "event_type": "FORBIDDEN",
+            "data": {"reason": "doctor_role_required"},
+        }))
+        await websocket.close(code=1008)
+        return None
+
+    doctor = db.query(Doctor).filter(Doctor.keycloak_id == current_user.sub).first()
+    if not doctor:
+        access_step("ws doctor not found", step="ws_doctor_not_found", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip, keycloak_id=current_user.sub)
+        await websocket.send_text(json.dumps({
+            "status": "error",
+            "event_type": "DOCTOR_NOT_FOUND",
+            "data": {"doctor_id": doctor_id},
+        }))
+        await websocket.close(code=1008)
+        return None
+
+    if doctor.id != doctor_id:
+        access_step("ws doctor mismatch", step="ws_auth_failed", task_name="alert.ws", level="warning", doctor_id=doctor_id, authenticated_doctor_id=doctor.id, client_ip=client_ip, keycloak_id=current_user.sub, reason="doctor_id_mismatch")
+        await websocket.send_text(json.dumps({
+            "status": "error",
+            "event_type": "FORBIDDEN",
+            "data": {"reason": "doctor_id_mismatch"},
+        }))
+        await websocket.close(code=1008)
+        return None
+
+    return doctor
 
 
 @router.get("")
@@ -114,15 +179,8 @@ async def realtime_doctor(
     now = datetime.now(timezone.utc)
     client_ip = websocket.client.host if websocket.client else None
 
-    doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+    doctor = await _get_ws_doctor(websocket, doctor_id, db)
     if not doctor:
-        access_step("ws doctor not found", step="ws_doctor_not_found", task_name="alert.ws", level="warning", doctor_id=doctor_id, client_ip=client_ip)
-        await websocket.send_text(json.dumps({
-            "status": "error",
-            "event_type": "DOCTOR_NOT_FOUND",
-            "data": {"doctor_id": doctor_id},
-        }))
-        await websocket.close(code=1008)
         return
 
     active_sessions = get_active_sessions_by_doctor(db, doctor_id)
