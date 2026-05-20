@@ -190,12 +190,16 @@ class _PatientListScreenState extends State<PatientListScreen> {
                 GlobalKey<NavigatorState>();
             notification.onClick = () async {
               await windowManager.show();
+              await windowManager.restore(); // 최소화 복구
               await windowManager.focus();
 
-              navigatorKey.currentContext?.goNamed(
-                'detail',
-                pathParameters: {'id': patientId},
-              );
+              Future.delayed(const Duration(milliseconds: 300), () {
+                navigatorKey.currentContext?.goNamed(
+                  // app_router.dart의 전역 키
+                  'detail',
+                  pathParameters: {'id': patientId},
+                );
+              });
             };
 
             notification.show();
@@ -220,8 +224,10 @@ class _PatientListScreenState extends State<PatientListScreen> {
         print('웹소켓 오류: $e');
       },
 
-      onDone: () {
-        print('웹소켓 연결 종료');
+      onDone: () async {
+        print('웹소켓 연결 종료 — 재연결 시도');
+        await Future.delayed(const Duration(seconds: 2));
+        if (mounted) _connectAlertSocket();
       },
     );
   }
