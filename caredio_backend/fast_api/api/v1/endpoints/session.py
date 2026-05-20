@@ -369,7 +369,7 @@ def _assert_patient_owns_session(session, patient_id: int) -> None:
 
 
 @router.get("/active")
-@access_log(task_name="session.active")
+@access_log(task_name="session.active", success_to_audit=False)
 def get_active_session(
     patient_id: int,
     current_user: AuthUser = Depends(require_role("doctor")),
@@ -390,8 +390,7 @@ def get_active_session(
 
     active_session = get_active_recording_session_by_patient(db, patient_id)
     if not active_session:
-        access_step("api_session_active", step="validation_failed", task_name="session.active", level="warning", reason="active_session_not_found", patient_id=patient_id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active session not found")
+        return {"status": "success", "data": None}
 
     access_step("api_session_active", step="active_session_found", task_name="session.active", patient_id=patient_id, session_id=active_session.id, session_status=active_session.status)
     return {

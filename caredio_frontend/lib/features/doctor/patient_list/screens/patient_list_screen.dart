@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:caredio_frontend/features/auth/auth_token.dart';
 import 'package:caredio_frontend/features/doctor/layout/desktop_layout.dart';
 import 'package:caredio_frontend/shared/dio/dio_client.dart';
 import 'package:caredio_frontend/theme/app_colors.dart';
@@ -123,12 +124,27 @@ class _PatientListScreenState extends State<PatientListScreen> {
     setState(() => isLoading = false);
   }
 
-  void _connectAlertSocket() {
-    const doctorId = 1;
+  Future<void> _connectAlertSocket() async {
+    try {
+      final profile = await dio.get('/api/v1/auth/me');
+      final doctorId = profile.data['doctor_id'];
+      final token = AuthToken.instance.accessToken;
 
-    _channel = WebSocketChannel.connect(
-      Uri.parse('ws://api.ssafywte.site/api/v1/alerts/ws/doctors/$doctorId'),
-    );
+      if (doctorId == null || token == null) {
+        print('WebSocket 연결 실패: doctor_id 또는 token 없음');
+        return;
+      }
+
+      _channel = WebSocketChannel.connect(
+        Uri.parse(
+          'wss://api.ssafywte.site/api/v1/alerts/ws/doctors/$doctorId'
+          '?token=${Uri.encodeQueryComponent(token)}',
+        ),
+      );
+    } catch (e) {
+      print('WebSocket 연결 준비 실패: $e');
+      return;
+    }
 
     _channel!.stream.listen(
       (event) {
@@ -174,12 +190,16 @@ class _PatientListScreenState extends State<PatientListScreen> {
                 GlobalKey<NavigatorState>();
             notification.onClick = () async {
               await windowManager.show();
+              await windowManager.restore(); // 최소화 복구
               await windowManager.focus();
 
-              navigatorKey.currentContext?.goNamed(
-                'detail',
-                pathParameters: {'id': patientId},
-              );
+              Future.delayed(const Duration(milliseconds: 300), () {
+                navigatorKey.currentContext?.goNamed(
+                  // app_router.dart의 전역 키
+                  'detail',
+                  pathParameters: {'id': patientId},
+                );
+              });
             };
 
             notification.show();
@@ -204,8 +224,10 @@ class _PatientListScreenState extends State<PatientListScreen> {
         print('웹소켓 오류: $e');
       },
 
-      onDone: () {
-        print('웹소켓 연결 종료');
+      onDone: () async {
+        print('웹소켓 연결 종료 — 재연결 시도');
+        await Future.delayed(const Duration(seconds: 2));
+        if (mounted) _connectAlertSocket();
       },
     );
   }
@@ -218,7 +240,6 @@ class _PatientListScreenState extends State<PatientListScreen> {
 
     final filteredPatients = serverPatients.where((p) {
       final name = p['name']?.toString().toLowerCase() ?? '';
-
       return name.contains(query.toLowerCase());
     }).toList();
 
@@ -226,6 +247,66 @@ class _PatientListScreenState extends State<PatientListScreen> {
         .expand((e) => e)
         .where((a) => a['read_at'] == null)
         .length;
+
+    final uniquePatients = {
+      for (var p in filteredPatients) p['patient_id'].toString(): p,
+    }.values.toList();
+
+    // 여기서 한 번만 sort
+    uniquePatients.sort((a, b) {
+      final aId = a['patient_id'].toString();
+      final bId = b['patient_id'].toString();
+
+      final aAlerts = groupedAlerts[aId] ?? [];
+      final bAlerts = groupedAlerts[bId] ?? [];
+
+      final aCritical = aAlerts.any((e) => e['alert_level'] == 'CRITICAL');
+
+      final bCritical = bAlerts.any((e) => e['alert_level'] == 'CRITICAL');
+
+      if (aCritical != bCritical) {
+        return aCritical ? -1 : 1;
+      }
+
+      DateTime aLatest = DateTime(2000);
+      DateTime bLatest = DateTime(2000);
+
+      if (aAlerts.isNotEmpty) {
+        aLatest = aAlerts
+            .map(
+              (e) =>
+                  DateTime.tryParse(e['triggered_at'] ?? '') ?? DateTime(2000),
+            )
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+      }
+
+      if (bAlerts.isNotEmpty) {
+        bLatest = bAlerts
+            .map(
+              (e) =>
+                  DateTime.tryParse(e['triggered_at'] ?? '') ?? DateTime(2000),
+            )
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+      }
+
+      final latestCompare = bLatest.compareTo(aLatest);
+
+      if (latestCompare != 0) {
+        return latestCompare;
+      }
+
+      final aUnread = aAlerts.any((e) => e['read_at'] == null);
+
+      final bUnread = bAlerts.any((e) => e['read_at'] == null);
+
+      if (aUnread != bUnread) {
+        return aUnread ? -1 : 1;
+      }
+
+      return (a['name'] ?? '').toString().compareTo(
+        (b['name'] ?? '').toString(),
+      );
+    });
 
     return DesktopLayout(
       child: isLoading
@@ -306,7 +387,7 @@ class _PatientListScreenState extends State<PatientListScreen> {
                               const SizedBox(height: 24),
 
                               if (filteredPatients.isNotEmpty)
-                                ...filteredPatients.map((patient) {
+                                ...uniquePatients.map((patient) {
                                   final patientId = patient['patient_id']
                                       .toString();
 
